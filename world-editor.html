@@ -1761,7 +1761,7 @@ body .modalBody{background-color:var(--workshop-panel-surface)!important}
  background:rgba(18,30,38,.88);color:#e5edf0;font:600 16px system-ui,sans-serif;letter-spacing:.07em}
 #poiSnowTransitionVeil[hidden]{display:none}
 </style>
-<div id="app" inert><header><h1>3Dワールド工房（v566）</h1><span class="hint">自分だけの3D建材と建物を制作・共有</span><div class="grow"></div><button id="undo">↶ 戻す</button><button id="redo">↷ 進む</button><span id="batteryIndicator" class="unknown" role="status" aria-label="バッテリー残量は取得できません" title="バッテリー情報を取得できません"><span class="batteryShape" aria-hidden="true"><span class="batteryFill"></span></span><span id="batteryPercent">--%</span></span></header>
+<div id="app" inert><header><h1>3Dワールド工房（v567）</h1><span class="hint">自分だけの3D建材と建物を制作・共有</span><div class="grow"></div><button id="undo">↶ 戻す</button><button id="redo">↷ 進む</button><span id="batteryIndicator" class="unknown" role="status" aria-label="バッテリー残量は取得できません" title="バッテリー情報を取得できません"><span class="batteryShape" aria-hidden="true"><span class="batteryFill"></span></span><span id="batteryPercent">--%</span></span></header>
 <aside id="palette"><h2>建材ライブラリ</h2><section id="facilitySessionActions" hidden><p><strong id="facilitySessionName"></strong> · この画面だけの一時編集</p><div class="row"><button id="facilityExport" type="button">JSON保存</button><button id="facilityExit" type="button">元の編集に戻る</button></div></section><div class="section" id="buildList"></div><div class="section" id="roadList"></div><div class="section" id="decorList"></div><div class="section" id="characterList"></div><div class="section" id="equipmentList"></div><div id="poiSampleCategories" class="poiSampleCategories"></div><h3>編集ツール</h3><div class="section"><button class="item" data-mode="place"><span class="glyph">✚</span><span>配置</span></button><button class="item" data-mode="erase"><span class="glyph">⌫</span><span>消去</span></button><button class="item" id="clearEntireMap" type="button" title="配置物と地形の高低差をすべて消去"><span class="glyph">✕</span><span>全消去</span></button><button class="item" id="openMapSize" type="button"><span class="glyph">▣</span><span>マップサイズ変更</span></button><button class="item" id="registerPOI" type="button"><span class="glyph">▦</span><span>POIとして登録</span></button></div></aside>
 <main id="viewWrap"><canvas id="view"></canvas><div id="poiDeathFade" aria-hidden="true" hidden></div><div id="poiPlayerDamageEdge" aria-hidden="true"></div><canvas id="poiScreenNoteStill" aria-hidden="true" hidden></canvas><div id="poiDungeonFade" aria-hidden="true"></div><div id="poiMineUnlockProgress" hidden><progress max="2500" value="0" aria-label="宝箱を解錠中"></progress></div><div id="pineCheckOverlay" aria-hidden="true"></div><div id="pineCheckToolbar" hidden>
  <span id="pineCheckCount">0件</span>
@@ -36216,7 +36216,14 @@ function frontierVillageServiceAvailable(actor,npcId,buildingId){
   actor?.role.id===npcId&&!actor.death&&!actor.recessed&&
   frontierHouseForTile(poiWalkX,poiWalkZ)?.id===buildingId;
 }
-function frontierInnAvailable(actor){return frontierVillageServiceAvailable(actor,POI_FRONTIER_INN_ID,'frontierInn')}
+function frontierSouthFacingVillageCounter(actor,npc,building,counterX,z,dx=0,dz=1){
+ if(!frontierVillageServiceAvailable(actor,npc,building))return false;
+ const x=counterX+FRONTIER_WEST_OFFSET;
+ return dx===0&&dz===1&&poiWalkFacing===2&&poiWalkX===x&&poiWalkZ===z-1&&
+  actor.x===x&&actor.z===z+1&&actor.y===0&&!actor.actorLeg&&!actor.target&&!actor.frontierCombat&&actor.hitAt==null&&
+  world.some(o=>o.x===x&&o.z===z&&o.y===0&&o.type==='counterWood'&&(o.rot||0)%2===0);
+}
+function frontierInnAvailable(actor,dx=0,dz=1){return frontierSouthFacingVillageCounter(actor,POI_FRONTIER_INN_ID,'frontierInn',51,41,dx,dz)}
 // BEGIN LINEA TAVERN TRAVELLERS
 const FRONTIER_TAVERN_GATES=Object.freeze([{x:88,z:31,y:0,facing:1},{x:126,z:31,y:0,facing:3}]);
 const FRONTIER_VISIT_MAX_MINUTE=10010000;
@@ -36345,11 +36352,7 @@ function frontierTavernTravellersFrame(now,plan){
 // END LINEA TAVERN TRAVELLERS
 const FRONTIER_TAVERN_COUNTER_X=42,FRONTIER_TAVERN_COUNTER_Z=35;
 function frontierTavernAtCounter(actor,dx=0,dz=1){
- if(!frontierVillageServiceAvailable(actor,POI_FRONTIER_TAVERN_ID,'frontierTavern'))return false;
- const x=FRONTIER_TAVERN_COUNTER_X+FRONTIER_WEST_OFFSET,z=FRONTIER_TAVERN_COUNTER_Z;
- return dx===0&&dz===1&&poiWalkFacing===2&&poiWalkX===x&&poiWalkZ===z-1&&
-  actor.x===x&&actor.z===z+1&&actor.y===0&&!actor.actorLeg&&!actor.target&&!actor.frontierCombat&&actor.hitAt==null&&
-  world.some(o=>o.x===x&&o.z===z&&o.y===0&&o.type==='counterWood'&&(o.rot||0)%2===0);
+ return frontierSouthFacingVillageCounter(actor,POI_FRONTIER_TAVERN_ID,'frontierTavern',FRONTIER_TAVERN_COUNTER_X,FRONTIER_TAVERN_COUNTER_Z,dx,dz);
 }
 function frontierTavernAvailable(actor){return frontierTavernAtCounter(actor)}
 // A benched ally is still recruited, but does not spawn or
@@ -37511,12 +37514,13 @@ function poiNpcMenuRows(d){
  const row=id=>({id,label:POI_NPC_MENU_LABELS[id]});
  if(d.page==='speech')return d.pendingRecruit?[row('join-confirm'),row('back')]:[];
  const quests=d.actor.role.id==='guildkeeper'&&typeof poiQuestsForClerk==='function'?poiQuestsForClerk():[];
- if(d.page==='guild-counter')return [{id:'guild-list',label:'依頼一覧'},row('status'),row('back')];
+ if(d.page==='guild-counter')return [{id:'guild-list',label:'依頼一覧'},row('back')];
+ if(d.page==='inn-counter')return [row('stay'),row('back')];
  if(d.page==='guild-list')return [...frontierGuildChoices().map(q=>({id:'guild-'+q.id,label:q.title})),row('back')];
  if(d.page==='toolshop')return [{id:[POI_VALDIA_GROCER_ID,POI_FRONTIER_SHOP_ID].includes(d.actor.role.id)?'buy':'shop',label:'買う'},{id:'sell',label:'売る'},row('back')];
  if(d.page==='party-roster')return frontierTavernAvailable(d.actor)?[...frontierTavernPartyRows(poiHotbarRead()),row('back')]:[row('back')];
  if(d.page==='tavern-counter')return [{id:'party-roster',label:'パーティ編成'},{id:'skill-fusion',label:'スキル合成'},row('back')];
- if(d.page==='root')return [...(frontierInnAvailable(d.actor)?['stay']:[]),'status','request',...(d.actor.frontierPartyId?['tactics']:[]),...(quests.length?['quest']:[]),'back'].map(row);
+ if(d.page==='root')return ['status','request',...(d.actor.frontierPartyId?['tactics']:[]),...(quests.length?['quest']:[]),'back'].map(row);
  if(d.page==='tactics'&&d.actor.frontierPartyId){
   const mode=poiCompanionMode(poiHotbarRead(),d.actor.frontierPartyId);
   return [{...row('party-fight'),pressed:mode==='fight'},{...row('party-follow'),pressed:mode==='follow'},row('dismiss'),row('back')];
@@ -38243,7 +38247,7 @@ function poiNpcMenuMark(){
    menu.removeAttribute('data-counter-side');
    const bounds=menu.getBoundingClientRect(),frame=stage.getBoundingClientRect(),edge=frame.top+6;
    const map=mini&&!mini.hidden?mini.getBoundingClientRect():null;
-   const counterSide=(d.toolshopCounter||d.guildCounter||d.tavernCounter)?poiNpcToolshopMenuFit(bounds,map,frame,choices.length):null;
+   const counterSide=(d.toolshopCounter||d.guildCounter||d.tavernCounter||d.innCounter)?poiNpcToolshopMenuFit(bounds,map,frame,choices.length):null;
    if(counterSide){
     menu.style.setProperty('--poi-counter-shift',counterSide.shift+'px');
     menu.style.setProperty('--poi-counter-width',counterSide.width+'px');
@@ -38296,8 +38300,8 @@ function poiNpcMenuStep(delta){
 function poiNpcMenuBack(now=performance.now()){
  const d=poiTownDialogue;
  if(!d)return false;
- if(d.readOnlyParty||d.sleeping||d.page==='root'||d.page==='toolshop'||d.page==='guild-counter'||d.page==='tavern-counter'||d.page==='speech'){poiTownDialogueClose();poiShopSync();return true}
- d.page=d.guildCounter?'guild-counter':d.page==='port-detail'?'request':d.page==='quest-detail'?'quest':d.page==='confirm'?d.pending.page:['buy','sell','shop'].includes(d.page)?(d.toolshopCounter?'toolshop':'request'):'root';
+ if(d.readOnlyParty||d.sleeping||d.page==='root'||d.page==='toolshop'||d.page==='guild-counter'||d.page==='tavern-counter'||d.page==='inn-counter'||d.page==='speech'){poiTownDialogueClose();poiShopSync();return true}
+ d.page=d.guildCounter?'guild-counter':d.innCounter?'inn-counter':d.page==='port-detail'?'request':d.page==='quest-detail'?'quest':d.page==='confirm'?d.pending.page:['buy','sell','shop'].includes(d.page)?(d.toolshopCounter?'toolshop':'request'):'root';
  d.pending=null;d.questId=null;d.index=0;d.text=d.page==='quest'?'どのクエストを見ますか？':d.topic;
  poiNpcMenuRender(now);return true;
 }
@@ -38314,7 +38318,7 @@ function poiNpcMenuChoose(id,now=performance.now()){
   return false;
  }
  if(d.page==='speech')return false;
- if(d.toolshopCounter&&!poiNpcShopCounter(d.actor)||d.guildCounter&&!frontierGuildAtCounter(d.actor)||d.tavernCounter&&!frontierTavernAtCounter(d.actor)||poiTownDialogueTarget(now)!==d.actor){poiTownDialogueClose();poiShopSync();return true}
+ if(d.toolshopCounter&&!poiNpcShopCounter(d.actor)||d.guildCounter&&!frontierGuildAtCounter(d.actor)||d.tavernCounter&&!frontierTavernAtCounter(d.actor)||d.innCounter&&!frontierInnAvailable(d.actor)||poiTownDialogueTarget(now)!==d.actor){poiTownDialogueClose();poiShopSync();return true}
  const row=d.rows.find(r=>r.id===id);if(!row)return false;
  if(id==='back')return poiNpcMenuBack(now);
  if(id==='skill-fusion'&&d.page==='tavern-counter'&&frontierTavernAvailable(d.actor)){const actor=d.actor;poiTownDialogueClose();frontierFusionOpen(actor);return true}
@@ -38375,12 +38379,12 @@ function poiNpcMenuChoose(id,now=performance.now()){
    d.text=POI_NPC_JOIN_REPLIES[d.actor.role.id]||'うん、一緒に行こう。よろしく。';d.speechPages=[d.text];
   }else d.text=poiNpcRecruitResultText(result.reason);
  }else if(id==='recruit')d.text='今は忙しい';
- else if(id==='stay'&&frontierInnAvailable(d.actor)){
+ else if(id==='stay'&&d.innCounter&&frontierInnAvailable(d.actor)){
   d.page='frontier-inn-confirm';d.index=0;
   d.text='一晩 '+FRONTIER_INN_PRICE+'G。全員のHPとMPが全回復して、倒れた仲間も復活するよ。泊まる？';
  }else if(id==='inn-pay'&&d.page==='frontier-inn-confirm'){
   const result=frontierInnRest(d.actor);
-  d.page='root';d.index=0;
+  d.page='inn-counter';d.index=0;
   d.text=result.ok?'ゆっくり休んだ。パーティ全員が元気になった。':
    result.reason==='already'?'みんな元気だね。今は泊まらなくても大丈夫だよ。':
    result.reason==='funds'?'宿代の金貨が足りないよ。':
@@ -38448,6 +38452,7 @@ function poiTownCounterTalkReachable(a,dx,dz,g){
  if(a?.role.id===POI_VALDIA_GROCER_ID)return poiValdiaAtCounter(a,dx,dz);
  if(a?.role.id===POI_FRONTIER_SHOP_ID)return poiFrontierAtCounter(a,dx,dz);
  if(a?.role.id===POI_FRONTIER_TAVERN_ID)return frontierTavernAtCounter(a,dx,dz);
+ if(a?.role.id===POI_FRONTIER_INN_ID)return frontierInnAvailable(a,dx,dz);
  if(a?.role.id==='frontierchief'&&facilitySite?.id==='frontier')return frontierGuildAtCounter(a,dx,dz);
  if(a?.role?.portBounds)return typeof poiPortNpcCounter==='function'&&poiPortNpcCounter(a,dx,dz,g);
  const x=poiWalkX+dx,z=poiWalkZ+dz,y=poiWalkLevel;
@@ -38637,7 +38642,7 @@ function poiTownDialogueUpdate(now){
  const d=poiTownDialogue;
  if(d.guildExitAfterSpeech&&!poiMessageTyping)d.guildReadUntil??=now+2200;
  if((d.guildReadUntil&&now>=d.guildReadUntil)||(d.until&&now>=d.until)||(typeof poiPlayerDying==='function'&&poiPlayerDying())||(d.pendingRecruit?!poiNpcRecruitStillHere(d,now):poiTownDialogueTarget(now)!==d.actor)||
-  poiTownNpcSleeping(d.actor)!==d.bedside||(d.toolshopCounter&&!poiNpcShopCounter(d.actor))||(d.guildCounter&&!frontierGuildAtCounter(d.actor))||(d.tavernCounter&&!frontierTavernAtCounter(d.actor))){
+  poiTownNpcSleeping(d.actor)!==d.bedside||(d.toolshopCounter&&!poiNpcShopCounter(d.actor))||(d.guildCounter&&!frontierGuildAtCounter(d.actor))||(d.tavernCounter&&!frontierTavernAtCounter(d.actor))||(d.innCounter&&!frontierInnAvailable(d.actor))){
   poiTownDialogueClose();if(typeof poiShopSync==='function')poiShopSync();return null;
  }
  return d.sleeping?null:d.actor;
@@ -38659,6 +38664,7 @@ function frontierExpeditionClearTopic(a){
 function poiNpcOpeningTopic(d){
   if(d.actor.role.tavernTraveller)return frontierTavernTravellerGreeting(d.actor)||d.greeting;
   if(d.tavernCounter)return 'いらっしゃい。仲間の編成か、スキル合成かい？';
+  if(d.innCounter)return 'いらっしゃい。ここでひと晩、休んでいく？';
   if(d.guildCounter)return '冒険者ギルドへようこそ。わしはロアンじゃ。足を痛めて冒険者を引退してな、今はここで依頼を受け付けとる。';
   const cleared=frontierExpeditionClearTopic(d.actor);if(cleared)return cleared;
   const warning=frontierExpeditionRuinsWarning(d.actor);if(warning)return warning;
@@ -38722,9 +38728,9 @@ function poiTownDialogueOpenActor(actor,now,selection){
   role==='visitor'?'いい町ですね。門をくぐると、ほっとします。':'こんにちは。今日は過ごしやすいですね。');
  poiTownAmbientClose();
  if(typeof poiBagSetOpen==='function')poiBagSetOpen(false);
- const toolshopCounter=!sleeping&&poiNpcShopCounter(actor),guildCounter=!sleeping&&frontierGuildAtCounter(actor),tavernCounter=!sleeping&&frontierTavernAtCounter(actor);
+ const toolshopCounter=!sleeping&&poiNpcShopCounter(actor),guildCounter=!sleeping&&frontierGuildAtCounter(actor),tavernCounter=!sleeping&&frontierTavernAtCounter(actor),innCounter=!sleeping&&frontierInnAvailable(actor);
  poiTownDialogue={actor,text:sleeping?'ZZZ…':'',topic:'',greeting,topicIndex:0,sleeping,bedside:sleeping,movingGreeting:!!selection.movingGreeting,until:null,
-  toolshopCounter,guildCounter,tavernCounter,page:sleeping?'speech':toolshopCounter?'toolshop':guildCounter?'guild-counter':tavernCounter?'tavern-counter':'root',index:0,rows:[]};
+  toolshopCounter,guildCounter,tavernCounter,innCounter,page:sleeping?'speech':toolshopCounter?'toolshop':guildCounter?'guild-counter':tavernCounter?'tavern-counter':innCounter?'inn-counter':'root',index:0,rows:[]};
  if(!sleeping){
   if(typeof poiSound==='function')poiSound('npc-greet');
   if(typeof poiStopRepeat==='function')poiStopRepeat();
@@ -40401,7 +40407,7 @@ function pineAIRecord(o,index){
   x:o.x,z:o.z,y:o.y,rot:o.rot||0,degrees:(o.rot||0)*90};
 }
 function pineAIExport(){
- return{format:'pine-ai-layout-v1',editorVersion:'v566',width:MAP_W,height:MAP_H,
+ return{format:'pine-ai-layout-v1',editorVersion:'v567',width:MAP_W,height:MAP_H,
   coordinateSystem:'x increases right, z increases down, y=0 is ground; rot is quarter turns (0-3)',
   objects:world.map(pineAIRecord),
   checks:pineCheckMarks.map(p=>({...p})),
@@ -40516,7 +40522,7 @@ function pineAIPlanRender(){
   g.font='bold '+Math.max(6,Math.min(13,cell*.62))+'px monospace';g.textAlign='center';
   g.fillText(label,px+cell/2,py+cell/2,Math.max(1,cell-1));
  }
- panel.querySelector('#pineAIPlanTitle').textContent='AI図面　階 '+floor+'　'+width+'×'+height+'　v566';
+ panel.querySelector('#pineAIPlanTitle').textContent='AI図面　階 '+floor+'　'+width+'×'+height+'　v567';
  const warnings=[];
  if(pineAINumberEntries.length>999)warnings.push('番号が999件を超えています');
  if(missingPalette.length)warnings.push('未登録パレット: '+missingPalette.join(', '));
@@ -40731,7 +40737,7 @@ async function pineAIFullCapture(){
  pineAIRenderHumanGrid($('pineCaptureMap'),objects,level,Math.min(window.innerWidth-10,window.innerHeight*.34));
  $('pineCaptureCaption').textContent='地図は目視用。下のカラーコードに全階層・全件の正式ID・座標・回転・重なり・床・地形を収録';
  try{
-  const source=new TextEncoder().encode(JSON.stringify({format:'pine-ai-screenshot-v1',editorVersion:'v566',save:shotData}));
+  const source=new TextEncoder().encode(JSON.stringify({format:'pine-ai-screenshot-v1',editorVersion:'v567',save:shotData}));
   const gzip=await pineAIGzip(source);
   if(generation!==pineAICaptureGeneration||!document.getElementById('pineAIFullCapture'))return;
   const payload=pineAIFrameBytes(gzip);
