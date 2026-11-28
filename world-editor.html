@@ -1748,7 +1748,7 @@ body .modalBody{background-color:var(--workshop-panel-surface)!important}
  background:rgba(18,30,38,.88);color:#e5edf0;font:600 16px system-ui,sans-serif;letter-spacing:.07em}
 #poiSnowTransitionVeil[hidden]{display:none}
 </style>
-<div id="app" inert><header><h1>3Dワールド工房（v554）</h1><span class="hint">自分だけの3D建材と建物を制作・共有</span><div class="grow"></div><button id="undo">↶ 戻す</button><button id="redo">↷ 進む</button><span id="batteryIndicator" class="unknown" role="status" aria-label="バッテリー残量は取得できません" title="バッテリー情報を取得できません"><span class="batteryShape" aria-hidden="true"><span class="batteryFill"></span></span><span id="batteryPercent">--%</span></span></header>
+<div id="app" inert><header><h1>3Dワールド工房（v555）</h1><span class="hint">自分だけの3D建材と建物を制作・共有</span><div class="grow"></div><button id="undo">↶ 戻す</button><button id="redo">↷ 進む</button><span id="batteryIndicator" class="unknown" role="status" aria-label="バッテリー残量は取得できません" title="バッテリー情報を取得できません"><span class="batteryShape" aria-hidden="true"><span class="batteryFill"></span></span><span id="batteryPercent">--%</span></span></header>
 <aside id="palette"><h2>建材ライブラリ</h2><section id="facilitySessionActions" hidden><p><strong id="facilitySessionName"></strong> · この画面だけの一時編集</p><div class="row"><button id="facilityExport" type="button">JSON保存</button><button id="facilityExit" type="button">元の編集に戻る</button></div></section><div class="section" id="buildList"></div><div class="section" id="roadList"></div><div class="section" id="decorList"></div><div class="section" id="characterList"></div><div class="section" id="equipmentList"></div><div id="poiSampleCategories" class="poiSampleCategories"></div><h3>編集ツール</h3><div class="section"><button class="item" data-mode="place"><span class="glyph">✚</span><span>配置</span></button><button class="item" data-mode="erase"><span class="glyph">⌫</span><span>消去</span></button><button class="item" id="clearEntireMap" type="button" title="配置物と地形の高低差をすべて消去"><span class="glyph">✕</span><span>全消去</span></button><button class="item" id="openMapSize" type="button"><span class="glyph">▣</span><span>マップサイズ変更</span></button><button class="item" id="registerPOI" type="button"><span class="glyph">▦</span><span>POIとして登録</span></button></div></aside>
 <main id="viewWrap"><canvas id="view"></canvas><div id="poiDeathFade" aria-hidden="true" hidden></div><div id="poiPlayerDamageEdge" aria-hidden="true"></div><canvas id="poiScreenNoteStill" aria-hidden="true" hidden></canvas><div id="poiDungeonFade" aria-hidden="true"></div><div id="poiMineUnlockProgress" hidden><progress max="2500" value="0" aria-label="宝箱を解錠中"></progress></div><div id="pineCheckOverlay" aria-hidden="true"></div><div id="pineCheckToolbar" hidden>
  <span id="pineCheckCount">0件</span>
@@ -30704,11 +30704,11 @@ function poiArmorContentIcon(type){
  poiArmorContentIcons.set(type,cv);return cv;
 }
 // BEGIN PAPER DOLL DEPTH RASTER
-function poiPaperDollFrame(model,width,height){
+function poiPaperDollFrame(model,width,height,front=false){
  if(!model?.p.length||!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>256||height>256)return null;
  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
  for(let i=0;i<model.p.length;i+=3){
-  const x=model.p[i],y=model.p[i+1],z=model.p[i+2],u=x-.46*z,v=(x+z)*.21-y;
+  const x=model.p[i],y=model.p[i+1],z=model.p[i+2],u=front?x:x-.46*z,v=front?-y:(x+z)*.21-y;
   minX=Math.min(minX,u);maxX=Math.max(maxX,u);minY=Math.min(minY,v);maxY=Math.max(maxY,v);
  }
  return {cx:(minX+maxX)*.5,cy:(minY+maxY)*.5,scale:.86*Math.min(width*2/Math.max(.001,maxX-minX),height*2/Math.max(.001,maxY-minY))};
@@ -30717,14 +30717,14 @@ function poiPaperDollPixels(model,width,height,view=null){
  if(!model?.p.length||!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>256||height>256)return null;
  // Fixed neutral framing avoids breathing/size changes while the actual
  // 3D mesh rotates about its own vertical axis. Higher projected Z is nearer.
- const {cx:ox,cy:oy,scale:base}=view?.frame||poiPaperDollFrame(model,width,height);
+ const front=view?.front===true,{cx:ox,cy:oy,scale:base}=view?.frame||poiPaperDollFrame(model,width,height,front);
  const yaw=Number.isFinite(view?.yaw)?view.yaw:0,zoom=Number.isFinite(view?.zoom)?Math.max(.6,Math.min(1.95,view.zoom)):1;
  const spinC=Math.cos(yaw),spinS=Math.sin(yaw),scale=base*zoom;
  const w=width*2,h=height*2,points=new Float64Array(model.p.length);
  for(let i=0;i<model.p.length;i+=3){
   const lx=model.p[i],y=model.p[i+1],lz=model.p[i+2],x=lx*spinC-lz*spinS,z=lx*spinS+lz*spinC;
-  points[i]=w*.5+(x-.46*z-ox)*scale;
-  points[i+1]=h*.5+((x+z)*.21-y-oy)*scale;points[i+2]=z;
+  points[i]=w*.5+((front?x:x-.46*z)-ox)*scale;
+  points[i+1]=h*.5+((front?-y:(x+z)*.21-y)-oy)*scale;points[i+2]=z;
  }
  const depth=new Float64Array(w*h);depth.fill(-Infinity);
  const color=new Uint32Array(w*h),light=Math.hypot(.4,1,.35);
@@ -40164,7 +40164,7 @@ function pineAIRecord(o,index){
   x:o.x,z:o.z,y:o.y,rot:o.rot||0,degrees:(o.rot||0)*90};
 }
 function pineAIExport(){
- return{format:'pine-ai-layout-v1',editorVersion:'v554',width:MAP_W,height:MAP_H,
+ return{format:'pine-ai-layout-v1',editorVersion:'v555',width:MAP_W,height:MAP_H,
   coordinateSystem:'x increases right, z increases down, y=0 is ground; rot is quarter turns (0-3)',
   objects:world.map(pineAIRecord),
   checks:pineCheckMarks.map(p=>({...p})),
@@ -40279,7 +40279,7 @@ function pineAIPlanRender(){
   g.font='bold '+Math.max(6,Math.min(13,cell*.62))+'px monospace';g.textAlign='center';
   g.fillText(label,px+cell/2,py+cell/2,Math.max(1,cell-1));
  }
- panel.querySelector('#pineAIPlanTitle').textContent='AI図面　階 '+floor+'　'+width+'×'+height+'　v554';
+ panel.querySelector('#pineAIPlanTitle').textContent='AI図面　階 '+floor+'　'+width+'×'+height+'　v555';
  const warnings=[];
  if(pineAINumberEntries.length>999)warnings.push('番号が999件を超えています');
  if(missingPalette.length)warnings.push('未登録パレット: '+missingPalette.join(', '));
@@ -40494,7 +40494,7 @@ async function pineAIFullCapture(){
  pineAIRenderHumanGrid($('pineCaptureMap'),objects,level,Math.min(window.innerWidth-10,window.innerHeight*.34));
  $('pineCaptureCaption').textContent='地図は目視用。下のカラーコードに全階層・全件の正式ID・座標・回転・重なり・床・地形を収録';
  try{
-  const source=new TextEncoder().encode(JSON.stringify({format:'pine-ai-screenshot-v1',editorVersion:'v554',save:shotData}));
+  const source=new TextEncoder().encode(JSON.stringify({format:'pine-ai-screenshot-v1',editorVersion:'v555',save:shotData}));
   const gzip=await pineAIGzip(source);
   if(generation!==pineAICaptureGeneration||!document.getElementById('pineAIFullCapture'))return;
   const payload=pineAIFrameBytes(gzip);
@@ -61162,7 +61162,7 @@ function frontierOriginRoulette(person,{label,commit,atBlack,cancelable=false}){
   let pixels=cache.get(key);
   if(!pixels&&context){
    const model=poiBuildPlayerMesh(null,null,null,0,0,0,0,0,null,false,profile.appearance,false,profile.job);
-   const colors=poiPaperDollPixels(model,portrait.width,portrait.height);
+   const colors=poiPaperDollPixels(model,portrait.width,portrait.height,{front:true});
    if(colors){pixels=new ImageData(colors,portrait.width,portrait.height);cache.set(key,pixels)}
   }
   if(pixels)context.putImageData(pixels,0,0);
@@ -67367,6 +67367,49 @@ function gestureSnapshot(){
 function angleDifference(now,before){
  return Math.atan2(Math.sin(now-before),Math.cos(now-before));
 }
+function frontierOrbitApply(delta){
+ if(!delta)return;
+ const next=yaw+delta*.009;
+ yaw=Math.atan2(Math.sin(next),Math.cos(next));cursorDirty=true;
+}
+function frontierOrbitLinear(t,dx,dy){
+ t.axis??=Math.abs(dy)>Math.abs(dx)*1.12?'y':'x';
+ const useY=t.axis==='y',major=useY?dy:dx,other=useY?dx:dy;
+ if(Math.abs(other)>1.6*Math.max(1.5,Math.abs(major))){t.axis=useY?'x':'y';return other;}
+ return dx*dy>0?Math.sign(major)*Math.max(Math.abs(dx),Math.abs(dy)):major;
+}
+function frontierOrbitFollow(t,x,y,release=false){
+ const dx=x-t.lastX,dy=y-t.lastY,l=Math.hypot(dx,dy);
+ const g=t.orbit??={len:0,turn:0,samples:0,sx:t.lastX,sy:t.lastY,forX:0,forY:0,dir:0};
+ if(l>=1.5){
+  t.lastX=x;t.lastY=y;
+  const ux=x-g.sx,uy=y-g.sy;
+  if(Math.hypot(ux,uy)>=6.5){
+   const bend=g.samples?Math.atan2(g.forX*uy-g.forY*ux,g.forX*ux+g.forY*uy):0;
+   const ox=g.sx,oy=g.sy;
+   g.sx=x;g.sy=y;g.forX=ux;g.forY=uy;
+   if(Math.abs(bend)>2.48){
+    // A clear retrace resets the gesture, not ordinary curve or touch noise.
+    g.turn=0;g.len=0;g.samples=0;g.last=0;g.dir=0;t.axis=null;
+    t.x=ox;t.y=oy;
+   }else if(Math.abs(bend)>.026)g.turn+=bend;
+   g.samples++;
+  }
+  g.len+=l;
+  if(!g.dir&&g.samples>=3&&Math.abs(g.turn)>=.145){
+   g.dir=Math.sign(g.last||g.turn);
+   frontierOrbitApply(g.dir*g.len);g.len=0;t.moved=true;return;
+  }
+  if(g.dir){frontierOrbitApply(g.dir*l);g.len=0;return;}
+ }
+ const straight=g.len>=58||g.samples>=4&&g.len>=31&&Math.abs(g.turn)<.07;
+ if(g.len<1.5||!t.moved&&!release&&!straight)return;
+ if(!t.moved&&g.len<=TAP_SLOP)return;
+ const vx=t.moved?dx:t.lastX-t.x,vy=t.moved?dy:t.lastY-t.y;
+ const d=frontierOrbitLinear(t,vx,vy);
+ if(d){g.last=d;frontierOrbitApply(d);t.moved=true}
+ g.len=0;
+}
 canvas.addEventListener('pointerdown',e=>{
  // Classify before the camera takes capture. The joystick then owns every
  // move/release of this contact even if the thumb crosses into camera space.
@@ -67392,20 +67435,7 @@ canvas.addEventListener('pointermove',e=>{
  if(frontierGameFixed()){
   const t=tapCandidate;
   if(!t||t.id!==e.pointerId||t.cancelled||touchPositions.size!==1)return;
-  const dx=e.clientX-t.lastX,dy=e.clientY-t.lastY;
-  if(!t.moved&&Math.hypot(dx,dy)<=TAP_SLOP)return;
-  if(!t.moved){
-   t.moved=true;t.orbitAxis=Math.abs(dy)>Math.abs(dx)*1.12?'y':'x';
-  }
-  // Left/up and right/down map alike across the whole canvas. Hold the
-  // preferred axis near a diagonal so tiny touch noise can't flip the turn.
-  const useY=t.orbitAxis==='y',major=useY?dy:dx,other=useY?dx:dy;
-  const switchAxis=Math.abs(other)>1.6*Math.max(1.5,Math.abs(major));
-  if(switchAxis)t.orbitAxis=useY?'x':'y';
-  const delta=switchAxis?other:dx*dy>0?Math.sign(major)*Math.max(Math.abs(dx),Math.abs(dy)):major;
-  const next=yaw+delta*.009;
-  yaw=Math.atan2(Math.sin(next),Math.cos(next));
-  t.lastX=e.clientX;t.lastY=e.clientY;cursorDirty=true;
+  frontierOrbitFollow(t,e.clientX,e.clientY);
   return;
  }
  if(touchPositions.size>=2){
@@ -67446,6 +67476,7 @@ canvas.addEventListener('pointermove',e=>{
 canvas.addEventListener('pointerup',e=>{
  const t=tapCandidate;
  const isSingle=touchPositions.size===1&&touchPositions.has(e.pointerId);
+ if(frontierGameFixed()&&isSingle&&t?.id===e.pointerId&&!t.cancelled)frontierOrbitFollow(t,e.clientX,e.clientY,true);
  touchPositions.delete(e.pointerId);
  if(!frontierGameFixed()&&isSingle&&t&&t.id===e.pointerId&&!t.cancelled&&!t.moved&&
     Math.hypot(e.clientX-t.x,e.clientY-t.y)<=TAP_SLOP&&
