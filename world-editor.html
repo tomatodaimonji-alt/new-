@@ -1797,7 +1797,7 @@ body .modalBody{background-color:var(--workshop-panel-surface)!important}
  background:rgba(18,30,38,.88);color:#e5edf0;font:600 16px system-ui,sans-serif;letter-spacing:.07em}
 #poiSnowTransitionVeil[hidden]{display:none}
 </style>
-<div id="app" inert><header><h1>3Dワールド工房（v589）</h1><span class="hint">自分だけの3D建材と建物を制作・共有</span><div class="grow"></div><button id="undo">↶ 戻す</button><button id="redo">↷ 進む</button><span id="batteryIndicator" class="unknown" role="status" aria-label="バッテリー残量は取得できません" title="バッテリー情報を取得できません"><span class="batteryShape" aria-hidden="true"><span class="batteryFill"></span></span><span id="batteryPercent">--%</span></span></header>
+<div id="app" inert><header><h1>3Dワールド工房（v590）</h1><span class="hint">自分だけの3D建材と建物を制作・共有</span><div class="grow"></div><button id="undo">↶ 戻す</button><button id="redo">↷ 進む</button><span id="batteryIndicator" class="unknown" role="status" aria-label="バッテリー残量は取得できません" title="バッテリー情報を取得できません"><span class="batteryShape" aria-hidden="true"><span class="batteryFill"></span></span><span id="batteryPercent">--%</span></span></header>
 <aside id="palette"><h2>建材ライブラリ</h2><section id="facilitySessionActions" hidden><p><strong id="facilitySessionName"></strong> · この画面だけの一時編集</p><div class="row"><button id="facilityExport" type="button">JSON保存</button><button id="facilityExit" type="button">元の編集に戻る</button></div></section><div class="section" id="buildList"></div><div class="section" id="roadList"></div><div class="section" id="decorList"></div><div class="section" id="characterList"></div><div class="section" id="equipmentList"></div><div id="poiSampleCategories" class="poiSampleCategories"></div><h3>編集ツール</h3><div class="section"><button class="item" data-mode="place"><span class="glyph">✚</span><span>配置</span></button><button class="item" data-mode="erase"><span class="glyph">⌫</span><span>消去</span></button><button class="item" id="clearEntireMap" type="button" title="配置物と地形の高低差をすべて消去"><span class="glyph">✕</span><span>全消去</span></button><button class="item" id="openMapSize" type="button"><span class="glyph">▣</span><span>マップサイズ変更</span></button><button class="item" id="registerPOI" type="button"><span class="glyph">▦</span><span>POIとして登録</span></button></div></aside>
 <main id="viewWrap"><canvas id="view"></canvas><div id="poiDeathFade" aria-hidden="true" hidden></div><div id="poiPlayerDamageEdge" aria-hidden="true"></div><canvas id="poiScreenNoteStill" aria-hidden="true" hidden></canvas><div id="poiDungeonFade" aria-hidden="true"></div><div id="poiMineUnlockProgress" hidden><progress max="2500" value="0" aria-label="宝箱を解錠中"></progress></div><div id="pineCheckOverlay" aria-hidden="true"></div><div id="pineCheckToolbar" hidden>
  <span id="pineCheckCount">0件</span>
@@ -36589,33 +36589,49 @@ function frontierInnRecoveryFrame(now){
  });
  if(!batch.entries.length)frontierInnRecovery=null;
 }
-function frontierInnRest(actor){
- if(!frontierInnAvailable(actor))return {ok:false,reason:'unavailable'};
- const kit=poiHotbarRead(),gold=poiEconomyGold(),max=poiPlayerMaxHp(kit),members=poiPartyMembers(kit);
- if(!members.length&&poiPlayerHP>=max&&!kit.skillManaUsed?.player)return {ok:false,reason:'already'};
- const ids=new Map(members.filter(m=>m.kind==='human').map(m=>[m.id,m.maxHp]));
+// A village arrival and a paid stay restore the same active party and
+// dislodge any stale downed actors, without affecting reserve characters.
+function frontierPartyRecoveryPlan(kit){
+ const max=poiPlayerMaxHp(kit),members=poiPartyMembers(kit);
+ const ids=new Map(members.filter(m=>m.kind==='human'&&m.hp<m.maxHp).map(m=>[m.id,m.maxHp]));
  const souls=new Map(members.filter(m=>m.kind==='monster'&&m.hp<m.maxHp).map(m=>[m.id,m.maxHp]));
- const used=poiSkillManaDecode(kit.skillManaUsed),wounded=members.some(m=>m.hp<m.maxHp);
- const manaKey=poiSkillManaActorKey(null,kit);
- if(poiPlayerHP>=max&&!wounded&&!used[manaKey]&&!members.some(m=>used[poiSkillManaActorKey(m.npcId??m.id)]))return {ok:false,reason:'already'};
- if(gold<FRONTIER_INN_PRICE)return {ok:false,reason:'funds'};
- delete used[manaKey];
- for(const member of members)delete used[poiSkillManaActorKey(member.npcId??member.id)];
- let next={...kit,gold:gold-FRONTIER_INN_PRICE,skillManaUsed:used};
+ const used=poiSkillManaDecode(kit.skillManaUsed);
+ const keys=[poiSkillManaActorKey(null,kit),...members.map(m=>poiSkillManaActorKey(m.npcId??m.id,kit))];
+ if(poiPlayerHP>=max&&!ids.size&&!souls.size&&!keys.some(key=>used[key]))return null;
+ for(const key of keys)delete used[key];
+ let next={...kit,skillManaUsed:used};
  if(ids.size)next.humanParty=kit.humanParty.map(r=>ids.has(r.id)?{...r,hp:ids.get(r.id)}:r);
  if(souls.size)next=poiInventoryEdited(next,poiInventorySlots(kit).map(c=>souls.has(c?.type)?{...c,durability:souls.get(c.type)}:c));
- const stock=frontierVendorStock(kit,actor.role.id);
- next=frontierLifeStock(next,actor.role.id,{...stock,gold:Math.min(POI_ECONOMY_GOLD_MAX,stock.gold+FRONTIER_INN_PRICE)});
- // Persist the price and every party change together. A failed write
- // must not heal the hero or leave only some members restored.
- if(!poiEconomyWrite(next))return {ok:false,reason:'storage'};
- const playerHp=Math.max(0,max-poiPlayerHP);
+ return {max,members,next};
+}
+function frontierPartyRecoveryApply({max,members}){
  poiPlayerHP=max;
  for(const member of members){
   const a=poiPartyActorById(member.id);
   if(member.hp<=0&&a)poiPartyWith(member.id,()=>{poiCompanionActor=null;poiCompanionTarget=null});
   else if(a)a.hurtAt=-Infinity;
  }
+}
+function frontierLineaRecoverParty(){
+ if(!frontierLineaHere()||!poiHotbarHasKit())return;
+ const recovery=frontierPartyRecoveryPlan(poiHotbarRead());
+ if(!recovery)return;
+ if(!poiEconomyWrite(recovery.next)){toast('パーティの回復を保存できませんでした。');return}
+ frontierPartyRecoveryApply(recovery);
+ poiEconomyRefresh();poiCombatHud();
+}
+function frontierInnRest(actor){
+ if(!frontierInnAvailable(actor))return {ok:false,reason:'unavailable'};
+ const kit=poiHotbarRead(),gold=poiEconomyGold(),recovery=frontierPartyRecoveryPlan(kit);
+ if(!recovery)return {ok:false,reason:'already'};
+ if(gold<FRONTIER_INN_PRICE)return {ok:false,reason:'funds'};
+ const {max,members}=recovery,stock=frontierVendorStock(kit,actor.role.id);
+ const next=frontierLifeStock({...recovery.next,gold:gold-FRONTIER_INN_PRICE},actor.role.id,
+  {...stock,gold:Math.min(POI_ECONOMY_GOLD_MAX,stock.gold+FRONTIER_INN_PRICE)});
+ // Save payment and party recovery together before changing live HP.
+ if(!poiEconomyWrite(next))return {ok:false,reason:'storage'};
+ const playerHp=Math.max(0,max-poiPlayerHP);
+ frontierPartyRecoveryApply(recovery);
  frontierInnRecoveryStart(kit,next,playerHp,members,performance.now());
  poiSkillManaBagSync(next);poiEconomyRefresh();poiCombatHud();workshopResumeWrite();
  return {ok:true};
@@ -40549,7 +40565,7 @@ function pineAIRecord(o,index){
   x:o.x,z:o.z,y:o.y,rot:o.rot||0,degrees:(o.rot||0)*90};
 }
 function pineAIExport(){
- return{format:'pine-ai-layout-v1',editorVersion:'v589',width:MAP_W,height:MAP_H,
+ return{format:'pine-ai-layout-v1',editorVersion:'v590',width:MAP_W,height:MAP_H,
   coordinateSystem:'x increases right, z increases down, y=0 is ground; rot is quarter turns (0-3)',
   objects:world.map(pineAIRecord),
   checks:pineCheckMarks.map(p=>({...p})),
@@ -40664,7 +40680,7 @@ function pineAIPlanRender(){
   g.font='bold '+Math.max(6,Math.min(13,cell*.62))+'px monospace';g.textAlign='center';
   g.fillText(label,px+cell/2,py+cell/2,Math.max(1,cell-1));
  }
- panel.querySelector('#pineAIPlanTitle').textContent='AI図面　階 '+floor+'　'+width+'×'+height+'　v589';
+ panel.querySelector('#pineAIPlanTitle').textContent='AI図面　階 '+floor+'　'+width+'×'+height+'　v590';
  const warnings=[];
  if(pineAINumberEntries.length>999)warnings.push('番号が999件を超えています');
  if(missingPalette.length)warnings.push('未登録パレット: '+missingPalette.join(', '));
@@ -40879,7 +40895,7 @@ async function pineAIFullCapture(){
  pineAIRenderHumanGrid($('pineCaptureMap'),objects,level,Math.min(window.innerWidth-10,window.innerHeight*.34));
  $('pineCaptureCaption').textContent='地図は目視用。下のカラーコードに全階層・全件の正式ID・座標・回転・重なり・床・地形を収録';
  try{
-  const source=new TextEncoder().encode(JSON.stringify({format:'pine-ai-screenshot-v1',editorVersion:'v589',save:shotData}));
+  const source=new TextEncoder().encode(JSON.stringify({format:'pine-ai-screenshot-v1',editorVersion:'v590',save:shotData}));
   const gzip=await pineAIGzip(source);
   if(generation!==pineAICaptureGeneration||!document.getElementById('pineAIFullCapture'))return;
   const payload=pineAIFrameBytes(gzip);
@@ -45819,6 +45835,7 @@ function poiPlayerDeathFrame(now){
    poiIceFangCasts=poiIceFangCasts.filter(q=>q.source==='resident');
    poiWalkReset(spawn.x,spawn.z,spawn.y,spawn.facing);
    if(d.checkpoint.sector!=='64,0')frontierLineaNewVisit();
+   frontierLineaRecoverParty();
    poiOrchestraBattleUntil=-Infinity;poiAudioMusicPhrase();
    poiDefeatRememberEntry(spawn.x,spawn.z,spawn.y,spawn.facing);poiMiniUpdate();
   }else poiWalkReset(spawn.x,spawn.z,spawn.y,spawn.facing);
@@ -59567,7 +59584,7 @@ function frontierSectorFrame(now){
   poiWalkReset(p.x,p.z,p.level??0,p.face,false,!!p.cave);
   frontierGuildArrival(frontierSectorKeyAt(poiWalkX,poiWalkZ)?.join(','));
   poiOrchestraBattleUntil=-Infinity;poiAudioMusicPhrase();
-  if(frontierLineaHere())frontierLineaNewVisit();
+  if(frontierLineaHere()){frontierLineaNewVisit();frontierLineaRecoverParty();}
   frontierGuildStartRun(frontierSectorKeyAt(poiWalkX,poiWalkZ)?.join(','),now);
   poiDamageLabels=[];poiMonsterMeshDirty=true;
   poiCompanionTick(now);
