@@ -1920,7 +1920,7 @@ body .modalBody{background-color:var(--workshop-panel-surface)!important}
  background:rgba(18,30,38,.88);color:#e5edf0;font:600 16px system-ui,sans-serif;letter-spacing:.07em}
 #poiSnowTransitionVeil[hidden]{display:none}
 </style>
-<div id="app" inert><header><h1>3Dワールド工房（v644）</h1><span class="hint">自分だけの3D建材と建物を制作・共有</span><div class="grow"></div><button id="undo">↶ 戻す</button><button id="redo">↷ 進む</button><span id="batteryIndicator" class="unknown" role="status" aria-label="バッテリー残量は取得できません" title="バッテリー情報を取得できません"><span class="batteryShape" aria-hidden="true"><span class="batteryFill"></span></span><span id="batteryPercent">--%</span></span></header>
+<div id="app" inert><header><h1>3Dワールド工房（v645）</h1><span class="hint">自分だけの3D建材と建物を制作・共有</span><div class="grow"></div><button id="undo">↶ 戻す</button><button id="redo">↷ 進む</button><span id="batteryIndicator" class="unknown" role="status" aria-label="バッテリー残量は取得できません" title="バッテリー情報を取得できません"><span class="batteryShape" aria-hidden="true"><span class="batteryFill"></span></span><span id="batteryPercent">--%</span></span></header>
 <aside id="palette"><h2>建材ライブラリ</h2><section id="facilitySessionActions" hidden><p><strong id="facilitySessionName"></strong> · この画面だけの一時編集</p><div class="row"><button id="facilityExport" type="button">JSON保存</button><button id="facilityExit" type="button">元の編集に戻る</button></div></section><div class="section" id="buildList"></div><div class="section" id="roadList"></div><div class="section" id="decorList"></div><div class="section" id="characterList"></div><div class="section" id="equipmentList"></div><div id="poiSampleCategories" class="poiSampleCategories"></div><h3>編集ツール</h3><div class="section"><button class="item" data-mode="place"><span class="glyph">✚</span><span>配置</span></button><button class="item" data-mode="erase"><span class="glyph">⌫</span><span>消去</span></button><button class="item" id="clearEntireMap" type="button" title="配置物と地形の高低差をすべて消去"><span class="glyph">✕</span><span>全消去</span></button><button class="item" id="openMapSize" type="button"><span class="glyph">▣</span><span>マップサイズ変更</span></button><button class="item" id="registerPOI" type="button"><span class="glyph">▦</span><span>POIとして登録</span></button></div></aside>
 <main id="viewWrap"><canvas id="view"></canvas><div id="poiDeathFade" aria-hidden="true" hidden></div><div id="poiPlayerDamageEdge" aria-hidden="true"></div><canvas id="poiScreenNoteStill" aria-hidden="true" hidden></canvas><div id="poiDungeonFade" aria-hidden="true"></div><div id="poiMineUnlockProgress" hidden><progress max="2500" value="0" aria-label="宝箱を解錠中"></progress></div><div id="pineCheckOverlay" aria-hidden="true"></div><div id="pineCheckToolbar" hidden>
  <span id="pineCheckCount">0件</span>
@@ -25862,6 +25862,16 @@ function poiSound(kind,weapon=null,defeated=false,atContact=false,targetType=nul
  poiAudioStart();const ctx=poiAudioContext;if(!ctx||ctx.state!=='running')return;
  const now=ctx.currentTime;
  try{
+  if(kind==='boss-warp-appear'){
+   if(poiAudioLevels.master<=0||poiAudioLevels.se<=0)return;
+   // Soft glass harmonics, each overlapping the previous note's decay.
+   poiAudioNoiseBurst(now,.41,830,.58,.065,.076,1600);
+   for(const [time,note,gain] of [[.035,293.66,.086],[.136,440,.077],[.239,587.33,.058],[.347,659.25,.047]]){
+    poiAudioTone(note,now+time,.43,gain,'sine',poiAudioEffects,.055);
+    poiAudioTone(note*2.01,now+time+.016,.31,gain*.24,'sine',poiAudioEffects,.040);
+   }
+   return;
+  }
   if(kind==='dungeon-floor-fall'){
    if(poiAudioLevels.master<=0||poiAudioLevels.se<=0)return;
    // A scrape at the lip, descending air, then a soft stone landing.
@@ -28810,6 +28820,11 @@ function poiOrvasRewardRestore(kit,raw,minute=poiDungeonPopulationMinute()){
 }
 // END ORVAS REWARD CORE
 function poiDungeonRememberDefeat(o,state,debris=null,source=null){
+ const saved=poiDungeonStoreDefeat(o,state,debris,source);
+ if(saved&&facilitySite?.id==='frontier')frontierBossWarpPrepare(o,state);
+ return saved;
+}
+function poiDungeonStoreDefeat(o,state,debris=null,source=null){
  if(!poiWalkActive||pineAIActive||state?.hp!==0)return false;
  if(facilitySite?.id==='frontier'&&frontierStarEnemy(o))return frontierStarRemember(o);
  if(facilitySite?.id==='frontier'&&frontierMeadowDungeonMob(o))return frontierMeadowDungeonRemember(o,state);
@@ -41684,7 +41699,7 @@ function pineAIRecord(o,index){
   x:o.x,z:o.z,y:o.y,rot:o.rot||0,degrees:(o.rot||0)*90};
 }
 function pineAIExport(){
- return{format:'pine-ai-layout-v1',editorVersion:'v644',width:MAP_W,height:MAP_H,
+ return{format:'pine-ai-layout-v1',editorVersion:'v645',width:MAP_W,height:MAP_H,
   coordinateSystem:'x increases right, z increases down, y=0 is ground; rot is quarter turns (0-3)',
   objects:world.map(pineAIRecord),
   checks:pineCheckMarks.map(p=>({...p})),
@@ -41799,7 +41814,7 @@ function pineAIPlanRender(){
   g.font='bold '+Math.max(6,Math.min(13,cell*.62))+'px monospace';g.textAlign='center';
   g.fillText(label,px+cell/2,py+cell/2,Math.max(1,cell-1));
  }
- panel.querySelector('#pineAIPlanTitle').textContent='AI図面　階 '+floor+'　'+width+'×'+height+'　v644';
+ panel.querySelector('#pineAIPlanTitle').textContent='AI図面　階 '+floor+'　'+width+'×'+height+'　v645';
  const warnings=[];
  if(pineAINumberEntries.length>999)warnings.push('番号が999件を超えています');
  if(missingPalette.length)warnings.push('未登録パレット: '+missingPalette.join(', '));
@@ -42014,7 +42029,7 @@ async function pineAIFullCapture(){
  pineAIRenderHumanGrid($('pineCaptureMap'),objects,level,Math.min(window.innerWidth-10,window.innerHeight*.34));
  $('pineCaptureCaption').textContent='地図は目視用。下のカラーコードに全階層・全件の正式ID・座標・回転・重なり・床・地形を収録';
  try{
-  const source=new TextEncoder().encode(JSON.stringify({format:'pine-ai-screenshot-v1',editorVersion:'v644',save:shotData}));
+  const source=new TextEncoder().encode(JSON.stringify({format:'pine-ai-screenshot-v1',editorVersion:'v645',save:shotData}));
   const gzip=await pineAIGzip(source);
   if(generation!==pineAICaptureGeneration||!document.getElementById('pineAIFullCapture'))return;
   const payload=pineAIFrameBytes(gzip);
@@ -51446,9 +51461,34 @@ function frontierBossPrizeHere(){
   return {key:FRONTIER_ORVAS_CHEST_KEY,chest:frontierOrvasChestPoint(),portal:frontierOrvasPortalPoint()};
  return null;
 }
-function frontierBossExitHere(){
- const p=frontierBossPrizeHere()?.portal;
- return !!p&&p.x===poiWalkX&&p.z===poiWalkZ;
+const FRONTIER_BOSS_WARP_MS=960,frontierBossWarpDefeats=new WeakSet();
+let frontierBossWarp=null;
+function frontierBossWarpPrepare(o,state){
+ if(frontierBossWarpDefeats.has(state))return;
+ if(o.type!=='monsterBigSlime'&&o.type!=='monsterGiantSpider'&&o.type!=='monsterCrystalGuardian'&&
+    o.type!=='monsterObsidianRegent'&&!frontierRuinsBoss(o)&&!poiDavidMatch(o))return;
+ const prize=frontierBossPrizeHere(),p=prize?.portal;
+ if(!p||p.y!==o.y||Math.hypot(p.x-o.x,p.z-o.z)>16)return;
+ frontierBossWarpDefeats.add(state);
+ frontierBossWarp={world,key:prize.key,x:p.x,z:p.z,y:p.y,at:null};
+}
+function frontierBossWarpMatch(prize){
+ const w=frontierBossWarp,p=prize?.portal;
+ return w&&p&&w.world===world&&prize.key===w.key&&p.x===w.x&&p.z===w.z&&p.y===w.y?w:null;
+}
+function frontierBossWarpProgress(prize,now){
+ const w=frontierBossWarpMatch(prize);
+ return !w?1:w.at===null?0:Math.max(0,Math.min(1,(now-w.at)/FRONTIER_BOSS_WARP_MS));
+}
+function frontierBossExitHere(now=performance.now()){
+ const prize=frontierBossPrizeHere(),p=prize?.portal;
+ return !!p&&p.x===poiWalkX&&p.z===poiWalkZ&&frontierBossWarpProgress(prize,now)>=1;
+}
+function frontierBossWarpArrivalFrame(now){
+ const w=frontierBossWarp;
+ if(!w||w.world!==world||w.at===null||now-w.at<FRONTIER_BOSS_WARP_MS||
+    poiWalkX!==w.x||poiWalkZ!==w.z||poiWalkLevel!==w.y)return;
+ if(frontierBossExitHere(now)&&frontierBossReturn())frontierBossWarp=null;
 }
 function frontierOrvasChestReachable(){
  const prize=frontierBossPrizeHere(),p=prize?.chest;
@@ -51516,15 +51556,23 @@ function frontierDrawBossPrize(vp,now){
  }
  if(showChest&&cache.chest)draw(cache.chest,vp);
  if(!showPortal)return;
- draw(cache.base,vp);
+ const warp=frontierBossWarpMatch(a);
+ if(warp&&warp.at===null){warp.at=now;poiSound('boss-warp-appear')}
+ const progress=frontierBossWarpProgress(a,now);
+ if(progress<=0)return;
+ const base=frontierSmooth(0,.73,progress),sigil=frontierSmooth(.10,1,progress);
  const {angle,hover,brightness}=frontierWarpSigilPose(now),c=Math.cos(angle),s=Math.sin(angle);
- // Use the shader's actual world transform so sector masks and fog see
- // the correct coordinates, not the cached mesh's local origin.
- gl.uniform4f(loc.partyOffset,cache.x,cache.y+hover,cache.z,1);
- gl.uniform2f(loc.partyTurn,c,s);
- gl.uniform1f(loc.frontierTorchEmissive,brightness);
- try{draw(cache.light,vp)}finally{
-  gl.uniform4f(loc.partyOffset,0,0,0,0);gl.uniform1f(loc.frontierTorchEmissive,0);
+ try{
+  gl.uniform1f(loc.warpReveal,1-base);draw(cache.base,vp);
+  if(sigil>0){
+   gl.uniform1f(loc.warpReveal,1-sigil);
+   gl.uniform4f(loc.partyOffset,cache.x,cache.y+hover-.075*(1-sigil),cache.z,1);
+   gl.uniform2f(loc.partyTurn,c,s);
+   gl.uniform1f(loc.frontierTorchEmissive,brightness*(.62+.38*sigil));
+   draw(cache.light,vp);
+  }
+ }finally{
+  gl.uniform1f(loc.warpReveal,0);gl.uniform4f(loc.partyOffset,0,0,0,0);gl.uniform1f(loc.frontierTorchEmissive,0);
  }
 }
 
@@ -52693,6 +52741,7 @@ uniform OCCP vec3 uMeadowSight;
 uniform sampler2D uMeadowMask;
 uniform OCCP vec4 uFrontierEntryDir;
 uniform float uFrontierTorchEmissive;
+uniform float uWarpReveal;
 uniform vec4 uFrontierSector;
 uniform vec3 uFieldHaze;
 uniform vec3 uFieldHazeColor;
@@ -52712,6 +52761,11 @@ OCCP float workshopLakeEdge(OCCP vec2 p, OCCP vec2 center, OCCP vec2 radii, floa
 }
 float workshopDither2(vec2 p){return 2.0*p.x+3.0*p.y-4.0*p.x*p.y;}
 void main(){
+ if(uWarpReveal>0.0){
+  vec2 p=mod(floor(gl_FragCoord.xy),4.0);
+  float bit=(4.0*workshopDither2(mod(p,2.0))+workshopDither2(floor(p*.5))+.5)/16.0;
+  if(bit<uWarpReveal)discard;
+ }
  if(uFrontierSector.z>uFrontierSector.x&&(any(lessThan(vLootXZ,uFrontierSector.xy))||
     any(greaterThanEqual(vLootXZ,uFrontierSector.zw))))discard;
  if(uOutdoorSight.z>0.0||uFieldHaze.z!=0.0){
@@ -52856,6 +52910,7 @@ gl.useProgram(program);gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.depthFunc(
  frontierEntryGlow:gl.getUniformLocation(program,'uFrontierEntryGlow'),frontierEntryDir:gl.getUniformLocation(program,'uFrontierEntryDir'),
  frontierFireLight:gl.getUniformLocation(program,'uFrontierFireLight'),
  meadowSight:gl.getUniformLocation(program,'uMeadowSight'),meadowMask:gl.getUniformLocation(program,'uMeadowMask'),
+ warpReveal:gl.getUniformLocation(program,'uWarpReveal'),
  frontierTorchLights:gl.getUniformLocation(program,'uFrontierTorchLights[0]'),frontierTorchEmissive:gl.getUniformLocation(program,'uFrontierTorchEmissive'),
  frontierWater:gl.getUniformLocation(program,'uFrontierWater'), daylight:gl.getUniformLocation(program,'uTownDaylight'),lootHighlight:gl.getUniformLocation(program,'uLootHighlight'),occlusionShape:gl.getUniformLocation(program,'uOcclusionShape'),occlusionInfo:gl.getUniformLocation(program,'uOcclusionInfo'),hitFlash:gl.getUniformLocation(program,'uHitFlash'),fieldHaze:gl.getUniformLocation(program,'uFieldHaze'),fieldHazeColor:gl.getUniformLocation(program,'uFieldHazeColor'),sacredFog:gl.getUniformLocation(program,'uSacredFog'),sacredEdge:gl.getUniformLocation(program,'uSacredEdge'),streamPropReveal:gl.getUniformLocation(program,'uStreamPropReveal'),outdoorSight:gl.getUniformLocation(program,'uOutdoorSight'),sacredTempleHide:gl.getUniformLocation(program,'uSacredTempleHide'),sacredColor:gl.getUniformLocation(program,'uSacredColor')};
 try{initSignProgram()}catch(e){console.warn('2D sign textures unavailable',e)}
@@ -55553,7 +55608,7 @@ function render(){
  // real simulation clock during this very brief contact presentation.
  if(typeof poiHitstopHold==='function'&&poiHitstopHold(now))return;
  if(frontierWorldOpenNow()||poiCodexDialog.open||$('frontierOrigin').open)return;
- frontierMeadowFloorCheck(now);
+ frontierMeadowFloorCheck(now);frontierBossWarpArrivalFrame(now);
  const sectorPaused=frontierSectorFrame(now);
  if(!sectorPaused){poiTownClockFrame(now);poiWalkFrame(now);}
  const sectorAdvancing=!sectorPaused&&!frontierSectorLoading;
