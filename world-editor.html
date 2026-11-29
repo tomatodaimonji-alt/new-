@@ -1920,7 +1920,7 @@ body .modalBody{background-color:var(--workshop-panel-surface)!important}
  background:rgba(18,30,38,.88);color:#e5edf0;font:600 16px system-ui,sans-serif;letter-spacing:.07em}
 #poiSnowTransitionVeil[hidden]{display:none}
 </style>
-<div id="app" inert><header><h1>3Dワールド工房（v643）</h1><span class="hint">自分だけの3D建材と建物を制作・共有</span><div class="grow"></div><button id="undo">↶ 戻す</button><button id="redo">↷ 進む</button><span id="batteryIndicator" class="unknown" role="status" aria-label="バッテリー残量は取得できません" title="バッテリー情報を取得できません"><span class="batteryShape" aria-hidden="true"><span class="batteryFill"></span></span><span id="batteryPercent">--%</span></span></header>
+<div id="app" inert><header><h1>3Dワールド工房（v644）</h1><span class="hint">自分だけの3D建材と建物を制作・共有</span><div class="grow"></div><button id="undo">↶ 戻す</button><button id="redo">↷ 進む</button><span id="batteryIndicator" class="unknown" role="status" aria-label="バッテリー残量は取得できません" title="バッテリー情報を取得できません"><span class="batteryShape" aria-hidden="true"><span class="batteryFill"></span></span><span id="batteryPercent">--%</span></span></header>
 <aside id="palette"><h2>建材ライブラリ</h2><section id="facilitySessionActions" hidden><p><strong id="facilitySessionName"></strong> · この画面だけの一時編集</p><div class="row"><button id="facilityExport" type="button">JSON保存</button><button id="facilityExit" type="button">元の編集に戻る</button></div></section><div class="section" id="buildList"></div><div class="section" id="roadList"></div><div class="section" id="decorList"></div><div class="section" id="characterList"></div><div class="section" id="equipmentList"></div><div id="poiSampleCategories" class="poiSampleCategories"></div><h3>編集ツール</h3><div class="section"><button class="item" data-mode="place"><span class="glyph">✚</span><span>配置</span></button><button class="item" data-mode="erase"><span class="glyph">⌫</span><span>消去</span></button><button class="item" id="clearEntireMap" type="button" title="配置物と地形の高低差をすべて消去"><span class="glyph">✕</span><span>全消去</span></button><button class="item" id="openMapSize" type="button"><span class="glyph">▣</span><span>マップサイズ変更</span></button><button class="item" id="registerPOI" type="button"><span class="glyph">▦</span><span>POIとして登録</span></button></div></aside>
 <main id="viewWrap"><canvas id="view"></canvas><div id="poiDeathFade" aria-hidden="true" hidden></div><div id="poiPlayerDamageEdge" aria-hidden="true"></div><canvas id="poiScreenNoteStill" aria-hidden="true" hidden></canvas><div id="poiDungeonFade" aria-hidden="true"></div><div id="poiMineUnlockProgress" hidden><progress max="2500" value="0" aria-label="宝箱を解錠中"></progress></div><div id="pineCheckOverlay" aria-hidden="true"></div><div id="pineCheckToolbar" hidden>
  <span id="pineCheckCount">0件</span>
@@ -25862,6 +25862,17 @@ function poiSound(kind,weapon=null,defeated=false,atContact=false,targetType=nul
  poiAudioStart();const ctx=poiAudioContext;if(!ctx||ctx.state!=='running')return;
  const now=ctx.currentTime;
  try{
+  if(kind==='dungeon-floor-fall'){
+   if(poiAudioLevels.master<=0||poiAudioLevels.se<=0)return;
+   // A scrape at the lip, descending air, then a soft stone landing.
+   poiAudioNoiseBurst(now,.053,1600,1.2,.090,.004,760);
+   poiAudioNoiseBurst(now+.028,.296,1460,.67,.140,.073,300);
+   poiAudioThud(now+.300,192,92,.123,.144,.008);
+   if(!poiTryRecordedFoley('davidRockHit',now+.302,.44))
+    poiAudioNoiseBurst(now+.302,.100,740,.9,.093,.006,380);
+   poiAudioNoiseBurst(now+.353,.104,990,1.2,.049,.007,460);
+   return;
+  }
   if(kind==='origin-soul-sparkle'){
    if(poiAudioLevels.master>0&&poiAudioLevels.se>0)poiTryRecordedFoley('originSoulSparkle',now,.72);
    return;
@@ -26389,13 +26400,13 @@ function poiSoulFloorDraw(now,vp){
  const moving=[];let ended=false;
  for(const [type,r] of poiSoulFloorMotion){
   if(now>=r.end||r.site!==facilitySite||r.world!==world||r.travel!==travel){poiSoulFloorMotion.delete(type);ended=true;continue}
-  if(r.item.y===poiWalkLevel&&poiDungeonVisualVisible(r.item.x,r.item.z,r.item.y)&&frontierMeadowDiscovered(r.item,'souls')){
+  if(r.item.y===poiWalkLevel&&poiDungeonVisualVisible(r.item.x,r.item.z,r.item.y)&&frontierDungeonDiscovered(r.item,'souls')){
    moving.push(r);
   }
  }
  if(ended&&typeof poiShopSync==='function')poiShopSync();
  const visible=list.filter(d=>d.y===poiWalkLevel&&poiSoulFloorWorld(d)&&!poiSoulFloorMotion.has(d.type)&&validPos(d.x,d.z)&&
-   Math.hypot(d.x-poiWalkX,d.z-poiWalkZ)<=20&&poiDungeonVisualVisible(d.x,d.z,d.y)&&frontierMeadowDiscovered(d,'souls'));
+   Math.hypot(d.x-poiWalkX,d.z-poiWalkZ)<=20&&poiDungeonVisualVisible(d.x,d.z,d.y)&&frontierDungeonDiscovered(d,'souls'));
  const key=visible.map(d=>[d.type,d.x,d.z,d.y,d.region??''].join(',')).join(';');
  if(key!==poiSoulFloorStaticKey){
   poiSoulFloorStaticKey=key;
@@ -31511,12 +31522,12 @@ function poiInventoryDraw(vp,now){
  if(!poiHotbarHasKit()||!poiWalkActive||pineAIActive)return;
  const kit=poiHotbarRead(),list=kit.drops||null,report=frontierMeadowDungeonPlayer()?frontierSurveyGround(kit,frontierMeadowDungeon):null,finds=poiMineFindList(kit),armed=poiArmedDrawList(kit),camp=poiNorthTrailSupply(kit),watch=poiNorthTrailWatchSupply(kit),marsh=poiNorthTrailMarshSupply(kit),east=poiOtherworldEastSupply(kit),chapelWest=poiChapelWestSupply(kit);
  const realm=poiDungeonTravelKey(facilitySite,poiWalkX,poiWalkZ,poiWalkLevel),groundGold=kit.groundGold||null;
- const sight=frontierMeadowSightAt(),reportKey=report?report.x+','+report.z:null;
+ const sight=frontierDungeonSightAt(),reportKey=report?report.x+','+report.z:null;
  let cache=poiInventoryDraw.discovery;
  if(!sight)poiInventoryDraw.discovery=cache=null;
  else if(cache?.sight!==sight||cache.list!==list||cache.finds!==finds||cache.armed!==armed||cache.reportKey!==reportKey||cache.groundGold!==groundGold){
   const items=[...(list??[]),...(finds??[]),...(armed??[]),...(report?[report]:[]),...(groundGold??[])]
-   .filter(d=>frontierMeadowDiscovered(d,d.amount?'gold':'items',sight));
+   .filter(d=>frontierDungeonDiscovered(d,d.amount?'gold':'items',sight));
   const key=items.map(d=>[d.x,d.z,d.type??'gold'].join(',')).join(';');
   poiInventoryDraw.discovery=cache={sight,list,finds,armed,reportKey,groundGold,items,key};
  }
@@ -35225,7 +35236,7 @@ function poiEnemyThreatTiles(now){
   const a=s.playerAttack;
   if(!poiEnemyAttackSourceValid(s,a)||a.y!==poiWalkLevel||now<a.start||now-a.hit>=poiEnemyContactTolerance(a))continue;
   const {y,start,hit}=a;
-  for(const {x,z} of a.tiles||[a])if(frontierMeadowVisible(x+.5,z+.5))tiles.push({x,z,y,start,hit,type:a.obj.type});
+  for(const {x,z} of a.tiles||[a])if(frontierDungeonVisible(x+.5,z+.5))tiles.push({x,z,y,start,hit,type:a.obj.type});
  }
  return tiles;
 }
@@ -41673,7 +41684,7 @@ function pineAIRecord(o,index){
   x:o.x,z:o.z,y:o.y,rot:o.rot||0,degrees:(o.rot||0)*90};
 }
 function pineAIExport(){
- return{format:'pine-ai-layout-v1',editorVersion:'v643',width:MAP_W,height:MAP_H,
+ return{format:'pine-ai-layout-v1',editorVersion:'v644',width:MAP_W,height:MAP_H,
   coordinateSystem:'x increases right, z increases down, y=0 is ground; rot is quarter turns (0-3)',
   objects:world.map(pineAIRecord),
   checks:pineCheckMarks.map(p=>({...p})),
@@ -41788,7 +41799,7 @@ function pineAIPlanRender(){
   g.font='bold '+Math.max(6,Math.min(13,cell*.62))+'px monospace';g.textAlign='center';
   g.fillText(label,px+cell/2,py+cell/2,Math.max(1,cell-1));
  }
- panel.querySelector('#pineAIPlanTitle').textContent='AI図面　階 '+floor+'　'+width+'×'+height+'　v643';
+ panel.querySelector('#pineAIPlanTitle').textContent='AI図面　階 '+floor+'　'+width+'×'+height+'　v644';
  const warnings=[];
  if(pineAINumberEntries.length>999)warnings.push('番号が999件を超えています');
  if(missingPalette.length)warnings.push('未登録パレット: '+missingPalette.join(', '));
@@ -42003,7 +42014,7 @@ async function pineAIFullCapture(){
  pineAIRenderHumanGrid($('pineCaptureMap'),objects,level,Math.min(window.innerWidth-10,window.innerHeight*.34));
  $('pineCaptureCaption').textContent='地図は目視用。下のカラーコードに全階層・全件の正式ID・座標・回転・重なり・床・地形を収録';
  try{
-  const source=new TextEncoder().encode(JSON.stringify({format:'pine-ai-screenshot-v1',editorVersion:'v643',save:shotData}));
+  const source=new TextEncoder().encode(JSON.stringify({format:'pine-ai-screenshot-v1',editorVersion:'v644',save:shotData}));
   const gzip=await pineAIGzip(source);
   if(generation!==pineAICaptureGeneration||!document.getElementById('pineAIFullCapture'))return;
   const payload=pineAIFrameBytes(gzip);
@@ -42780,7 +42791,7 @@ function poiCombatLockUpdate(o,now,force=false){
  if(locked&&locked.id.y===o.y&&locked.state.hp>0&&poiMonsterStates.get(locked.id)===locked.state){
   const p=poiMonsterPose(locked.id,locked.state,now,true),x=p.x-.5,z=p.z-.5;
   const dx=x-o.x,dz=z-o.z,dist=Math.hypot(dx,dz);
-  if(dist<=POI_COMBAT_LOCK_RANGE+POI_AIM_EPS&&frontierMeadowVisible(p.x,p.z)){
+  if(dist<=POI_COMBAT_LOCK_RANGE+POI_AIM_EPS&&frontierDungeonVisible(p.x,p.z)){
    locked.x=x;locked.z=z;
    if(dist>POI_AIM_EPS)poiCombatLockHeading=Math.atan2(-dx,dz);
   }else locked=null;
@@ -42790,7 +42801,7 @@ function poiCombatLockUpdate(o,now,force=false){
  // existing budget (or just before a shot commits its direction).
  if(document.hidden||(!force&&now<poiAimLockAt))return locked;
  poiAimLockAt=now+80;
- const pass=poiAimWall(o),targets=poiAimTargetList(o,POI_COMBAT_LOCK_RANGE,now).filter(t=>frontierMeadowVisible(t.x+.5,t.z+.5));
+ const pass=poiAimWall(o),targets=poiAimTargetList(o,POI_COMBAT_LOCK_RANGE,now).filter(t=>frontierDungeonVisible(t.x+.5,t.z+.5));
  const target=poiAimChooseLock(o,targets,POI_COMBAT_LOCK_RANGE,(d,r)=>poiAimWallLimit(o,d,r,pass),locked?.id);
  if(!target)return locked;
  poiAimLocked=target;poiCombatLockHeading=Math.atan2(o.x-target.x,target.z-o.z);
@@ -42799,7 +42810,7 @@ function poiCombatLockUpdate(o,now,force=false){
 }
 function poiCombatLockVisible(o,lock,now){
  if(typeof poiDungeonVisualVisible==='function'&&!poiDungeonVisualVisible(lock.id.x,lock.id.z,lock.id.y))return false;
- if(!frontierMeadowVisible(lock.x+.5,lock.z+.5))return false;
+ if(!frontierDungeonVisible(lock.x+.5,lock.z+.5))return false;
  if(now-poiCombatLockMeasuredAt<70)return poiCombatLockProbe;
  poiCombatLockMeasuredAt=now;
  const dx=lock.x-o.x,dz=lock.z-o.z,d=poiAimUnit(dx,dz),len=Math.hypot(dx,dz);
@@ -46984,7 +46995,7 @@ function poiDungeonDrawAnimated(obj,s,pose,art,now,vp){
 }
 function poiDungeonMonsterDebris(now,vp){
  const visible=poiMonsterBreaks.filter(e=>!e.soulFx&&e.floor===poiWalkLevel&&
-  poiDungeonVisualVisible(Math.floor(e.x),Math.floor(e.z),e.floor)&&frontierMeadowVisible(e.x,e.z)&&
+  poiDungeonVisualVisible(Math.floor(e.x),Math.floor(e.z),e.floor)&&frontierDungeonVisible(e.x,e.z)&&
   poiOverlandBoxVisible(vp,[e.x-7,e.y-2,e.z-7,e.x+7,e.y+8,e.z+7]));
  if(!visible.length){poiDungeonDebrisVisible=[];return}
  const changed=visible.length!==poiDungeonDebrisVisible.length||visible.some((e,i)=>e!==poiDungeonDebrisVisible[i]);
@@ -47011,7 +47022,7 @@ function poiDungeonMonsterRender(now,vp,onSlice){
  for(const [o,s] of poiMonsterStates){
   if(s.hp<=0||!onSlice(o,s))continue;
   const pose=poiMonsterPose(o,s,now),art=poiMonsterRenderType(o),scale=frontierRuinsBoss(o)?1.60:1;
-  if(!frontierMeadowVisible(pose.x,pose.z))continue;
+  if(!frontierDungeonVisible(pose.x,pose.z))continue;
   if(!poiDungeonActorInCamera(vp,o,pose,art,scale))continue;
   poiDungeonVisibleHealth.set(o,pose);
   if(art==='monsterSlime'||!pose.attack&&art!=='monsterStoneDavid'&&art!=='monsterTempleDragonZombie'&&art!=='monsterCrystalBat')
@@ -47776,10 +47787,10 @@ function poiFrontierCaveMapTone(x,z){
 }
 // END FRONTIER MAP FLOOR SEPARATION
 function poiLocalCapture(x,z,y,site,realmKey,realm,concealed,quests){
- const frontierCave=poiFrontierCaveMap(site,x,z,y),meadow=frontierCave?frontierMeadowPlanAt(x,z):null;
+ const frontierCave=poiFrontierCaveMap(site,x,z,y),meadow=frontierCave?frontierMeadowPlanAt(x,z):null,dungeon=frontierDungeonPlanAt(site,x,z,y);
  const [mx,mz]=meadow?(FRONTIER_MEADOW_DEPTH_BOUNDS[meadow.depth]??[128,14]):[x-15,z-15];
  const crop=poiLocalCrop(mx+15,mz+15),hasSite=site&&/^[a-z0-9_-]{1,36}$/.test(site.id),
-  scope=hasSite?site.id+':'+y+':'+(frontierCave?frontierStarOwn(x,z)?'star-lake':meadow?(meadow.depth?'riverside-'+meadow.depth:'riverside-dungeon'):frontierGrandOwn(x,z)?'orvas-temple':frontierWoodOwn(x,z)?'spider-woods':'west-ruins':realmKey||'surface'):null;
+  scope=dungeon?.scope??(hasSite?site.id+':'+y+':'+(frontierCave?frontierStarOwn(x,z)?'star-lake':meadow?(meadow.depth?'riverside-'+meadow.depth:'riverside-dungeon'):frontierGrandOwn(x,z)?'orvas-temple':frontierWoodOwn(x,z)?'spider-woods':'west-ruins':realmKey||'surface'):null);
  const map=poiLocalTopologyFor(site,concealed),row=map.levels.get(y);
  const bits=scope?poiLocalSurvey(scope):null; // Temporary editor preview is never recorded.
  const door=poiWalkDoorOpen;
@@ -47796,7 +47807,7 @@ function poiLocalCapture(x,z,y,site,realmKey,realm,concealed,quests){
  };
  const sectorKey=site?.id==='frontier'&&y===0&&!frontierCave?frontierSectorKeyAt(x,z):null;
  const cropped=sectorKey?FRONTIER_SECTOR_WINDOWS[sectorKey.join(',')]:null;
- const access=(x,z)=>(!meadow||meadow.floor.has(x+','+z))&&(!cropped||frontierSectorAt(x,z)===cropped)&&(site?.id==='frontier'&&y===0&&!frontierCave&&frontierNorthOwn(x,z)||
+ const access=(x,z)=>(!dungeon||dungeon.floor.has(x+','+z))&&(!cropped||frontierSectorAt(x,z)===cropped)&&(site?.id==='frontier'&&y===0&&!frontierCave&&frontierNorthOwn(x,z)||
   x>=0&&z>=0&&(field?poiOverlandSquareOwner(x,z)==='base':x<MAP_W&&z<MAP_H)&&
    (site?.id!=='frontier'||(y<0?frontierSouthRuinsOwn(x,z):z<64||frontierSouthOwn(x,z)||frontierCave&&(frontierWoodOwn(x,z)||frontierStarOwn(x,z)))))&&
   (!realm||x>=realm.x1&&x<=realm.x2&&z>=realm.z1&&z<=realm.z2)&&(!frontierCave||poiFrontierCaveMapAccess(x,z));
@@ -47805,12 +47816,12 @@ function poiLocalCapture(x,z,y,site,realmKey,realm,concealed,quests){
   field&&poiKingdomData(site)?.solid.has(tx+','+tz);
  const indoor=poiWalkIndoor(),fog=typeof poiSacredFogStrength==='function'?poiSacredFogStrength(site,x,z,y):0,
   radius=poiLocalSightRadius(indoor,fog);
- const sample=poiLocalSample,meadowSight=meadow?frontierMeadowSightAt():null;
+ const sample=poiLocalSample,sight=dungeon?frontierDungeonSightAt():null;
  if(bits&&(sample?.map!==map||sample.scope!==scope||sample.x!==x||sample.z!==z||sample.door!==door||sample.radius!==radius)){
   poiLocalSample={map,scope,x,z,door,radius};
   let changed=false;
-  if(meadowSight){
-   for(const k of meadowSight.cells){const [u,v]=k.split(',').map(Number);changed=surface(u,v,true)||changed}
+  if(sight){
+   for(const k of sight.cells){const [u,v]=k.split(',').map(Number);changed=surface(u,v,true)||changed}
   }else for(let dz=-radius;dz<=radius;dz++)for(let dx=-radius;dx<=radius;dx++){
    const tx=x+dx,tz=z+dz;
    if(dx*dx+dz*dz>radius*radius||!access(tx,tz)||(temple&&poiSacredMiniEntrance(temple,tx,tz)))continue;
@@ -47833,7 +47844,7 @@ function poiLocalCapture(x,z,y,site,realmKey,realm,concealed,quests){
   const tx=crop.x1+i%POI_LOCAL_SIDE,tz=crop.z1+Math.floor(i/POI_LOCAL_SIDE);
   cells[i]=tile(tx,tz);
  }
- return {cells,crop,marks,x,z,y,scope,realm:realmKey,concealed,frontierCave,meadow,facing:poiWalkFacing,tile};
+ return {cells,crop,marks,x,z,y,scope,realm:realmKey,concealed,frontierCave,meadow,dungeon,facing:poiWalkFacing,tile};
 }
 // BEGIN WIDE HUD MAP
 function poiLocalHudMetrics(cssWidth,cssHeight,height){
@@ -47882,7 +47893,7 @@ function poiLocalHudTerrain(cv,frame,hud){
 function poiMiniMotionFrame(){
  if(!poiLocalFrame||!poiWalkActive||pineAIActive||poiLocalOverlay)return;
  const last=poiLocalHudLast,pt=poiLocalMotionPoint(poiLocalFrame);
- if(!poiLocalFrame.meadow&&last?.frame===poiLocalFrame&&last.x===pt.x&&last.z===pt.z&&last.angle===pt.angle&&last.heading===poiLocalHudHeading())return;
+ if(!poiLocalFrame.dungeon&&last?.frame===poiLocalFrame&&last.x===pt.x&&last.z===pt.z&&last.angle===pt.angle&&last.heading===poiLocalHudHeading())return;
  const cv=$('poiMiniMap');if(cv)poiLocalPaintHud(cv,poiLocalFrame);
 }
 function poiLocalPaintHud(cv,frame){
@@ -47893,7 +47904,11 @@ function poiLocalPaintHud(cv,frame){
  const pt=poiLocalMotionPoint(frame),heading=poiLocalHudHeading();
  const now=performance.now(),last=poiLocalHudLast;
  if(last?.cv===cv&&last.frame===frame&&last.w===hud.width&&last.h===hud.height&&
-  last.x===pt.x&&last.z===pt.z&&last.angle===pt.angle&&last.heading===heading&&(!frame.meadow||now-last.now<80))return;
+  last.x===pt.x&&last.z===pt.z&&last.angle===pt.angle&&last.heading===heading&&(!frame.dungeon||now-last.now<80))return;
+ if(frame.dungeon&&!frame.meadow){
+  poiLocalPaintDungeonHud(cv,g,frame,hud,pt,heading);
+  poiLocalHudLast={cv,frame,w:hud.width,h:hud.height,heading,now,...pt};return;
+ }
  const terrain=poiLocalHudTerrain(cv,frame,hud);
  if(!terrain)return poiLocalPaint(cv,frame,undefined,hud);
  const {x1,z1,dx,dz}=poiLocalHudProjection(frame,hud,pt),{width,height,scale,shift}=hud;
@@ -47906,6 +47921,26 @@ function poiLocalPaintHud(cv,frame){
  g.restore();
  poiLocalPaintMapLabels(g,frame,width,12,heading,frontierGameFixed());
  poiLocalHudLast={cv,frame,w:width,h:height,heading,now,...pt};
+}
+let poiLocalDungeonHudLayer=null;
+function poiLocalPaintDungeonHud(cv,g,f,hud,marker,heading){
+ const {width,height}=hud,{x1,z1,x2,z2}=f.dungeon.bounds,w=x2-x1,h=z2-z1;
+ let cached=poiLocalDungeonHudLayer;
+ if(cached?.frame!==f){
+  const layer=document.createElement('canvas');layer.width=w;layer.height=h;
+  const ink=layer.getContext('2d');
+  for(const k of f.dungeon.floor){
+   const [x,z]=k.split(',').map(Number),tone=f.tile(x,z);if(!tone)continue;
+   ink.fillStyle=poiLocalTones[tone-1];ink.fillRect(x-x1,z-z1,1,1);
+  }
+  poiLocalDungeonHudLayer=cached={frame:f,layer};
+ }
+ const scale=.94*Math.min(width,height)/Math.hypot(w,h),left=(width-w*scale)/2,top=(height-h*scale)/2;
+ g.fillStyle='#000';g.fillRect(0,0,width,height);
+ g.save();g.translate(width/2,height/2);g.rotate(heading);g.translate(-width/2,-height/2);
+ g.imageSmoothingEnabled=false;g.drawImage(cached.layer,left,top,w*scale,h*scale);
+ poiLocalPaintInk(g,f,marker,width,height,scale,left,x1,z1-top/scale,12,false);
+ g.restore();poiLocalPaintMapLabels(g,f,width,12,heading,frontierGameFixed());
 }
 function poiLocalPaint(cv,frame,v=poiLocalView(),hud=null){
  const g=cv.getContext('2d');if(!g||!frame)return;
@@ -47931,9 +47966,9 @@ function poiLocalPaint(cv,frame,v=poiLocalView(),hud=null){
 }
 function poiLocalPaintInk(g,frame,marker,width,height,scale,shift,x1,z1,northY=12,labels=true){
  const {marks}=frame;
- if(frame.meadow){
+ if(frame.dungeon){
   const colors={hole:'#cab5f2',ally:'#7ee6a3',enemy:'#ff7969',item:'#ffda82'};
-  for(const p of frontierMeadowMapMarkers(frame,performance.now())){
+  for(const p of frontierDungeonMapMarkers(frame,performance.now())){
    const x=shift+(p.x+.5-x1)*scale,z=(p.z+.5-z1)*scale;
    if(x<0||z<0||x>width||z>height)continue;
    const r=p.kind==='hole'?4:p.kind==='item'?2.6:2.25;
@@ -47994,6 +48029,7 @@ function poiLocalAtlasCamera(b,r,zoom=1,cx,cz,dungeonPan=false){
  return {zoom:n,scale,cx:center(cx,b.x1,b.x2,width),cz:center(cz,b.z1,b.z2,height),width,height};
 }
 function poiLocalAtlasBounds(f){
+ if(f.dungeon)return f.dungeon.bounds;
  if(f.meadow){const [x1,z1,x2,z2]=FRONTIER_MEADOW_DEPTH_BOUNDS[f.meadow.depth]??[128,14,160,46];return {x1,z1,x2,z2,global:false}}
  if(f.frontierCave)return frontierWoodOwn(f.marker.x,f.marker.z)?{x1:64,z1:64,x2:121,z2:123,global:false}:{x1:0,z1:0,x2:57,z2:59,global:false};
  const id=facilitySite?.id,global=f.y===0&&!f.realm&&(poiSquareFieldSite(facilitySite)||id==='snowpass');
@@ -48047,7 +48083,7 @@ function poiLocalAtlas(f){
   if(tone){g.fillStyle=poiLocalTones[tone-1];g.fillRect(x-bounds.x1,z-bounds.z1,1,1)}
  }
  const marks=f.marks.map(m=>{const [x,z]=toGlobal(m.x,m.z);return {...m,x,z}});
- const dungeonPan=f.frontierCave||f.y<0||!!f.realm;
+ const dungeonPan=!!f.dungeon||f.frontierCave||f.y<0||!!f.realm;
  return {bounds,layer,dungeonPan,frame:{...f,marks,marker:{...f.marker,x:px,z:pz}},view:{zoom:1,cx:px+.5,cz:pz+.5}};
 }
 function poiLocalOverlayDraw(){
@@ -50712,9 +50748,9 @@ function frontierWoodVisit(now){
   frontierWoodGpu=null;
  }
  const prize=frontierBossPrizeGpu.get(FRONTIER_WOOD_CHEST_KEY);
- if(prize){gl.deleteBuffer(prize.base.buf);gl.deleteBuffer(prize.light.buf);frontierBossPrizeGpu.delete(FRONTIER_WOOD_CHEST_KEY)}
+ if(prize){gl.deleteBuffer(prize.base.buf);gl.deleteBuffer(prize.light.buf);gl.deleteBuffer(prize.chest.buf);frontierBossPrizeGpu.delete(FRONTIER_WOOD_CHEST_KEY)}
  frontierDenFields.clear();poiMonsterMeshDirty=true;
- poiLocalSurvey('frontier:0:spider-woods').fill(0);poiMiniLast=null;poiLocalInvalidate();poiLocalDirty();poiLocalSave();
+ frontierDungeonForget('frontier:0:spider-woods');poiMiniLast=null;poiLocalInvalidate();poiLocalDirty();poiLocalSave();
  return true;
 }
 function frontierWoodChestReachable(){
@@ -51462,21 +51498,21 @@ function frontierWarpSigilPose(now){
 }
 function frontierDrawBossPrize(vp,now){
  const a=frontierBossPrizeHere();if(!a)return;
- const {key,chest,portal}=a,meadow=key==='frontierMeadowChest2'&&frontierMeadowDungeonPlayer();
- const showChest=!meadow||frontierMeadowDiscovered(chest,'chests'),showPortal=!meadow||frontierMeadowDiscovered(portal,'portal');
+ const {key,chest,portal}=a;
+ const showChest=frontierDungeonDiscovered(chest,'chests'),showPortal=frontierDungeonDiscovered(portal,'portal');
  if(!showChest&&!showPortal)return;
  let cache=frontierBossPrizeGpu.get(key);
  if(!cache){
   const h=p=>(key===FRONTIER_STAR_BOSS_CHEST||key===FRONTIER_RUINS_CHEST_KEY||key===FRONTIER_WOOD_CHEST_KEY||key==='frontierMeadowChest2'&&frontierMeadowDungeonPlayer()||key===FRONTIER_ORVAS_CHEST_KEY&&frontierGrandPlayer())?frontierBurrowFloor()+.019:p.y===-1?FRONTIER_SOUTH_BEDROCK:frontierWalkSurface(p.x+.5,p.z+.5,false);
   const m=mesh(),r=mesh(),x=portal.x+.5,y=h(portal)+.028,z=portal.z+.5;
-  const chestMesh=meadow?mesh():m;deco(chestMesh,'chest',chest.x+.5,h(chest),chest.z+.5,2);
+  const chestMesh=mesh();deco(chestMesh,'chest',chest.x+.5,h(chest),chest.z+.5,2);
   roundStack(m,x,y,z,[[0,.52,.52],[.052,.51,.51],[.067,.49,.49]],24,[.14,.24,.22]);
   for(let j=0;j<24;j++){
    const pt=(i,a)=>[x+a*Math.cos(i*Math.PI/12),y+.071,z+a*Math.sin(i*Math.PI/12)];
    quad(m,pt(j,.473),pt(j+1,.473),pt(j+1,.495),pt(j,.495),[.29,.54,.48]);
   }
   frontierWarpHexagram(r);
-  cache={base:upload(m),light:upload(r),chest:meadow?upload(chestMesh):null,x,y:y+.073,z};frontierBossPrizeGpu.set(key,cache);
+  cache={base:upload(m),light:upload(r),chest:upload(chestMesh),x,y:y+.073,z};frontierBossPrizeGpu.set(key,cache);
  }
  if(showChest&&cache.chest)draw(cache.chest,vp);
  if(!showPortal)return;
@@ -51624,8 +51660,8 @@ function frontierSouthVisit(now){
  frontierSouthStairGpu=frontierSouthCeilingGpu=frontierSouthInteriorGateGpu=frontierSouthPreviewGpu=frontierSouthVestibuleGpu=frontierSouthDoorGpu=frontierSouthOpenCellarGpu=null;
  frontierSouthLampPoints=null;frontierSouthFlameAt=-Infinity;frontierSouthFlameKey='';
  const prize=frontierBossPrizeGpu.get(FRONTIER_SOUTH_CHEST_KEY);
- if(prize){gl.deleteBuffer(prize.base.buf);gl.deleteBuffer(prize.light.buf);frontierBossPrizeGpu.delete(FRONTIER_SOUTH_CHEST_KEY)}
- poiLocalSurvey('frontier:-1:surface').fill(0);poiMiniLast=null;poiLocalInvalidate();poiLocalDirty();poiLocalSave();poiMonsterMeshDirty=true;
+ if(prize){gl.deleteBuffer(prize.base.buf);gl.deleteBuffer(prize.light.buf);gl.deleteBuffer(prize.chest.buf);frontierBossPrizeGpu.delete(FRONTIER_SOUTH_CHEST_KEY)}
+ frontierDungeonForget('frontier:-1:surface','frontier:-1:south-ruins');poiMiniLast=null;poiLocalInvalidate();poiLocalDirty();poiLocalSave();poiMonsterMeshDirty=true;
  return true;
 }
 // END SEEDED B-RANK SOUTH LAYOUT
@@ -52808,7 +52844,7 @@ void main(){
   color=mix(color,uSacredEdge.xyz,veil);
  }
  if(uMeadowSight.z>0.5){
-  OCCP vec2 q=(vLootXZ-uMeadowSight.xy)/32.0;
+  OCCP vec2 q=(vLootXZ-uMeadowSight.xy)/uMeadowSight.z;
   float seen=texture2D(uMeadowMask,q).r;
   color*=mix(.42,1.0,smoothstep(.22,.75,seen));
  }
@@ -55572,6 +55608,7 @@ function render(){
  poiOcclusionBegin(p,now);
  if(typeof poiOutdoorLodBegin==='function')poiOutdoorLodBegin();
  poiFieldHazeStart();
+ frontierDungeonShade(true);
  try{if(stream){
   poiForestFrontDrop();
   if(typeof poiSacredClearScene==='function')poiSacredClearScene();
@@ -55579,13 +55616,13 @@ function render(){
  }else{if(!(frontierGameFixed()&&frontierPlayCave))stockGradeDraw(sceneMesh?.ground,p.vp);
  if(facilitySite?.id!=='frontier'||facilityViewLevel()>=0){
   if(!frontierPlayCave){frontierDrawNorth(p.vp,now);frontierDrawMapEdgeRocks(p.vp);}
-  if(frontierStarPlayer())frontierStarArtDraw(frontierStarCurrent,p.vp,now);else if(frontierMeadowDungeonPlayer()){frontierMeadowShade(true);frontierMeadowDungeonArtDraw(frontierMeadowActivePlan(),p.vp,now);frontierMeadowShade(false);}else if(frontierGrandPlayer())frontierOrvasArtDraw(frontierGrandCurrent,p.vp,now);else frontierDrawBurrow(p.vp);
+  if(frontierStarPlayer())frontierStarArtDraw(frontierStarCurrent,p.vp,now);else if(frontierMeadowDungeonPlayer())frontierMeadowDungeonArtDraw(frontierMeadowActivePlan(),p.vp,now);else if(frontierGrandPlayer())frontierOrvasArtDraw(frontierGrandCurrent,p.vp,now);else frontierDrawBurrow(p.vp);
  }
  if(!den){poiDrawSceneOcclusion(sceneMesh,p.vp);frontierTempleWallDraw(p);frontierSouthDrawCovered(p.vp,now,p.eye);
  if(facilitySite?.id!=='frontier'||facilityViewLevel()>=0){frontierDrawVillage(p.vp);frontierDrawHouse(p.vp);}
  if(typeof facilityDrawLocalScene==='function')facilityDrawLocalScene(p.vp);
  if(typeof facilityDrawForestScene==='function')facilityDrawForestScene(p.vp);
- facilityDrawRoofs(p.vp);poiDrawGameRoofs(p.vp);}}}finally{poiFieldHazeStop()}
+ facilityDrawRoofs(p.vp);poiDrawGameRoofs(p.vp);}}}finally{frontierDungeonShade(false);poiFieldHazeStop()}
  poiFieldHazeStart();
  try{
   if(!stream&&typeof poiSnowTempleNeighborDraw==='function')poiSnowTempleNeighborDraw(p.vp);
@@ -55618,9 +55655,9 @@ function render(){
   // No simulation, collision, scheduling or aggro state changes here.
   poiFieldHazeStart();
   try{
-  if(frontierMeadowDungeonPlayer())frontierMeadowShade(true);
+  frontierDungeonShade(true);
   frontierMeadowChestDraw(p.vp);frontierDrawBossPrize(p.vp,now);poiEconomyDraw(p.vp,now);poiInventoryDraw(p.vp,now);
-  if(frontierMeadowDungeonPlayer())frontierMeadowShade(false);
+  frontierDungeonShade(false);
   if(typeof poiTownResidentsDraw==='function')poiTownResidentsDraw(now,p.vp);
   if(typeof poiCompanionSummonDraw==='function')poiCompanionSummonDraw(now,p.vp);
   if(typeof poiDrawCompanion==='function')poiDrawCompanion(now,p.vp);
@@ -59376,10 +59413,10 @@ function frontierGrandVisit(now){
  frontierVisitSwapWorld(frontierGrandMonster,next.actors);
  for(const o of next.actors)poiMonsterStates.set(o,poiCombatActorMake(o));
  const prize=frontierBossPrizeGpu.get(FRONTIER_ORVAS_CHEST_KEY);
- if(prize){gl.deleteBuffer(prize.base.buf);gl.deleteBuffer(prize.light.buf);frontierBossPrizeGpu.delete(FRONTIER_ORVAS_CHEST_KEY)}
+ if(prize){gl.deleteBuffer(prize.base.buf);gl.deleteBuffer(prize.light.buf);gl.deleteBuffer(prize.chest.buf);frontierBossPrizeGpu.delete(FRONTIER_ORVAS_CHEST_KEY)}
  frontierOrvasArtClear();
  frontierDenFields.clear();poiMonsterMeshDirty=true;
- poiLocalSurvey('frontier:0:orvas-temple').fill(0);poiMiniLast=null;poiLocalInvalidate();poiLocalDirty();poiLocalSave();
+ frontierDungeonForget('frontier:0:orvas-temple');poiMiniLast=null;poiLocalInvalidate();poiLocalDirty();poiLocalSave();
  return true;
 }
 // END FRONTIER GRAND TEMPLE
@@ -59820,7 +59857,7 @@ function frontierMeadowDungeonArtDraw(plan,vp,now){
  }
  const batch=frontierMeadowDungeonGpu;
  draw(batch.ground,vp);
- if(batch.hole&&frontierMeadowDiscovered(plan.hole,'hole'))draw(batch.hole,vp);
+ if(batch.hole&&frontierDungeonDiscovered(plan.hole,'hole'))draw(batch.hole,vp);
  let shown=0;for(const i of frontierDenViewWalls())shown|=1<<i;
  for(const {mask,gpu} of batch.walls)if(gpu&&mask&&(mask&shown)===mask)draw(gpu,vp);
 }
@@ -59918,10 +59955,9 @@ function frontierMeadowDungeonVisit(now){
  for(const {gpu} of frontierMeadowChestMeshes.values())gl.deleteBuffer(gpu.buf);
  frontierMeadowChestMeshes.clear();
  const prize=frontierBossPrizeGpu.get('frontierMeadowChest2');
- if(prize){gl.deleteBuffer(prize.base.buf);gl.deleteBuffer(prize.light.buf);if(prize.chest)gl.deleteBuffer(prize.chest.buf);frontierBossPrizeGpu.delete('frontierMeadowChest2')}
+ if(prize){gl.deleteBuffer(prize.base.buf);gl.deleteBuffer(prize.light.buf);gl.deleteBuffer(prize.chest.buf);frontierBossPrizeGpu.delete('frontierMeadowChest2')}
  frontierMeadowDungeonArtClear();frontierDenFields.clear();poiMonsterMeshDirty=true;
- if(!poiLocalSurveys)poiLocalSurvey('frontier:0:riverside-1');
- for(const scope of poiLocalSurveys.keys())if(/^frontier:0:riverside-(?:dungeon|[1-3])(?:-|$)/.test(scope))poiLocalSurveys.delete(scope);poiMiniLast=null;poiLocalInvalidate();poiLocalDirty();poiLocalSave();
+ frontierDungeonForget('frontier:0:riverside-dungeon','frontier:0:riverside-1','frontier:0:riverside-2','frontier:0:riverside-3');poiMiniLast=null;poiLocalInvalidate();poiLocalDirty();poiLocalSave();
  return true;
 }
 function frontierMeadowDungeonRemember(o,state){
@@ -59940,18 +59976,21 @@ function frontierMeadowVisionCells(plan,x,z){
  if(!rooms){
   rooms=plan.rooms.map(r=>{
    const tiles=[],exits=new Map();
-   for(let b=r.z1;b<=r.z2;b++)for(let a=r.x1;a<=r.x2;a++)if(open(a,b)){
-    tiles.push(key(a,b));
+   const inside=(a,b)=>r.sightTiles?r.sightTiles.has(key(a,b)):a>=r.x1&&b>=r.z1&&a<=r.x2&&b<=r.z2;
+   if(r.sightTiles){for(const k of r.sightTiles)if(plan.floor.has(k))tiles.push(k)}
+   else for(let b=r.z1;b<=r.z2;b++)for(let a=r.x1;a<=r.x2;a++)if(open(a,b))tiles.push(key(a,b));
+   for(const k of tiles){
+    const [a,b]=k.split(',').map(Number);
     for(const [dx,dz] of frontierMeadowVisionDirs){
      const u=a+dx,v=b+dz;
-     if((u<r.x1||u>r.x2||v<r.z1||v>r.z2)&&open(u,v))exits.set(key(u,v),{u,v,a,b,dx,dz});
+     if(!inside(u,v)&&open(u,v))exits.set(key(u,v),{u,v,a,b,dx,dz});
     }
    }
-   return {...r,tiles,exits};
+   return {...r,tiles,exits,inside};
   });frontierMeadowVisionPlans.set(plan,rooms);
  }
  const visible=new Set(),pass=key(x,z),gates=[];
- const on=(r)=>x>=r.x1&&x<=r.x2&&z>=r.z1&&z<=r.z2;
+ const on=r=>r.inside(x,z);
  const adjacent=rooms.filter(r=>on(r)||r.exits.has(pass));
  for(const r of adjacent){
   for(const k of r.tiles)visible.add(k);
@@ -59970,74 +60009,128 @@ function frontierMeadowVisionCells(plan,x,z){
  return visible;
 }
 // END MEADOW SIGHT LOGIC
-let frontierMeadowSight=null,frontierMeadowSightTexture=null,frontierMeadowSightUpload=null;
-function frontierMeadowSightAt(){
- if(!frontierMeadowDungeonPlayer())return null;
- const plan=frontierMeadowActivePlan(),x=poiWalkX,z=poiWalkZ;
- if(frontierMeadowSight?.plan===plan&&frontierMeadowSight.x===x&&frontierMeadowSight.z===z)return frontierMeadowSight;
- return frontierMeadowSight={plan,x,z,cells:frontierMeadowVisionCells(plan,x,z)};
+// Current adventure dungeons share one sight plan per generated floor.
+const frontierDungeonVisionLayouts=new WeakMap();
+function frontierDungeonVisionLayout(source,floor,rooms,id,ox,oz,size,y=0,hole=null){
+ let p=frontierDungeonVisionLayouts.get(source);
+ if(p)return p;
+ if(!floor||!floor.size)return null;
+ const rects=rooms.filter(r=>r.kind!=='hall'&&r.kind!=='entrance').flatMap(r=>
+  r.kind==='lake'&&Array.isArray(r.tiles)?[{sightTiles:new Set(r.tiles)}]:
+  Array.isArray(r.segments)?r.segments.map(([x1,z1,x2,z2])=>({x1,z1,x2,z2})):
+  Number.isInteger(r.x1)?[r]:
+  Number.isFinite(r.x)&&Number.isFinite(r.z)&&Number.isFinite(r.w)&&Number.isFinite(r.h)?
+   [{x1:Math.ceil(r.x-r.w),z1:Math.ceil(r.z-r.h),x2:Math.floor(r.x+r.w),z2:Math.floor(r.z+r.h)}]:[]);
+ p={source,floor,rooms:rects,scope:'frontier:'+y+':'+id,ox,oz,size,y,hole,bounds:{x1:ox,z1:oz,x2:ox+size,z2:oz+size,global:false}};
+ frontierDungeonVisionLayouts.set(source,p);return p;
 }
-function frontierMeadowVisible(x,z){
- const sight=frontierMeadowSightAt();
+function frontierDungeonPlanAt(site,x,z,y){
+ if(site?.id!=='frontier'||!poiWalkActive||pineAIActive)return null;
+ if(y===-1&&frontierSouthOwn(x,z)){
+  const p=frontierSouthPlanCurrent,source=p??frontierSouthCells;
+  return frontierDungeonVisionLayout(source,frontierSouthCells,p?.rooms??FRONTIER_SOUTH_ROOM_CENTRES.map(([x,z])=>({x1:x-4,z1:Math.max(82,z-4),x2:x+4,z2:z+4})),
+   'south-ruins',128,64,64,-1);
+ }
+ if(y!==0||!frontierPlayCave)return null;
+ const meadow=frontierMeadowPlanAt(x,z);
+ if(meadow){
+  const [ox,oz]=FRONTIER_MEADOW_DEPTH_BOUNDS[meadow.depth]??[128,14];
+  return frontierDungeonVisionLayout(meadow,meadow.floor,meadow.rooms,meadow.depth?'riverside-'+meadow.depth:'riverside-dungeon',ox,oz,32,0,meadow.hole);
+ }
+ if(frontierWoodOwn(x,z)){
+  const p=frontierWoodPlanCurrent;
+  return p&&frontierDungeonVisionLayout(p,p.floor,p.groups,'spider-woods',64,64,64);
+ }
+ if(frontierStarOwn(x,z)){
+  const p=frontierStarCurrent;
+  if(!p)return null;
+  let cached=frontierDungeonVisionLayouts.get(p);if(cached)return cached;
+  return frontierDungeonVisionLayout(p,new Set([...p.floor,...p.water]),p.rooms,'star-lake',192,64,64);
+ }
+ if(frontierGrandOwn(x,z)){
+  const p=frontierGrandCurrent;
+  return p&&frontierDungeonVisionLayout(p,p.floor,p.rooms,'orvas-temple',192,0,64);
+ }
+ if(x>=0&&x<64&&z>=0&&z<64){
+  const p=FRONTIER_RUINS;
+  let cached=frontierDungeonVisionLayouts.get(p);if(cached)return cached;
+  const floor=new Set([...p.cells,...frontierDenCurrentEntrance().floor.map(q=>q.x+','+q.z)]);
+  return frontierDungeonVisionLayout(p,floor,p.groups,'west-ruins',0,0,64);
+ }
+ return null;
+}
+let frontierDungeonSight=null,frontierDungeonSightTexture=null,frontierDungeonSightUpload=null;
+function frontierDungeonSightAt(){
+ const x=poiWalkX,z=poiWalkZ,plan=frontierDungeonPlanAt(facilitySite,x,z,poiWalkLevel);
+ if(!plan||!plan.floor.has(x+','+z))return null;
+ if(frontierDungeonSight?.plan===plan&&frontierDungeonSight.x===x&&frontierDungeonSight.z===z)return frontierDungeonSight;
+ return frontierDungeonSight={plan,x,z,cells:frontierMeadowVisionCells(plan,x,z)};
+}
+function frontierDungeonForget(...prefixes){
+ if(!poiLocalSurveys)poiLocalSurvey(prefixes[0]);
+ for(const key of poiLocalSurveys.keys())if(prefixes.some(p=>key===p||key.startsWith(p+'-')))poiLocalSurveys.delete(key);
+}
+function frontierDungeonVisible(x,z){
+ const sight=frontierDungeonSightAt();
  return !sight||sight.cells.has(Math.floor(x)+','+Math.floor(z));
 }
-function frontierMeadowShade(enable){
- const sight=enable?frontierMeadowSightAt():null;
+function frontierDungeonShade(enable){
+ const sight=enable?frontierDungeonSightAt():null;
  if(!sight){gl.uniform3f(loc.meadowSight,0,0,0);return}
- const [ox,oz]=FRONTIER_MEADOW_DEPTH_BOUNDS[sight.plan.depth]??[128,14],size=32;
- if(frontierMeadowSightUpload!==sight){
+ const {ox,oz,size}=sight.plan;
+ if(frontierDungeonSightUpload!==sight){
   const pixels=new Uint8Array(size*size);
   for(const k of sight.cells){
    const [x,z]=k.split(',').map(Number),u=x-ox,v=z-oz;
    if(u>=0&&u<size&&v>=0&&v<size)pixels[v*size+u]=255;
   }
   gl.activeTexture(gl.TEXTURE1);
-  if(!frontierMeadowSightTexture){
-   frontierMeadowSightTexture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,frontierMeadowSightTexture);
+  if(!frontierDungeonSightTexture){
+   frontierDungeonSightTexture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,frontierDungeonSightTexture);
    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-  }else gl.bindTexture(gl.TEXTURE_2D,frontierMeadowSightTexture);
+  }else gl.bindTexture(gl.TEXTURE_2D,frontierDungeonSightTexture);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.LUMINANCE,size,size,0,gl.LUMINANCE,gl.UNSIGNED_BYTE,pixels);
-  gl.activeTexture(gl.TEXTURE0);frontierMeadowSightUpload=sight;
+  gl.activeTexture(gl.TEXTURE0);frontierDungeonSightUpload=sight;
  }
- gl.uniform1i(loc.meadowMask,1);gl.uniform3f(loc.meadowSight,ox,oz,1);
+ gl.uniform1i(loc.meadowMask,1);gl.uniform3f(loc.meadowSight,ox,oz,size);
 }
 // Discovery is shared by world rendering and both map views. A dark
 // tile is not enough to expose a new prop; discovery persists per floor.
-function frontierMeadowDiscovered(o,kind='items',sight=frontierMeadowSightAt()){
+function frontierDungeonDiscovered(o,kind='items',sight=frontierDungeonSightAt()){
  if(!sight)return true;
- if(!o||o.region||o.y!==0||o.frontierCave===false)return false;
+ if(!o||o.region||o.y!==sight.plan.y||o.y===0&&o.frontierCave===false)return false;
  const k=o.x+','+o.z;if(!sight.plan.floor.has(k))return false;
- const scope='frontier:0:'+(sight.plan.depth?'riverside-'+sight.plan.depth:'riverside-dungeon')+'-'+kind;
+ const scope=sight.plan.scope+'-'+kind;
  if(!sight.cells.has(k))return poiLocalKnown(poiLocalSurveys?.get(scope),o.x,o.z);
  const seen=poiLocalSurvey(scope);if(poiLocalMark(seen,o.x,o.z))poiLocalDirty();
  return true;
 }
-function frontierMeadowMapMarkers(frame,now){
- const sight=frontierMeadowSightAt();if(!sight)return [];
+function frontierDungeonMapMarkers(frame,now){
+ const sight=frontierDungeonSightAt();if(!sight)return [];
  const {plan,cells}=sight,visible=(x,z)=>cells.has(x+','+z);
  const kit=poiHotbarRead(),marks=[];
- if(frontierMeadowDiscovered(plan.hole,'hole',sight))marks.push({...plan.hole,kind:'hole'});
+ if(frontierDungeonDiscovered(plan.hole,'hole',sight))marks.push({...plan.hole,kind:'hole'});
  for(const a of poiPartyActors()){
   const p=poiCompanionPosition(a);
-  if(a.y===0&&frontierMeadowPlanAt(p.x,p.z)===plan)marks.push({x:p.x,z:p.z,kind:'ally'});
+  if(a.y===plan.y&&plan.floor.has(Math.floor(p.x+.5)+','+Math.floor(p.z+.5)))marks.push({x:p.x,z:p.z,kind:'ally'});
  }
  for(const [o,s] of poiMonsterStates){
-  if(s.hp<=0||!frontierMeadowDungeonMob(o)||frontierMeadowPlanAt(o.x,o.z)!==plan)continue;
+  if(s.hp<=0||s.townOwned||o.y!==plan.y||o.y===0&&!s.frontierRuins||!plan.floor.has(o.x+','+o.z))continue;
   const p=poiMonsterPose(o,s,now,true);
   if(visible(Math.floor(p.x),Math.floor(p.z)))marks.push({x:p.x-.5,z:p.z-.5,kind:'enemy'});
  }
  const reward=frontierBossPrizeHere();
- const report=frontierSurveyGround(kit,frontierMeadowDungeon);
+ const report=frontierMeadowDungeonPlayer()?frontierSurveyGround(kit,frontierMeadowDungeon):null;
  const groups=[
   ['items',[...(kit.drops??[]),...(poiArmedDrawList(kit)??[]),...(report?[report]:[])]],
   ['gold',kit.groundGold??[]],['souls',kit.soulDrops??[]],
-  ['chests',[...frontierSideActive(),...frontierMeadowCurrentChests()]],
+  ['chests',[...frontierSideActive(),...(frontierMeadowDungeonPlayer()?frontierMeadowCurrentChests():[]),...(frontierStarPlayer()&&kit[FRONTIER_STAR_CHEST]?[frontierStarCurrent.chest]:[]),...(reward?.chest?[reward.chest]:[])]],
   ['portal',reward?.portal?[reward.portal]:[]]
  ];
  const placed=new Set();
  for(const [kind,items] of groups)for(const o of items){
-  if(!frontierMeadowDiscovered(o,kind,sight))continue;
+  if(!frontierDungeonDiscovered(o,kind,sight))continue;
   const k=o.x+','+o.z;if(placed.has(k))continue;placed.add(k);
   marks.push({x:o.x,z:o.z,kind:'item'});
  }
@@ -60049,6 +60142,7 @@ function frontierMeadowFloorCheck(now){
  const p=frontierMeadowActivePlan(),h=p?.hole;
  if(!h||poiWalkX!==h.x||poiWalkZ!==h.z)return false;
  const dest=frontierMeadowDungeon.floors?.[p.depth+1];if(!dest)return false;
+ poiSound('dungeon-floor-fall');
  poiAnalogStop();poiStopRepeat();poiTownDialogueClose();poiCompanionUiClose();poiTownClockSuspend();
  const cover=$('frontierSectorLoad');
  const title=cover.querySelector('span');title.textContent='川辺の野原'+'\n'+dest.depth+'F';
@@ -60257,8 +60351,8 @@ function frontierStarVisit(){
  for(const o of p.actors)poiMonsterStates.set(o,poiCombatActorMake(o));
  frontierStarClearGpu();frontierDenFields.clear();poiMonsterMeshDirty=true;
  const prize=frontierBossPrizeGpu.get(FRONTIER_STAR_BOSS_CHEST);
- if(prize){gl.deleteBuffer(prize.base.buf);gl.deleteBuffer(prize.light.buf);frontierBossPrizeGpu.delete(FRONTIER_STAR_BOSS_CHEST)}
- poiLocalSurvey('frontier:0:star-lake').fill(0);poiMiniLast=null;poiLocalInvalidate();poiLocalDirty();poiLocalSave();
+ if(prize){gl.deleteBuffer(prize.base.buf);gl.deleteBuffer(prize.light.buf);gl.deleteBuffer(prize.chest.buf);frontierBossPrizeGpu.delete(FRONTIER_STAR_BOSS_CHEST)}
+ frontierDungeonForget('frontier:0:star-lake');poiMiniLast=null;poiLocalInvalidate();poiLocalDirty();poiLocalSave();
  return true;
 }
 function frontierStarRemember(o){
@@ -60549,7 +60643,7 @@ function frontierLineaNewVisit(){
 }
 function frontierVisitSurvey(kind){
  const scope=kind==='den'?'frontier:0:west-ruins':'frontier:0:surface',bits=poiLocalSurvey(scope);
- if(kind==='den')bits.fill(0);
+ if(kind==='den')frontierDungeonForget(scope);
  else{
   const [x1,z1,x2,z2]=kind==='meadow'?frontierSectorBounds(128,0):frontierSectorBounds(192,0);
   for(let z=z1;z<z2;z++)for(let x=x1;x<x2;x++){
@@ -60699,7 +60793,7 @@ function frontierDenNewVisit(now){
   frontierDenGpu=null;
  }
  const prize=frontierBossPrizeGpu.get(FRONTIER_RUINS_CHEST_KEY);
- if(prize){gl.deleteBuffer(prize.base.buf);gl.deleteBuffer(prize.light.buf);frontierBossPrizeGpu.delete(FRONTIER_RUINS_CHEST_KEY)}
+ if(prize){gl.deleteBuffer(prize.base.buf);gl.deleteBuffer(prize.light.buf);gl.deleteBuffer(prize.chest.buf);frontierBossPrizeGpu.delete(FRONTIER_RUINS_CHEST_KEY)}
  frontierDenFields.clear();lastFrontierFlames=-Infinity;poiMonsterMeshDirty=true;
  frontierVisitSurvey('den');
  return true;
@@ -60815,7 +60909,7 @@ function frontierMeadowChestDraw(vp){
   if(frontierMeadowChestDraw.star?.source!==p)frontierMeadowChestDraw.star={source:p,c:{...p,key:FRONTIER_STAR_CHEST,rot:2}};
   chests.push(frontierMeadowChestDraw.star.c);
  }
- for(let i=chests.length-1;i>=0;i--)if(!frontierMeadowDiscovered(chests[i],'chests'))chests.splice(i,1);
+ for(let i=chests.length-1;i>=0;i--)if(!frontierDungeonDiscovered(chests[i],'chests'))chests.splice(i,1);
  for(const [key,old] of frontierMeadowChestMeshes)if(!chests.includes(old.c)){
   gl.deleteBuffer(old.gpu.buf);frontierMeadowChestMeshes.delete(key);
  }
@@ -67697,7 +67791,7 @@ function workshopResumeRestorePosition(p){
    const s=frontierStarCurrent,kept=stock.drops.filter(d=>d.frontierDenStock&&frontierStarOwn(d.x,d.z));
    const fixed=frontierDenRehome(stock,{cells:s.floor,CHEST:s.bossChest,PORTAL:s.portal},frontierStarOwn,()=>false,s.entrance.spawn);
    poiEconomyWrite({...fixed,drops:[...(fixed.drops??[]),...kept].slice(0,POI_INVENTORY_LIMIT)});
-   poiLocalSurvey('frontier:0:star-lake').fill(0);poiMiniLast=null;poiLocalInvalidate();poiLocalDirty();
+   frontierDungeonForget('frontier:0:star-lake');poiMiniLast=null;poiLocalInvalidate();poiLocalDirty();
   }
   if(!frontierStarCell(p.x,p.z)){
    const {x,z,face}=frontierStarCurrent.entrance.spawn;
