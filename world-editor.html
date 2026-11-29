@@ -1922,7 +1922,7 @@ body .modalBody{background-color:var(--workshop-panel-surface)!important}
  background:rgba(18,30,38,.88);color:#e5edf0;font:600 16px system-ui,sans-serif;letter-spacing:.07em}
 #poiSnowTransitionVeil[hidden]{display:none}
 </style>
-<div id="app" inert><header><h1>3Dワールド工房（v650）</h1><span class="hint">自分だけの3D建材と建物を制作・共有</span><div class="grow"></div><button id="undo">↶ 戻す</button><button id="redo">↷ 進む</button><span id="batteryIndicator" class="unknown" role="status" aria-label="バッテリー残量は取得できません" title="バッテリー情報を取得できません"><span class="batteryShape" aria-hidden="true"><span class="batteryFill"></span></span><span id="batteryPercent">--%</span></span></header>
+<div id="app" inert><header><h1>3Dワールド工房（v651）</h1><span class="hint">自分だけの3D建材と建物を制作・共有</span><div class="grow"></div><button id="undo">↶ 戻す</button><button id="redo">↷ 進む</button><span id="batteryIndicator" class="unknown" role="status" aria-label="バッテリー残量は取得できません" title="バッテリー情報を取得できません"><span class="batteryShape" aria-hidden="true"><span class="batteryFill"></span></span><span id="batteryPercent">--%</span></span></header>
 <aside id="palette"><h2>建材ライブラリ</h2><section id="facilitySessionActions" hidden><p><strong id="facilitySessionName"></strong> · この画面だけの一時編集</p><div class="row"><button id="facilityExport" type="button">JSON保存</button><button id="facilityExit" type="button">元の編集に戻る</button></div></section><div class="section" id="buildList"></div><div class="section" id="roadList"></div><div class="section" id="decorList"></div><div class="section" id="characterList"></div><div class="section" id="equipmentList"></div><div id="poiSampleCategories" class="poiSampleCategories"></div><h3>編集ツール</h3><div class="section"><button class="item" data-mode="place"><span class="glyph">✚</span><span>配置</span></button><button class="item" data-mode="erase"><span class="glyph">⌫</span><span>消去</span></button><button class="item" id="clearEntireMap" type="button" title="配置物と地形の高低差をすべて消去"><span class="glyph">✕</span><span>全消去</span></button><button class="item" id="openMapSize" type="button"><span class="glyph">▣</span><span>マップサイズ変更</span></button><button class="item" id="registerPOI" type="button"><span class="glyph">▦</span><span>POIとして登録</span></button></div></aside>
 <main id="viewWrap"><canvas id="view"></canvas><div id="poiDeathFade" aria-hidden="true" hidden></div><div id="poiPlayerDamageEdge" aria-hidden="true"></div><canvas id="poiScreenNoteStill" aria-hidden="true" hidden></canvas><div id="poiDungeonFade" aria-hidden="true"></div><div id="poiMineUnlockProgress" hidden><progress max="2500" value="0" aria-label="宝箱を解錠中"></progress></div><div id="pineCheckOverlay" aria-hidden="true"></div><div id="pineCheckToolbar" hidden>
  <span id="pineCheckCount">0件</span>
@@ -37251,6 +37251,7 @@ const FRONTIER_HIRE_JOB_FEES=Object.freeze({
 function frontierTravellerHireFee(a,kit=poiHotbarRead()){
  const id=a.role.id,person=frontierTalentProfile(id,kit);
  if(!person?.visit)return null;
+ if(person.visit.initialFree===true)return 0;
  const stats=poiTownAttributes(a);
  const job=FRONTIER_HIRE_JOB_FEES[person.job]??18;
  const strength=Math.round((poiTownNpcMaxHp(id,null,null,kit)-POI_TOWN_RESIDENT_HP)/15)+
@@ -37282,7 +37283,7 @@ function poiHumanPartyRecruit(a,now=0,preview=false,quotedFee=null){
   ?{frontierRecruited:frontierRecruitedDecode([...(kit.frontierRecruited??[]),a.role.id])}:{};
  const member={id,hp:Math.max(1,Math.min(poiTownNpcMaxHp(a.role.id,null,null,kit),Math.round(a.hp))),mode:'fight'};
  const roster=bench?{frontierPartyBench:[...(kit.frontierPartyBench??[]),member]}:{humanParty:[...poiHumanPartyDecode(kit.humanParty),member]};
- if(!poiEconomyWrite({...kit,...history,...(stay?{frontierSouls:stay,gold:kit.gold-fee}:{}),...roster}))
+ if(!poiEconomyWrite({...kit,...history,...(stay?{frontierSouls:stay,gold:(kit.gold??0)-fee}:{}),...roster}))
   return reject('storage');
  if(stay)frontierSoulRegister(stay);
  // The successful kit transaction owns this identity. Only then remove
@@ -37510,7 +37511,7 @@ function frontierVisitMinute(v){return Number.isSafeInteger(v)&&v>=0&&v<=FRONTIE
 function frontierVisitDecode(v){
  if(!v||!Number.isInteger(v.seat)||v.seat<0||v.seat>=FRONTIER_TAVERN_SEAT_COUNT||!Number.isInteger(v.gate)||!FRONTIER_TAVERN_GATES[v.gate]||
     frontierVisitMinute(v.until)===null)return null;
- return {seat:v.seat,gate:v.gate,until:v.until,seated:v.seated===true};
+ return {seat:v.seat,gate:v.gate,until:v.until,seated:v.seated===true,...(v.initialFree===true?{initialFree:true}:{})};
 }
 const frontierTavernSeatCache=new WeakMap();
 function frontierTavernSeats(){
@@ -37554,6 +37555,17 @@ function frontierTavernTravellerRemove(kit,id){
  }
  if(!poiEconomyWrite(next))return false;
  frontierSoulRegister(souls);return true;
+}
+function frontierInitialTavernTraveller(kit){
+ const profiles=kit.frontierSouls??[],seats=frontierTavernSeats();
+ const seat=seats.findIndex((p,i)=>!profiles.some(r=>r.visit?.seat===i)&&!poiTownNpcActorOccupied(p.x,p.z,p.y));
+ if(seat<0||profiles.length>=FRONTIER_SOUL_LIMIT)return kit;
+ const serial=Math.max(0,kit.frontierSoulSerial??0,...profiles.map(p=>Number(p.id.split('-')[1])))+1;
+ if(serial>=99999999)return kit;
+ const person=frontierOriginRoll(Math.random,'F'),minute=poiTownClockSnapshot().absoluteMinute;
+ const visitor={...person,id:'frontiersoul-'+serial,history:frontierTalentNewHistory(person.job),skills:frontierTalentRoll(person.job),
+  visit:{seat,gate:0,until:minute+2*1440,seated:true,initialFree:true}};
+ return {...kit,frontierSouls:[...profiles,visitor],frontierSoulSerial:serial};
 }
 function frontierTavernTravellerSchedule(now){
  let kit=poiHotbarRead(),profiles=kit.frontierSouls??[];
@@ -38715,7 +38727,7 @@ function poiNpcRecruitStillHere(d,now){
  const p=poiAimOrigin(now),q=poiTownNpcVisualPosition(a,now);
  return Math.hypot(p.x-q.x,p.z-q.z)<=2.1&&poiCompanionAttackClear(p,q,a.y);
 }
-function frontierHireText(fee){return '同行するなら、雇い料は'+fee+'Gです。'}
+function frontierHireText(fee){return fee===0?'よければ一緒に行こう。雇い料はいらないよ。':'同行するなら、雇い料は'+fee+'Gです。'}
 function poiNpcRecruitConfirm(d,now){
  if(!d.pendingRecruit)return false;
  const result=poiNpcRecruitStillHere(d,now)?poiHumanPartyRecruit(d.actor,now,false,d.hireFee):{ok:false,reason:'busy'};
@@ -38830,7 +38842,7 @@ function poiNpcQuestProgress(id){
 function poiNpcMenuRows(d){
  if(d.sleeping)return [];
  const row=id=>({id,label:POI_NPC_MENU_LABELS[id]});
- if(d.page==='speech')return d.pendingRecruit?[d.hireFee==null?row('join-confirm'):{id:'hire-pay',label:'支払う（'+d.hireFee+'G）'},row('back')]:[];
+ if(d.page==='speech')return d.pendingRecruit?[d.hireFee==null?row('join-confirm'):{id:'hire-pay',label:d.hireFee===0?'仲間にする（0G）':'支払う（'+d.hireFee+'G）'},row('back')]:[];
  const quests=d.actor.role.id==='guildkeeper'&&typeof poiQuestsForClerk==='function'?poiQuestsForClerk():[];
  if(d.page==='guild-counter')return [{id:'guild-list',label:'依頼一覧'},row('back')];
  if(d.page==='inn-counter')return [row('stay'),row('back')];
@@ -41705,7 +41717,7 @@ function pineAIRecord(o,index){
   x:o.x,z:o.z,y:o.y,rot:o.rot||0,degrees:(o.rot||0)*90};
 }
 function pineAIExport(){
- return{format:'pine-ai-layout-v1',editorVersion:'v650',width:MAP_W,height:MAP_H,
+ return{format:'pine-ai-layout-v1',editorVersion:'v651',width:MAP_W,height:MAP_H,
   coordinateSystem:'x increases right, z increases down, y=0 is ground; rot is quarter turns (0-3)',
   objects:world.map(pineAIRecord),
   checks:pineCheckMarks.map(p=>({...p})),
@@ -41820,7 +41832,7 @@ function pineAIPlanRender(){
   g.font='bold '+Math.max(6,Math.min(13,cell*.62))+'px monospace';g.textAlign='center';
   g.fillText(label,px+cell/2,py+cell/2,Math.max(1,cell-1));
  }
- panel.querySelector('#pineAIPlanTitle').textContent='AI図面　階 '+floor+'　'+width+'×'+height+'　v650';
+ panel.querySelector('#pineAIPlanTitle').textContent='AI図面　階 '+floor+'　'+width+'×'+height+'　v651';
  const warnings=[];
  if(pineAINumberEntries.length>999)warnings.push('番号が999件を超えています');
  if(missingPalette.length)warnings.push('未登録パレット: '+missingPalette.join(', '));
@@ -42035,7 +42047,7 @@ async function pineAIFullCapture(){
  pineAIRenderHumanGrid($('pineCaptureMap'),objects,level,Math.min(window.innerWidth-10,window.innerHeight*.34));
  $('pineCaptureCaption').textContent='地図は目視用。下のカラーコードに全階層・全件の正式ID・座標・回転・重なり・床・地形を収録';
  try{
-  const source=new TextEncoder().encode(JSON.stringify({format:'pine-ai-screenshot-v1',editorVersion:'v650',save:shotData}));
+  const source=new TextEncoder().encode(JSON.stringify({format:'pine-ai-screenshot-v1',editorVersion:'v651',save:shotData}));
   const gzip=await pineAIGzip(source);
   if(generation!==pineAICaptureGeneration||!document.getElementById('pineAIFullCapture'))return;
   const payload=pineAIFrameBytes(gzip);
@@ -43614,8 +43626,7 @@ function frontierTalentProfile(owner,kit=poiHotbarRead()){
  return {...role,history:[],skills:kit?.frontierTalents?.[owner]??frontierTalentRoll(role.job,rng)};
 }
 function frontierTalentLevel(owner,id,kit=poiHotbarState){
- const learned=kit?frontierTalentProfile(owner,kit)?.skills[id]??0:0;
- return learned||(kit&&owner===null&&poiSkillTrialActive()&&Object.hasOwn(FRONTIER_F_SKILLS,id)?1:0);
+ return kit?frontierTalentProfile(owner,kit)?.skills[id]??0:0;
 }
 function frontierTalentHp(base,owner,kit){
  const penalty=frontierTalentLevel(owner,'veteran',kit);
@@ -44151,10 +44162,10 @@ function frontierTalentShortcuts(raw){
 }
 function frontierTalentShortcutAt(kit,i){
  if(!kit||poiInventorySlot(kit,i)!=null||poiGoldHotbarSlot(kit)===i)return null;
- const row=poiSkillLayout(kit).talentShortcuts?.[i];
+ const row=kit.talentShortcuts?.[i];
  return poiSkillValidRow(row)&&poiSkillKnown(row.owner,kit).includes(row.id)?row:null;
 }
-function frontierTalentAssign(kit,row,where,layout=poiSkillLayout(kit)){
+function frontierTalentAssign(kit,row,where,layout=kit){
  const slots=poiSkillSlotsDecode(layout.skillSlots),shortcuts=frontierTalentShortcuts(layout.talentShortcuts),key=frontierTalentKey(row);
  if(!poiSkillValidRow(row)||!poiSkillKnown(row.owner,kit).includes(row.id))return null;
  if(where?.zone==='hotbar'&&(where.index<0||where.index>=POI_HOTBAR_SIZE||
@@ -44597,35 +44608,10 @@ function poiLearnedSkills(raw){
 const POI_NPC_SKILLS=Object.freeze(POI_ICE_FANG_ENABLED?{frontierregna:Object.freeze(['ice-fang'])}:{});
 const POI_SKILL_SLOTS=3;
 // Keep test slot assignments separate from the regular save and earned skills.
-const POI_SKILL_TRIAL_RELEASE=true;
-const POI_SKILL_TRIAL_BOOK=Object.freeze(Object.keys(POI_SKILLBOOK));
+// Keep the obsolete key only to recover and archive pre-update reset transactions.
 const POI_SKILL_TRIAL_LAYOUT_KEY=POI_HOTBAR_KEY+'-skill-trial-layout-v1';
-function poiReadSkillTrialLayout(){
- try{
-  const saved=JSON.parse(localStorage.getItem(POI_SKILL_TRIAL_LAYOUT_KEY)||'null');
-  if(!saved||!Array.isArray(saved.skillSlots)||!Array.isArray(saved.talentShortcuts))return null;
-  const skillSlots=poiSkillSlotsDecode(saved.skillSlots);
-  const keys=new Set(skillSlots.filter(Boolean).map(poiSkillSlotKey));
-  const talentShortcuts=frontierTalentShortcuts(saved.talentShortcuts).map(row=>keys.has(poiSkillSlotKey(row))?null:row);
-  return {skillSlots,talentShortcuts};
- }catch(_e){return null;}
-}
-let poiSkillTrialEnabled=POI_SKILL_TRIAL_RELEASE,poiSkillTrialLayout=poiReadSkillTrialLayout();
-function poiClearSkillTrialLayout(){
- poiSkillTrialLayout=null;poiSkillKit=null;
- try{localStorage.removeItem(POI_SKILL_TRIAL_LAYOUT_KEY)}catch(_e){}
-}
-function poiSkillTrialActive(){return poiSkillTrialEnabled&&facilitySite?.id==='frontier'}
-function poiSkillLayout(kit){return poiSkillTrialActive()&&poiSkillTrialLayout?{...kit,...poiSkillTrialLayout}:kit}
-function poiSkillCommitLayout(next){
- if(!next)return false;
- if(!poiSkillTrialActive())return poiEconomyWrite(next);
- const layout={skillSlots:poiSkillSlotsDecode(next.skillSlots),talentShortcuts:frontierTalentShortcuts(next.talentShortcuts)};
- try{localStorage.setItem(POI_SKILL_TRIAL_LAYOUT_KEY,JSON.stringify(layout));}catch(_e){return false;}
- poiSkillTrialLayout=layout;poiSkillKit=null;return true;
-}
-function poiSkillKnown(owner,kit,allowTrial=true){
- if(allowTrial&&owner===null&&poiSkillTrialActive())return POI_SKILL_TRIAL_BOOK;
+function poiSkillCommitLayout(next){return !!next&&poiEconomyWrite(next)}
+function poiSkillKnown(owner,kit){
  const id=owner===null?frontierLeaderId(kit):owner;
  const legacy=id===null||id===FRONTIER_ORIGIN_ACTOR?poiLearnedSkills(kit?.learnedSkills):POI_NPC_SKILLS[id]??[];
  return [...new Set([...legacy,...(kit?Object.keys(frontierTalentProfile(owner,kit)?.skills??{}):[])])];
@@ -44715,7 +44701,7 @@ function poiSkillPaintCooldown(b,row,now){
  return charge;
 }
 function poiSkillRowsFor(kit){
- return poiSkillSlotsDecode(poiSkillLayout(kit)?.skillSlots).map((row,slot)=>row?{...row,slot,
+ return poiSkillSlotsDecode(kit?.skillSlots).map((row,slot)=>row?{...row,slot,
   available:poiSkillKnown(row.owner,kit).includes(row.id)&&poiSkillOwnerAvailable(row.owner,kit)}:null);
 }
 function poiIceFangValid(caster,o,s,checkRange){
@@ -44993,7 +44979,7 @@ function poiSkillListOpen(owner=null,name='プレイヤー',focusId=null,rosterS
  $('poiSkillListTitle').textContent=showStats?'キャラ詳細':name+'のスキル一覧';
  dialog.oncancel=null;
  body.replaceChildren();poiSkillListNotice();
- const ids=poiSkillKnown(owner,kit,!readOnly);
+ const ids=poiSkillKnown(owner,kit);
  const canSet=!readOnly&&poiSkillOwnerAvailable(owner,kit)&&['skill','hotbar'].some(zone=>
   Array.from({length:zone==='skill'?POI_SKILL_SLOTS:POI_HOTBAR_SIZE},(_,i)=>i).some(i=>poiSkillPlacementEmpty(kit,zone,i)));
  for(const id of ids){
@@ -45037,7 +45023,7 @@ function poiSkillDetails(row,name,message='',preview=null){
  if(!preview&&!list.open)return;
  const kit=poiHotbarRead(),skill=POI_SKILLBOOK[row.id],detail=$('poiSkillSlotActions');
  const readOnly=!!preview||list.hasAttribute('data-skill-readonly');
- if(!skill||!preview&&!poiSkillKnown(row.owner,kit,!readOnly).includes(row.id))return;
+ if(!skill||!preview&&!poiSkillKnown(row.owner,kit).includes(row.id))return;
  const maxLevel=skill.maxLevel??10,level=preview?Math.max(1,Math.min(maxLevel,preview.level||1)):poiSkillDisplayLevel(row,kit);
  const text=(tag,value,cls)=>{const el=document.createElement(tag);el.textContent=value;if(cls)el.className=cls;return el};
  const title=$('poiSkillDetailTitle'),art=poiSkillIcon(row.id);
@@ -45047,7 +45033,7 @@ function poiSkillDetails(row,name,message='',preview=null){
  add('消費MP',skill.passive?'-':String(skill.cost),'poiSkillMp');
  if(skill.cast)add('詠唱',skill.cast/1000+'秒');
  if(!skill.passive)add('再使用まで',skill.cool/1000+'秒');
- const layout=poiSkillLayout(kit),slot=poiSkillSlotsDecode(layout.skillSlots).findIndex(x=>poiSkillSlotKey(x)===poiSkillSlotKey(row));
+ const layout=kit,slot=poiSkillSlotsDecode(layout.skillSlots).findIndex(x=>poiSkillSlotKey(x)===poiSkillSlotKey(row));
  const hot=frontierTalentShortcuts(layout.talentShortcuts).findIndex(x=>poiSkillSlotKey(x)===poiSkillSlotKey(row));
  const assigned=slot>=0||hot>=0;
  if(assigned&&!preview)add('セット先',slot>=0?'スキル'+(slot+1):'ショートカット'+(hot+1));
@@ -45086,11 +45072,11 @@ function poiSkillPlacementTargets(){
  return [...Array.from({length:POI_SKILL_SLOTS},(_,i)=>['skill',i]),...Array.from({length:POI_HOTBAR_SIZE},(_,i)=>['hotbar',i])];
 }
 function poiSkillPlacementEmpty(kit,zone,i){
- if(zone==='skill')return i>=0&&i<POI_SKILL_SLOTS&&!poiSkillSlotsDecode(poiSkillLayout(kit).skillSlots)[i];
+ if(zone==='skill')return i>=0&&i<POI_SKILL_SLOTS&&!poiSkillSlotsDecode(kit.skillSlots)[i];
  return zone==='hotbar'&&i>=0&&i<POI_HOTBAR_SIZE&&poiInventorySlot(kit,i)==null&&poiGoldHotbarSlot(kit)!==i&&!frontierTalentShortcutAt(kit,i);
 }
 function poiSkillStoredAt(kit,zone,i){
- if(zone==='skill')return poiSkillSlotsDecode(poiSkillLayout(kit).skillSlots)[i]??null;
+ if(zone==='skill')return poiSkillSlotsDecode(kit.skillSlots)[i]??null;
  return zone==='hotbar'?frontierTalentShortcutAt(kit,i):null;
 }
 function poiSkillShortcutMove(kit,from,to){
@@ -63661,8 +63647,8 @@ function frontierOriginDecode(raw){
     raw.job==='町娘'&&!['sera','lina'].includes(raw.appearance))return null;
  const history=frontierTalentHistory(raw.history);return {name:raw.name,job:raw.job,appearance:raw.appearance,...(history.length?{history}:{}),...(raw.pending===true?{pending:true}:{})};
 }
-function frontierOriginRoll(rng=Math.random){
- const rank=rng()<.16?'E':'F',pick=list=>list[Math.floor(rng()*list.length)];
+function frontierOriginRoll(rng=Math.random,rank=rng()<.16?'E':'F'){
+ const pick=list=>list[Math.floor(rng()*list.length)];
  const job=pick(Object.keys(POI_JOB_OUTFITS).filter(j=>POI_JOB_OUTFITS[j].jobRank===rank));
  const visual=frontierJobAppearance(job,'kai');
  // Guard's canonical rig uses the existing male save/name pool. Old
@@ -63699,9 +63685,10 @@ function frontierOriginIntro(){
    const kit=poiHotbarRead(),{pending,...person}=kit.playerOrigin??origin;
    const history=frontierTalentNewHistory(person.job);if(history.length)person.history=history;
    const next={...kit,playerOrigin:person,frontierStartNotice:true,frontierTalents:{...kit.frontierTalents,player:frontierTalentRoll(person.job,Math.random,true)}};
-   const starter=frontierOriginStarter(next,person.job);
+   const starter=frontierInitialTavernTraveller(frontierOriginStarter(next,person.job));
    if(!poiEconomyWrite(starter))return 'storage';
-   poiClearSkillTrialLayout();
+   frontierSoulRegister(starter.frontierSouls??[]);
+   poiSkillKit=null;
    poiPlayerHP=poiPlayerMaxHp(starter);
    return null;
   },
