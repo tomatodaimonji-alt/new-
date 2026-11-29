@@ -1932,7 +1932,7 @@ body .modalBody{background-color:var(--workshop-panel-surface)!important}
  background:rgba(18,30,38,.88);color:#e5edf0;font:600 16px system-ui,sans-serif;letter-spacing:.07em}
 #poiSnowTransitionVeil[hidden]{display:none}
 </style>
-<div id="app" inert><header><h1>3Dワールド工房（v679）</h1><span class="hint">自分だけの3D建材と建物を制作・共有</span><div class="grow"></div><button id="undo">↶ 戻す</button><button id="redo">↷ 進む</button><span id="batteryIndicator" class="unknown" role="status" aria-label="バッテリー残量は取得できません" title="バッテリー情報を取得できません"><span class="batteryShape" aria-hidden="true"><span class="batteryFill"></span></span><span id="batteryPercent">--%</span></span></header>
+<div id="app" inert><header><h1>3Dワールド工房（v680）</h1><span class="hint">自分だけの3D建材と建物を制作・共有</span><div class="grow"></div><button id="undo">↶ 戻す</button><button id="redo">↷ 進む</button><span id="batteryIndicator" class="unknown" role="status" aria-label="バッテリー残量は取得できません" title="バッテリー情報を取得できません"><span class="batteryShape" aria-hidden="true"><span class="batteryFill"></span></span><span id="batteryPercent">--%</span></span></header>
 <aside id="palette"><h2>建材ライブラリ</h2><section id="facilitySessionActions" hidden><p><strong id="facilitySessionName"></strong> · この画面だけの一時編集</p><div class="row"><button id="facilityExport" type="button">JSON保存</button><button id="facilityExit" type="button">元の編集に戻る</button></div></section><div class="section" id="buildList"></div><div class="section" id="roadList"></div><div class="section" id="decorList"></div><div class="section" id="characterList"></div><div class="section" id="equipmentList"></div><div id="poiSampleCategories" class="poiSampleCategories"></div><h3>編集ツール</h3><div class="section"><button class="item" data-mode="place"><span class="glyph">✚</span><span>配置</span></button><button class="item" data-mode="erase"><span class="glyph">⌫</span><span>消去</span></button><button class="item" id="clearEntireMap" type="button" title="配置物と地形の高低差をすべて消去"><span class="glyph">✕</span><span>全消去</span></button><button class="item" id="openMapSize" type="button"><span class="glyph">▣</span><span>マップサイズ変更</span></button><button class="item" id="registerPOI" type="button"><span class="glyph">▦</span><span>POIとして登録</span></button></div></aside>
 <main id="viewWrap"><canvas id="view"></canvas><div id="poiDeathFade" aria-hidden="true" hidden></div><div id="poiPlayerDamageEdge" aria-hidden="true"></div><canvas id="poiScreenNoteStill" aria-hidden="true" hidden></canvas><div id="poiDungeonFade" aria-hidden="true"></div><div id="poiMineUnlockProgress" hidden><progress max="2500" value="0" aria-label="宝箱を解錠中"></progress></div><div id="pineCheckOverlay" aria-hidden="true"></div><div id="pineCheckToolbar" hidden>
  <span id="pineCheckCount">0件</span>
@@ -21567,8 +21567,8 @@ const frontierDungeonRing=(key,range,windup,cool,damage)=>({key,shape:'ring',ran
 const frontierDungeonLane=(key,range,width,windup,cool,damage)=>({key,shape:'lane',range,width,half:Math.PI/2,fixed:true,windup,cool,damage});
 const FRONTIER_DUNGEON_MOVES=Object.freeze({
  monsterLauneMudback:['E',1.43,[frontierDungeonRing('laune-mud-burst',2.25,990,1340,19)]],
- monsterLauneEel:['E',1.56,[{...frontierDungeonLane('laune-eel-lunge',3.80,.42,855,1110,21),near:.90}]],
- monsterLauneDarner:['E',1.49,[{...frontierDungeonLane('laune-wing-rake',3.43,.47,820,1080,15),near:.83}]],
+ monsterLauneEel:['E',1.56,[{...frontierDungeonLane('laune-eel-lunge',3.80,.42,745,1110,21),near:.90}]],
+ monsterLauneDarner:['E',1.49,[{...frontierDungeonLane('laune-wing-rake',3.43,.47,720,1080,15),near:.83}]],
  monsterLauneHermit:['E',1.41,[frontierDungeonFan('laune-pincer',2.05,1.07,870,1140,18)]],
  monsterLauneStag:['E',1.92,[frontierDungeonRing('laune-mire-stomp',2.82,1150,1380,23),
   {...frontierDungeonLane('laune-antler-rush',4.12,.79,1030,1360,25),near:1.22}]],
@@ -21663,7 +21663,81 @@ function frontierFrogPose(a,now){
  return {phase:'tongue',heading:Math.atan2(-a.dx,a.dz),frogTongue:Math.max(.0,Math.hypot(a.x-a.sx,a.z-a.sz)-.49)*amount,
   dx:0,dz:0,lift:0,frogCrouch:a.pending?.12:0};
 }
-function frontierDungeonAttackPick(o,s,x,z,rng=Math.random,contact=null,now=performance.now()){
+// Wetland 2–4 use pairs of staggered attacks, not more monsters.
+// Only check overlapping nearby player threats, at attack commitment.
+const FRONTIER_LAUNE_PAIR_TYPES=new Set(['monsterLauneDarner','monsterLauneHermit','monsterLauneMudback','monsterLauneEel']);
+const FRONTIER_LAUNE_PAIR_DIRECTIONS=Array.from({length:16},(_,i)=>[Math.cos(i*Math.PI/8),Math.sin(i*Math.PI/8)]);
+function frontierLaunePressureContext(obj,s,now){
+ if(!FRONTIER_LAUNE_PAIR_TYPES.has(obj.type)||!frontierLauneMob(obj)||frontierLauneRun?.stage<2||!frontierLauneActive()||s.playerAttack?.pending)return null;
+ const p=poiAimOrigin(now);
+ if(Math.hypot(s.x-p.x,s.z-p.z)>6)return null;
+ const pending=[];
+ for(const other of poiEnemyPending){
+  const a=other.playerAttack;
+  if(!a?.pending||a.hit<=now||a.y!==p.y||!frontierLauneMob(a.obj)||
+     a.companionVictim&&!a.southSentinel||Math.hypot(a.sx-p.x,a.sz-p.z)>6)continue;
+  pending.push(a);if(pending.length===2)break;
+ }
+ const a=pending[0];
+ if(!a)return null;
+ const ax=a.sx-p.x,az=a.sz-p.z,bx=s.x-p.x,bz=s.z-p.z;
+ const spread=(ax*bx+az*bz)/Math.max(.1,Math.hypot(ax,az)*Math.hypot(bx,bz));
+ return {p,pending,preferArea:pending.length===1&&!!a.southSentinel&&spread<.87};
+}
+function frontierLauneWarningsStaggered(prior,start,hit){
+ return start-prior.start>=210&&Math.abs(hit-prior.hit)>=200;
+}
+function frontierLauneWarningContains(q,p){
+ if(p.y!==q.y)return false;
+ const x=p.x-q.sx,z=p.z-q.sz,margin=.075;
+ if(q.shape==='tile')return Math.abs(x)<=.5+margin&&Math.abs(z)<=.5+margin;
+ if(q.shape==='ring')return x*x+z*z<=(q.range+margin)**2;
+ const ahead=x*q.dx+z*q.dz,side=Math.abs(x*q.dz-z*q.dx);
+ if(q.shape==='lane')return ahead>=-margin&&ahead<=q.range+margin&&side<=q.width+margin;
+ const d=Math.hypot(x,z);
+ return d<=q.range+margin&&ahead+margin>=d*Math.cos(q.half);
+}
+function frontierLauneEscapeRoute(p,budget,covered,clear){
+ if(!covered(p))return true;
+ if(budget<.16)return false;
+ // Test only straight escapes; a cheap conservative yes is preferable to
+ // authorizing an unavoidable pair via a guessed path around a corner.
+ for(const d of [.20,.39,.58,.77,.96,1.15,1.34,1.53,1.72,1.91,2.10,budget]){
+  if(d>budget+1e-7)continue;
+  for(const [dx,dz] of FRONTIER_LAUNE_PAIR_DIRECTIONS){
+   const x=p.x+dx*d,z=p.z+dz*d;
+   if(!covered({x,z,y:p.y})&&clear(x,z))return true;
+  }
+ }
+ return false;
+}
+function frontierLaunePressureAllowed(context,s,now,hit,south,ally,tx,tz){
+ if(!context||ally&&!south)return true; // a normal targeting an ally cannot hit the player
+ if(context.pending.length>1||!frontierLauneWarningsStaggered(context.pending[0],now,hit))return false;
+ if(now<(s.launePairCheckAfter??0))return false;
+ const {p}=context,first=context.pending[0];
+ const shape=(move,x,z)=>move??{shape:'tile',sx:x,sz:z,y:p.y};
+ const a=shape(first.southSentinel,first.x,first.z),b=shape(south,tx,tz);
+ const covered=q=>frontierLauneWarningContains(a,q)||frontierLauneWarningContains(b,q);
+ // Reserve reaction/audio time and use less than full joystick speed.
+ // Confirm the destination against both warnings before whichever lands first.
+ const budget=Math.min(2.18,Math.max(0,Math.min(first.hit,hit)-now-125)*
+  .82*poiHumanMovementFactor(poiPlayerAttributes())/poiChapelStepMs(poiWalkX,poiWalkZ));
+ const cells=new Map();
+ const pass=(x,z,fx,fz)=>{
+  const k=x+','+z+','+fx+','+fz;
+  if(!cells.has(k))cells.set(k,poiWalkCanStep(x,z,fx,fz,undefined,true,true));
+  return cells.get(k);
+ };
+ const clip=frontierMovementClip(null,p.x,p.z,p.y);
+ const valid=frontierLauneEscapeRoute(p,budget,covered,(x,z)=>{
+  const q=poiFreeAdvance(p.x,p.z,x-p.x,z-p.z,POI_FREE_RADIUS,pass,pass,clip);
+  return Math.hypot(q.x-x,q.z-z)<1e-4;
+ });
+ if(!valid)s.launePairCheckAfter=now+145;
+ return valid;
+}
+function frontierDungeonAttackPick(o,s,x,z,rng=Math.random,contact=null,now=performance.now(),preferArea=false){
  const roster=frontierDungeonMoveRoster(o,s);
  if(!roster||!poiSouthSentinelAdmit(o,x,z))return null;
  const dragon=poiTempleDragon(o),p=dragon?poiDragonPosition(s,now):s;
@@ -21699,7 +21773,7 @@ function frontierDungeonAttackPick(o,s,x,z,rng=Math.random,contact=null,now=perf
  const last=s.dungeonLastAttack;
  const chance=roster.boss?(last==='normal'?0:.07):
   (.72-.22*Math.max(0,Math.min(1,(d/roster.range-.62)/.38)))*(last==='normal'?.88:1);
- const normal=normalPossible&&(!areas.length||chance>0&&rng()<chance);
+ const normal=normalPossible&&(!areas.length||!preferArea&&chance>0&&rng()<chance);
  const slot=normal?-1:frontierEnemyWeightedChoice(areas,i=>{
   const m=roster.patterns[i];
   const fit=.85+.3*d/m.range;
@@ -21968,7 +22042,8 @@ function poiEnemyBeginPlayer(obj,s,now){
  if(obj.type==='monsterNorthMinotaur'&&typeof poiNorthMinotaurBegin==='function')return poiNorthMinotaurBegin(obj,s,now,ally);
  if(ally&&typeof poiEnemyAllyValid==='function'&&!poiEnemyAllyValid(obj,s,ally.actor))return false;
  const focus=poiTempleDragon(obj)?(ally?poiCompanionPose(ally.actor,now):poiAimOrigin(now)):null;
- const roster=frontierDungeonMoveRoster(obj,s),move=roster?frontierDungeonAttackPick(obj,s,tx,tz,Math.random,focus,now):null;
+ const pressure=frontierLaunePressureContext(obj,s,now);
+ const roster=frontierDungeonMoveRoster(obj,s),move=roster?frontierDungeonAttackPick(obj,s,tx,tz,Math.random,focus,now,pressure?.preferArea):null;
  if(roster&&!move)return false;
  const normal=move?.normal?move:null;
  const south=roster?(normal?null:move):poiSouthSentinelAim(obj,s,tx,tz);
@@ -21995,6 +22070,7 @@ function poiEnemyBeginPlayer(obj,s,now){
  if(!south&&!normal&&(guardian?!sweep:armed?!line:!adjacent))return false;
  const diagonal=!south&&!normal&&!guardian&&!line&&!skater&&dx&&dz&&typeof poiEnemyAttackTrace==='function'?
   {...poiEnemyAttackTrace(s.x,s.z,tx,tz,(u,v,fx,fz)=>poiEnemyCombatEdge(u,v,fx,fz,poiWalkLevel,s)),angular:true}:null;
+ if(pressure&&!frontierLaunePressureAllowed(pressure,s,now,now+windup,south,ally,tx,tz))return false;
  const attack=south||normal||sweep||line||diagonal;
  if(south){
   s.attackVisualSequence=south.motion+1;
@@ -28576,7 +28652,7 @@ function pineAIRecord(o,index){
   x:o.x,z:o.z,y:o.y,rot:o.rot||0,degrees:(o.rot||0)*90};
 }
 function pineAIExport(){
- return{format:'pine-ai-layout-v1',editorVersion:'v679',width:MAP_W,height:MAP_H,
+ return{format:'pine-ai-layout-v1',editorVersion:'v680',width:MAP_W,height:MAP_H,
   coordinateSystem:'x increases right, z increases down, y=0 is ground; rot is quarter turns (0-3)',
   objects:world.map(pineAIRecord),
   checks:pineCheckMarks.map(p=>({...p})),
@@ -28691,7 +28767,7 @@ function pineAIPlanRender(){
   g.font='bold '+Math.max(6,Math.min(13,cell*.62))+'px monospace';g.textAlign='center';
   g.fillText(label,px+cell/2,py+cell/2,Math.max(1,cell-1));
  }
- panel.querySelector('#pineAIPlanTitle').textContent='AI図面　階 '+floor+'　'+width+'×'+height+'　v679';
+ panel.querySelector('#pineAIPlanTitle').textContent='AI図面　階 '+floor+'　'+width+'×'+height+'　v680';
  const warnings=[];
  if(pineAINumberEntries.length>999)warnings.push('番号が999件を超えています');
  if(missingPalette.length)warnings.push('未登録パレット: '+missingPalette.join(', '));
@@ -28906,7 +28982,7 @@ async function pineAIFullCapture(){
  pineAIRenderHumanGrid($('pineCaptureMap'),objects,level,Math.min(window.innerWidth-10,window.innerHeight*.34));
  $('pineCaptureCaption').textContent='地図は目視用。下のカラーコードに全階層・全件の正式ID・座標・回転・重なり・床・地形を収録';
  try{
-  const source=new TextEncoder().encode(JSON.stringify({format:'pine-ai-screenshot-v1',editorVersion:'v679',save:shotData}));
+  const source=new TextEncoder().encode(JSON.stringify({format:'pine-ai-screenshot-v1',editorVersion:'v680',save:shotData}));
   const gzip=await pineAIGzip(source);
   if(generation!==pineAICaptureGeneration||!document.getElementById('pineAIFullCapture'))return;
   const payload=pineAIFrameBytes(gzip);
