@@ -1932,7 +1932,7 @@ body .modalBody{background-color:var(--workshop-panel-surface)!important}
  background:rgba(18,30,38,.88);color:#e5edf0;font:600 16px system-ui,sans-serif;letter-spacing:.07em}
 #poiSnowTransitionVeil[hidden]{display:none}
 </style>
-<div id="app" inert><header><h1>3Dワールド工房（v663）</h1><span class="hint">自分だけの3D建材と建物を制作・共有</span><div class="grow"></div><button id="undo">↶ 戻す</button><button id="redo">↷ 進む</button><span id="batteryIndicator" class="unknown" role="status" aria-label="バッテリー残量は取得できません" title="バッテリー情報を取得できません"><span class="batteryShape" aria-hidden="true"><span class="batteryFill"></span></span><span id="batteryPercent">--%</span></span></header>
+<div id="app" inert><header><h1>3Dワールド工房（v664）</h1><span class="hint">自分だけの3D建材と建物を制作・共有</span><div class="grow"></div><button id="undo">↶ 戻す</button><button id="redo">↷ 進む</button><span id="batteryIndicator" class="unknown" role="status" aria-label="バッテリー残量は取得できません" title="バッテリー情報を取得できません"><span class="batteryShape" aria-hidden="true"><span class="batteryFill"></span></span><span id="batteryPercent">--%</span></span></header>
 <aside id="palette"><h2>建材ライブラリ</h2><section id="facilitySessionActions" hidden><p><strong id="facilitySessionName"></strong> · この画面だけの一時編集</p><div class="row"><button id="facilityExport" type="button">JSON保存</button><button id="facilityExit" type="button">元の編集に戻る</button></div></section><div class="section" id="buildList"></div><div class="section" id="roadList"></div><div class="section" id="decorList"></div><div class="section" id="characterList"></div><div class="section" id="equipmentList"></div><div id="poiSampleCategories" class="poiSampleCategories"></div><h3>編集ツール</h3><div class="section"><button class="item" data-mode="place"><span class="glyph">✚</span><span>配置</span></button><button class="item" data-mode="erase"><span class="glyph">⌫</span><span>消去</span></button><button class="item" id="clearEntireMap" type="button" title="配置物と地形の高低差をすべて消去"><span class="glyph">✕</span><span>全消去</span></button><button class="item" id="openMapSize" type="button"><span class="glyph">▣</span><span>マップサイズ変更</span></button><button class="item" id="registerPOI" type="button"><span class="glyph">▦</span><span>POIとして登録</span></button></div></aside>
 <main id="viewWrap"><canvas id="view"></canvas><div id="poiDeathFade" aria-hidden="true" hidden></div><div id="poiPlayerDamageEdge" aria-hidden="true"></div><canvas id="poiScreenNoteStill" aria-hidden="true" hidden></canvas><div id="poiDungeonFade" aria-hidden="true"></div><div id="poiMineUnlockProgress" hidden><progress max="2500" value="0" aria-label="宝箱を解錠中"></progress></div><div id="pineCheckOverlay" aria-hidden="true"></div><div id="pineCheckToolbar" hidden>
  <span id="pineCheckCount">0件</span>
@@ -3094,7 +3094,7 @@ const catalog=new Map(palette.map(p=>[p.id,p]));let selected='wall',mode='place'
 let pineObjectSelection=null,pineSelectedTile=null,pineMoveArmed=false;
 const byId=id=>catalog.get(id)||models.find(m=>m.id===id)||prefabs.find(p=>p.id===id);
 const cellKey=(x,z,y=0)=>x+','+z+','+y;
-const validPos=(x,z)=>Number.isInteger(x)&&Number.isInteger(z)&&(facilitySite?.id==='frontier'?frontierSectionOwn(x,z):x>=0&&z>=0&&
+const validPos=(x,z)=>Number.isInteger(x)&&Number.isInteger(z)&&(facilitySite?.id==='frontier'?(frontierSectionOwn(x,z)||frontierMeadowAnnex(x,z)):x>=0&&z>=0&&
  ((x<MAP_W&&z<MAP_H&&(MAP_W!==128||MAP_H!==182||z<128||x<48||typeof poiSnowSleeveOwn==='function'&&poiSnowSleeveOwn(x,z)))||
  typeof poiSquareFieldPlayAt==='function'&&poiSquareFieldPlayAt(x,z)));
 const safeColor=s=>/^#[0-9a-f]{6}$/i.test(s);
@@ -28868,7 +28868,7 @@ function poiDungeonRememberDefeat(o,state,debris=null,source=null){
   const after=frontierStageFirstUncleared(poiHotbarRead());
   frontierBossWarpPrepare(o,state);
   if(after>before&&after<FRONTIER_PROGRESS_ORDER.length){
-   const key=FRONTIER_PROGRESS_ORDER[after],name=key==='128,0'?frontierMeadowTitle(2):FRONTIER_WORLD_DESTINATIONS[key][0];
+   const name=frontierProgressName(FRONTIER_PROGRESS_ORDER[after]);
    const message=name+'が解放された。';
    if(!poiMessagePush(message,'item'))toast(message);
   }
@@ -39535,9 +39535,18 @@ function frontierGuildCommit(ref,action,now=performance.now()){
 }
 // Progress persists across fresh layouts and does not depend on accepting a quest.
 const FRONTIER_STAGE_ORDER=Object.freeze(['128,0','0,0','64,64','192,64','128,64','192,0']);
-const FRONTIER_MEADOW_INTRO='128,0#1',FRONTIER_PROGRESS_ORDER=Object.freeze([FRONTIER_MEADOW_INTRO,...FRONTIER_STAGE_ORDER]);
-const frontierDestinationKey=d=>d?.x===128&&d.z===0&&d.stage===1?FRONTIER_MEADOW_INTRO:d?d.x+','+d.z:null;
-const frontierMeadowTitle=(stage=frontierMeadowDungeon?.stage)=>'川辺の野原 1-'+(stage===1?'1':'2');
+const FRONTIER_MEADOW_INTRO='128,0#1',FRONTIER_MEADOW_FINALE='128,0#3';
+const FRONTIER_PROGRESS_ORDER=Object.freeze([FRONTIER_MEADOW_INTRO,FRONTIER_STAGE_ORDER[0],FRONTIER_MEADOW_FINALE,...FRONTIER_STAGE_ORDER.slice(1)]);
+const frontierMeadowStage=s=>s===1||s===3?s:2;
+const frontierMeadowStageKey=s=>s===1?FRONTIER_MEADOW_INTRO:s===3?FRONTIER_MEADOW_FINALE:'128,0';
+const frontierDestinationKey=d=>d?.x===128&&d.z===0?frontierMeadowStageKey(d.stage):d?d.x+','+d.z:null;
+const frontierMeadowTitle=(stage=frontierMeadowDungeon?.stage)=>'川辺の野原 1-'+frontierMeadowStage(stage);
+function frontierProgressName(key){
+ if(key===FRONTIER_MEADOW_INTRO)return frontierMeadowTitle(1);
+ if(key==='128,0')return frontierMeadowTitle(2);
+ if(key===FRONTIER_MEADOW_FINALE)return frontierMeadowTitle(3);
+ return FRONTIER_WORLD_DESTINATIONS[key]?.[0];
+}
 function frontierProgressClears(raw){
  if(!Array.isArray(raw))return [];
  return FRONTIER_PROGRESS_ORDER.filter(key=>raw.includes(key)||key===FRONTIER_MEADOW_INTRO&&raw.includes('128,0'));
@@ -39561,7 +39570,7 @@ function frontierStageRecordClear(kit,key){
 function frontierGuildTravelAllowed(key,kit=poiHotbarRead()){
  if(key==='64,0')return true;
  const i=FRONTIER_PROGRESS_ORDER.indexOf(key);
- return i>=0&&i<=frontierStageFirstUncleared(kit);
+ return i>=0&&(i<=frontierStageFirstUncleared(kit)||kit.frontierStageClears?.includes(key));
 }
 function frontierGuildArrival(key){
  if(key!==FRONTIER_GUILD_RUINS.sector&&key!==FRONTIER_GUILD_ORVAS.sector&&key!==FRONTIER_WOOD_SECTOR)return;
@@ -41871,7 +41880,7 @@ function pineAIRecord(o,index){
   x:o.x,z:o.z,y:o.y,rot:o.rot||0,degrees:(o.rot||0)*90};
 }
 function pineAIExport(){
- return{format:'pine-ai-layout-v1',editorVersion:'v663',width:MAP_W,height:MAP_H,
+ return{format:'pine-ai-layout-v1',editorVersion:'v664',width:MAP_W,height:MAP_H,
   coordinateSystem:'x increases right, z increases down, y=0 is ground; rot is quarter turns (0-3)',
   objects:world.map(pineAIRecord),
   checks:pineCheckMarks.map(p=>({...p})),
@@ -41986,7 +41995,7 @@ function pineAIPlanRender(){
   g.font='bold '+Math.max(6,Math.min(13,cell*.62))+'px monospace';g.textAlign='center';
   g.fillText(label,px+cell/2,py+cell/2,Math.max(1,cell-1));
  }
- panel.querySelector('#pineAIPlanTitle').textContent='AI図面　階 '+floor+'　'+width+'×'+height+'　v663';
+ panel.querySelector('#pineAIPlanTitle').textContent='AI図面　階 '+floor+'　'+width+'×'+height+'　v664';
  const warnings=[];
  if(pineAINumberEntries.length>999)warnings.push('番号が999件を超えています');
  if(missingPalette.length)warnings.push('未登録パレット: '+missingPalette.join(', '));
@@ -42201,7 +42210,7 @@ async function pineAIFullCapture(){
  pineAIRenderHumanGrid($('pineCaptureMap'),objects,level,Math.min(window.innerWidth-10,window.innerHeight*.34));
  $('pineCaptureCaption').textContent='地図は目視用。下のカラーコードに全階層・全件の正式ID・座標・回転・重なり・床・地形を収録';
  try{
-  const source=new TextEncoder().encode(JSON.stringify({format:'pine-ai-screenshot-v1',editorVersion:'v663',save:shotData}));
+  const source=new TextEncoder().encode(JSON.stringify({format:'pine-ai-screenshot-v1',editorVersion:'v664',save:shotData}));
   const gzip=await pineAIGzip(source);
   if(generation!==pineAICaptureGeneration||!document.getElementById('pineAIFullCapture'))return;
   const payload=pineAIFrameBytes(gzip);
@@ -48095,7 +48104,7 @@ function poiLocalCapture(x,z,y,site,realmKey,realm,concealed,quests){
  const cropped=sectorKey?FRONTIER_SECTOR_WINDOWS[sectorKey.join(',')]:null;
  const access=(x,z)=>frontierDeepCurrent?frontierDeepCell(x,z):(!dungeon||dungeon.floor.has(x+','+z))&&(!cropped||frontierSectorAt(x,z)===cropped)&&(site?.id==='frontier'&&y===0&&!frontierCave&&frontierNorthOwn(x,z)||
   x>=0&&z>=0&&(field?poiOverlandSquareOwner(x,z)==='base':x<MAP_W&&z<MAP_H)&&
-   (site?.id!=='frontier'||(y<0?frontierSouthRuinsOwn(x,z):z<64||frontierSouthOwn(x,z)||frontierCave&&(frontierWoodOwn(x,z)||frontierStarOwn(x,z)))))&&
+   (site?.id!=='frontier'||(y<0?frontierSouthRuinsOwn(x,z):z<64||frontierSouthOwn(x,z)||frontierCave&&(frontierWoodOwn(x,z)||frontierStarOwn(x,z)||frontierMeadowAnnex(x,z)))))&&
   (!realm||x>=realm.x1&&x<=realm.x2&&z>=realm.z1&&z<=realm.z2)&&(!frontierCave||poiFrontierCaveMapAccess(x,z));
  const temple=concealed&&site?.davidTemple,closed=(tx,tz)=>frontierDeepCurrent?!frontierDeepCell(tx,tz):!access(tx,tz)||(temple&&poiSacredMiniEntrance(temple,tx,tz))||
   (frontierCave?frontierRuinsGateAt(tx,tz)&&!frontierRuinsGateOpen():poiLocalBlocked(row,site,y,tx,tz))||
@@ -51750,7 +51759,7 @@ function frontierBossPrizeState(){
  if(frontierWoodPlayer())return frontierWoodCleared()?
   {key:FRONTIER_WOOD_CHEST_KEY,chest:frontierWoodPlanCurrent.CHEST,portal:frontierWoodPlanCurrent.PORTAL}:null;
  if(frontierMeadowDungeonPlayer()){
-  const p=frontierMeadowActivePlan();return !p.hole&&frontierMeadowDungeonCleared()?{key:'frontierMeadowChest2',chest:p.bossChest,portal:p.portal}:null;
+  const p=frontierMeadowActivePlan();return p.stage!==3&&!p.hole&&frontierMeadowDungeonCleared()?{key:'frontierMeadowChest2',chest:p.bossChest,portal:p.portal}:null;
  }
  if(frontierGrandPlayer())return frontierOrvasPrizeReady()?
   {key:FRONTIER_ORVAS_CHEST_KEY,chest:frontierOrvasChestPoint(),portal:frontierOrvasPortalPoint()}:null;
@@ -60307,13 +60316,20 @@ function frontierDeepHoleDraw(vp){
 // END FRONTIER F-RANK MEADOW SCREEN
 // BEGIN F RANK RIVERSIDE DUNGEON
 const FRONTIER_MEADOW_DUNGEON_KEY='128,0';
-const FRONTIER_MEADOW_DEPTH_BOUNDS={2:[160,0,192,32],3:[160,32,192,64],4:[128,0,160,32]};
+// 5F uses an isolated cave footprint; do not add a surface/world-map sector.
+const FRONTIER_MEADOW_ANNEX=Object.freeze([32,64,64,96]);
+function frontierMeadowAnnex(x,z,rank=frontierMeadowDungeon?.rankLayout){
+ return rank===6&&x>=FRONTIER_MEADOW_ANNEX[0]&&z>=FRONTIER_MEADOW_ANNEX[1]&&x<FRONTIER_MEADOW_ANNEX[2]&&z<FRONTIER_MEADOW_ANNEX[3];
+}
+const FRONTIER_MEADOW_DEPTH_BOUNDS={5:FRONTIER_MEADOW_ANNEX,2:[160,0,192,32],3:[160,32,192,64],4:[128,0,160,32]};
 const FRONTIER_MEADOW_ORIGINAL_FLOOR=[128,14,160,46],FRONTIER_MEADOW_EXTENDED_FLOOR=[128,32,160,64];
 function frontierMeadowFloorBounds(depth,rank){
  return FRONTIER_MEADOW_DEPTH_BOUNDS[depth]??(rank>=5?FRONTIER_MEADOW_EXTENDED_FLOOR:FRONTIER_MEADOW_ORIGINAL_FLOOR);
 }
 let frontierMeadowDungeon=null;
 function frontierMeadowDepthAt(x,z,rank=frontierMeadowDungeon?.rankLayout){
+ if(!Number.isFinite(x)||!Number.isFinite(z))return 0;
+ if(frontierMeadowAnnex(x,z,rank))return 5;
  if(z<0||z>=64||x<128||x>=192)return 0;
  if(x>=160)return z<32?2:3;
  if(rank>=5)return z<32?4:1;
@@ -60332,13 +60348,22 @@ function frontierMeadowDungeonCell(x,z){
 function frontierMeadowDungeonPlayer(){
  return facilitySite?.id==='frontier'&&poiWalkLevel===0&&frontierPlayCave&&frontierMeadowDungeonIn(poiWalkX,poiWalkZ);
 }
+function frontierMeadowNormalFloorCount(rankLayout,stage){
+ return stage===3?5:stage===2&&rankLayout>=5?4:3;
+}
 function frontierMeadowDungeonMake(seed,rankLayout=2,layered=false,stage=0){
  const upper=frontierMeadowMakeFloor(seed,rankLayout,layered?1:0,stage);
  if(layered){
-  const second=frontierMeadowMakeFloor(frontierMeadowFloorSeed(seed,2),rankLayout,2,stage),
-   third=frontierMeadowMakeFloor(frontierMeadowFloorSeed(seed,3),rankLayout,3,stage);
-  upper.floors={2:second,3:third};
-  if(rankLayout>=5&&stage===2)upper.floors[4]=frontierMeadowMakeFloor(frontierMeadowFloorSeed(seed,4),rankLayout,4,stage);
+  upper.floors={};
+  for(let depth=2;depth<=frontierMeadowNormalFloorCount(rankLayout,stage);depth++)
+   upper.floors[depth]=frontierMeadowMakeFloor(frontierMeadowFloorSeed(seed,depth),rankLayout,depth,stage);
+ }
+ if(stage>=2){
+  const encounterRng=frontierMeadowRandom(seed^0x757e1933),slimes=frontierMeadowActors(upper).filter(o=>o.type==='monsterSlime');
+  const rate=stage===3?.30:.20;
+  for(const o of slimes)if(encounterRng()<rate)o.type='monsterGoblin';
+  // At least one goblin somewhere on the run, never a forced goblin on every floor.
+  if(slimes.length&&!slimes.some(o=>o.type==='monsterGoblin'))slimes[Math.floor(encounterRng()*slimes.length)].type='monsterGoblin';
  }
  return upper;
 }
@@ -60363,7 +60388,7 @@ function frontierMeadowMakeFloor(seed,rankLayout,depth,stage=0){
  const side=plan.loot.find(p=>p.kind==='branch')??plan.loot[0];
  plan.sideChest={...side,key:'frontierMeadowChest',rot:plan.turn??0,lootSeed:Math.floor(random()*0x100000000)};
  plan.bossChest={...plan.chest,key:'frontierMeadowChest2',rot:plan.turn??0,lootSeed:Math.floor(random()*0x100000000)};
- plan.hole=depth>0&&depth<(rankLayout>=5&&stage===2?4:3)?{x:plan.boss.x,z:plan.boss.z,y:0}:null;
+ plan.hole=depth>0&&depth<frontierMeadowNormalFloorCount(rankLayout,stage)?{x:plan.boss.x,z:plan.boss.z,y:0}:null;
  plan.actors=plan.hole||stage===1||stage===2?mobs:[...mobs,{...plan.boss,type:'monsterBigSlime',y:0,meadowDungeonId:100}];
  return plan;
 }
@@ -60382,13 +60407,13 @@ function frontierMeadowDungeonStock(kit,plan=frontierMeadowDungeon){
 }
 function frontierMeadowDungeonVisit(now,stage=2){
  const previous=frontierMeadowRead(),priorPlan=frontierMeadowDungeon;
- const rankLayout=stage===2?5:4;
+ const rankLayout=stage===3?6:stage===2?5:4;
  let seed=frontierVisitSeed(previous.meadowDungeonSeed??0),plan=frontierMeadowDungeonMake(seed,rankLayout,true,stage);
  for(let i=0;i<8&&plan.turn===priorPlan?.turn;i++){
   seed=((seed+0x9e3779b9)>>>0)||1;plan=frontierMeadowDungeonMake(seed,rankLayout,true,stage);
  }
  const before=poiHotbarRead(),cells=new Set([plan,...Object.values(plan.floors)].flatMap(p=>[...p.floor]));
- const last=plan.floors[4]??plan.floors[3];
+ const last=plan.floors[frontierMeadowNormalFloorCount(rankLayout,stage)];
  let kit=frontierDenRehome(before,{cells,CHEST:last.chest,PORTAL:last.portal},
   (x,z)=>!!frontierMeadowDepthAt(x,z,rankLayout)||!!(priorPlan&&frontierMeadowDepthAt(x,z,priorPlan.rankLayout)),()=>false,plan.entrance.spawn);
  // Items dropped in the former outdoor zone stay reachable in the changeover.
@@ -60397,12 +60422,12 @@ function frontierMeadowDungeonVisit(now,stage=2){
  for(const key of FRONTIER_MEADOW_CHEST_KEYS)delete kit[key];
  for(const key of FRONTIER_SIDE_KEYS)if(key.startsWith('frontierSide_meadow_'))delete kit[key];
  delete kit.frontierMeadowDungeonDead;
- if(!frontierMeadowWrite({...previous,meadowDungeonSeed:seed,meadowRankLayout:rankLayout,meadowFloors:rankLayout>=5?4:3,meadowStage:stage}))return false;
+ if(!frontierMeadowWrite({...previous,meadowDungeonSeed:seed,meadowRankLayout:rankLayout,meadowFloors:frontierMeadowNormalFloorCount(rankLayout,stage),meadowStage:stage}))return false;
  frontierMeadowDungeon=plan;
  if(!poiEconomyWrite(frontierMeadowDungeonStock(kit,plan))){
   frontierMeadowDungeon=priorPlan;frontierMeadowWrite(previous);return false;
  }
- const belongs=o=>frontierMeadowDungeonMob(o)||Number.isInteger(o.meadowId);
+ const belongs=o=>Number.isInteger(o.meadowDungeonId)||Number.isInteger(o.meadowId);
  for(const [o,s] of poiMonsterStates)if(belongs(o)){
   poiEnemyPending.delete(s);poiMonsterWalkDue.delete(o);poiMonsterActorActive.delete(o);poiMonsterStates.delete(o);
  }
@@ -60413,13 +60438,13 @@ function frontierMeadowDungeonVisit(now,stage=2){
  const prize=frontierBossPrizeGpu.get('frontierMeadowChest2');
  if(prize){gl.deleteBuffer(prize.base.buf);gl.deleteBuffer(prize.light.buf);if(prize.chest)gl.deleteBuffer(prize.chest.buf);frontierBossPrizeGpu.delete('frontierMeadowChest2')}
  frontierMeadowDungeonArtClear();frontierDenFields.clear();poiMonsterMeshDirty=true;
- frontierDungeonForget('frontier:0:riverside-dungeon','frontier:0:riverside-1','frontier:0:riverside-2','frontier:0:riverside-3');poiMiniLast=null;poiLocalInvalidate();poiLocalDirty();poiLocalSave();
+ frontierDungeonForget('frontier:0:riverside-dungeon','frontier:0:riverside-1','frontier:0:riverside-2','frontier:0:riverside-3','frontier:0:riverside-4','frontier:0:riverside-5','frontier:0:deep-128-0');poiMiniLast=null;poiLocalInvalidate();poiLocalDirty();poiLocalSave();
  return true;
 }
 function frontierMeadowDungeonRemember(o,state){
  const kit=poiHotbarRead(),dead=kit.frontierMeadowDungeonDead??[];
  if(dead.includes(o.meadowDungeonId))return true;
- if(!poiEconomyWrite(frontierStageRecordClear({...kit,frontierMeadowDungeonDead:[...dead,o.meadowDungeonId]},o.meadowDungeonId===100?'128,0':null)))return false;
+ if(!poiEconomyWrite(frontierStageRecordClear({...kit,frontierMeadowDungeonDead:[...dead,o.meadowDungeonId]},o.meadowDungeonId===100?frontierMeadowStageKey(frontierMeadowDungeon?.stage):null)))return false;
  if(o.type==='monsterBigSlime')poiMessagePush('ビッグスライムを倒した。帰還地点が現れた。','item');
  frontierGuildFieldDefeat(o);
  return true;
@@ -60505,7 +60530,7 @@ function frontierDeepActorIncluded(o){
 }
 function frontierDeepSource(key){
  switch(key){
-  case '128,0':return frontierMeadowDungeon?.floors?.[4]??frontierMeadowDungeon?.floors?.[3]??frontierMeadowDungeon;
+  case '128,0':return frontierMeadowDungeon?.floors?.[5]??frontierMeadowDungeon?.floors?.[4]??frontierMeadowDungeon?.floors?.[3]??frontierMeadowDungeon;
   case '0,0':return FRONTIER_RUINS;
   case '64,64':return frontierWoodPlanCurrent;
   case '192,64':return frontierStarCurrent;
@@ -60578,7 +60603,7 @@ function frontierDeepBuild(key,source,boss=frontierDeepBoss(key,source)){
  const portal=point(-Math.min(back-1,4),side+Math.min(wing-1,4));
  const plan={key,source,seed,y:boss.y,boss,spawn,portal,floor,arena,hall,safe,intro,rooms:[],
   groundY:boss.y===-1?FRONTIER_SOUTH_BEDROCK:frontierBurrowFloor(),deep:true,engaged:false,target:null};
- plan.sight=frontierDungeonVisionLayout(plan,floor,intro?[{sightTiles:arena}]:[{sightTiles:safe},{sightTiles:arena}], 'deep-'+key.replace(',','-'),x1,z1,64,boss.y);
+ plan.sight=frontierDungeonVisionLayout(plan,floor,intro?[{sightTiles:arena}]:[{sightTiles:safe},{sightTiles:arena}], 'deep-'+key.replace(',','-'),x1,z1,key==='128,0'?32:64,boss.y);
  frontierDeepPlans.set(source,plan);return plan;
 }
 function frontierDeepSet(key){
@@ -61209,7 +61234,7 @@ function frontierMeadowSaveDecode(raw){
  const uint=(v,f=0)=>Number.isInteger(v)&&v>=0&&v<=0xffffffff?v:f;
  const turn=v=>Number.isInteger(v)&&v>=0&&v<=3?v:null;
  const keys=v=>Array.isArray(v)?v.slice(0,200).filter(k=>typeof k==='string'&&/^\d{3},\d{1,2}$/.test(k)):[];
- return {v:1,seed:raw.seed,runSeed,births,dead,guildSeed:uint(raw.guildSeed,raw.seed),denSeed:uint(raw.denSeed),starSeed:uint(raw.starSeed),meadowDungeonSeed:uint(raw.meadowDungeonSeed),woodSeed:uint(raw.woodSeed),denTurn:turn(raw.denTurn),woodTurn:turn(raw.woodTurn),grandSeed:uint(raw.grandSeed),grandLayout:raw.grandLayout===2?2:1,grandRankLayout:[2,3].includes(raw.grandRankLayout)?raw.grandRankLayout:1,denRankLayout:[2,3].includes(raw.denRankLayout)?raw.denRankLayout:1,woodRankLayout:[2,3].includes(raw.woodRankLayout)?raw.woodRankLayout:1,meadowRankLayout:[2,3,4,5].includes(raw.meadowRankLayout)?raw.meadowRankLayout:1,meadowStage:[1,2].includes(raw.meadowStage)?raw.meadowStage:0,meadowFloors:[3,4].includes(raw.meadowFloors)?raw.meadowFloors:0,starRankLayout:[3,4].includes(raw.starRankLayout)?raw.starRankLayout:2,forestSeed:uint(raw.forestSeed),
+ return {v:1,seed:raw.seed,runSeed,births,dead,guildSeed:uint(raw.guildSeed,raw.seed),denSeed:uint(raw.denSeed),starSeed:uint(raw.starSeed),meadowDungeonSeed:uint(raw.meadowDungeonSeed),woodSeed:uint(raw.woodSeed),denTurn:turn(raw.denTurn),woodTurn:turn(raw.woodTurn),grandSeed:uint(raw.grandSeed),grandLayout:raw.grandLayout===2?2:1,grandRankLayout:[2,3].includes(raw.grandRankLayout)?raw.grandRankLayout:1,denRankLayout:[2,3].includes(raw.denRankLayout)?raw.denRankLayout:1,woodRankLayout:[2,3].includes(raw.woodRankLayout)?raw.woodRankLayout:1,meadowRankLayout:[2,3,4,5,6].includes(raw.meadowRankLayout)?raw.meadowRankLayout:1,meadowStage:[1,2,3].includes(raw.meadowStage)?raw.meadowStage:0,meadowFloors:[3,4,5].includes(raw.meadowFloors)?raw.meadowFloors:0,starRankLayout:[3,4].includes(raw.starRankLayout)?raw.starRankLayout:2,forestSeed:uint(raw.forestSeed),
   southSeed:uint(raw.southSeed),southRoomLayout:raw.southRoomLayout===2?2:1,meadowSafe:keys(raw.meadowSafe),forestSafe:keys(raw.forestSafe),lineaBirths:Number.isInteger(raw.lineaBirths)?Math.max(0,Math.min(3,raw.lineaBirths)):0};
 }
 function frontierMeadowWrite(next){
@@ -61824,11 +61849,13 @@ function frontierSectorBounds(x,z){
  return FRONTIER_SECTOR_WINDOWS[x+','+z]??[x,z,x+FRONTIER_SECTOR,z+FRONTIER_SECTOR];
 }
 function frontierSectorKeyAt(x,z){
+ if(frontierMeadowAnnex(x,z))return [128,0];
  if(!frontierSectionOwn(x,z))return null;
  const s=FRONTIER_SECTOR;
  return [Math.floor(x/s)*s,Math.floor(z/s)*s];
 }
 function frontierSectorAt(x,z,cave=frontierPlayCave){
+ if(frontierMeadowAnnex(x,z))return cave?FRONTIER_MEADOW_ANNEX:null;
  const key=frontierSectorKeyAt(x,z);
  if(!key)return null;
  const depth=key[0]===128&&key[1]===0&&cave&&frontierMeadowDungeon?.floors?frontierMeadowDepthAt(x,z):0;
@@ -61986,14 +62013,14 @@ function frontierWorldOpen(preferred=null){
  if(frontierWorldOpenNow()||!frontierWorldPermitted())return false;
  const [cx,cz]=frontierSectorKeyAt(poiWalkX,poiWalkZ)??[];
  const kit=poiHotbarRead(),targets=frontierSurfaceSections().flatMap(([x,z])=>x===128&&z===0?
-  [{x,z,stage:1},{x,z,stage:2}]:[{x,z}]).filter(d=>frontierGuildTravelAllowed(frontierDestinationKey(d),kit))
+  [{x,z,stage:1},{x,z,stage:2},{x,z,stage:3}]:[{x,z}]).filter(d=>frontierGuildTravelAllowed(frontierDestinationKey(d),kit))
   .sort((a,b)=>frontierSectorDifficulty(a.x+','+a.z).difficulty-frontierSectorDifficulty(b.x+','+b.z).difficulty);
  if(!targets.length)return false;
  poiAnalogStop();poiStopRepeat();poiTownDialogueClose();poiCompanionUiClose();poiTownClockSuspend();
  const list=$('frontierWorldGrid');
  list.replaceChildren();frontierWorldButtons=[];
  for(const dest of targets){
-  const {x,z,stage}=dest,p={...dest,here:x===cx&&z===cz&&(!stage||stage===(frontierMeadowDungeon?.stage===1?1:2))},
+  const {x,z,stage}=dest,p={...dest,here:x===cx&&z===cz&&(!stage||stage===frontierMeadowStage(frontierMeadowDungeon?.stage))},
    key=x+','+z,name=frontierWorldDisplayName(p),b=document.createElement('button');
   const {difficulty,rank}=frontierSectorDifficulty(key);
   const rankText=!difficulty?'安全':rank?rank+'ランク':'難易度 '+difficulty;
@@ -62087,7 +62114,7 @@ function frontierBossReturn(){
  const point=frontierVillageReturnPoint();
  poiAnalogStop();poiStopRepeat();poiTownDialogueClose();poiCompanionUiClose();poiTownClockSuspend();
  frontierSectorQueue(point,{x:64,z:0},true);
- if(frontierDeepCurrent?.intro)frontierSectorLoading.meadowClear=frontierDeepCurrent.source.stage===1?FRONTIER_MEADOW_INTRO:'128,0';
+ if(frontierDeepCurrent?.intro)frontierSectorLoading.meadowClear=frontierMeadowStageKey(frontierDeepCurrent.source.stage);
  return true;
 }
 function frontierSectorFrame(now){
@@ -62114,7 +62141,7 @@ function frontierSectorFrame(now){
   const dropKey=t.dest.x+','+t.dest.z;
   if(dropKey==='0,0')frontierDenNewVisit(now);
   else if(dropKey===FRONTIER_MEADOW_DUNGEON_KEY){
-   const stage=t.dest.stage===1?1:2;
+   const stage=frontierMeadowStage(t.dest.stage);
    if(!frontierGuildTravelAllowed(frontierDestinationKey({...t.dest,stage}))||!frontierMeadowDungeonVisit(now,stage)){frontierSectorCancel();return false;}
   }
   else if(dropKey===FRONTIER_GRAND_KEY)frontierGrandVisit(now);
@@ -62140,7 +62167,7 @@ function frontierSectorFrame(now){
   poiOrchestraBattleUntil=-Infinity;poiAudioMusicPhrase();
   if(frontierLineaHere()){frontierLineaNewVisit();frontierLineaRecoverParty();}
   if(t.unlocked){
-   const name=t.unlocked==='128,0'?frontierMeadowTitle(2):FRONTIER_WORLD_DESTINATIONS[t.unlocked]?.[0];
+   const name=frontierProgressName(t.unlocked);
    if(name){const message=name+'が解放された。';if(!poiMessagePush(message,'item'))toast(message);}
   }
   frontierGuildStartRun(frontierSectorKeyAt(poiWalkX,poiWalkZ)?.join(','),now);
