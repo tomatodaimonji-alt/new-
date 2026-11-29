@@ -1932,7 +1932,7 @@ body .modalBody{background-color:var(--workshop-panel-surface)!important}
  background:rgba(18,30,38,.88);color:#e5edf0;font:600 16px system-ui,sans-serif;letter-spacing:.07em}
 #poiSnowTransitionVeil[hidden]{display:none}
 </style>
-<div id="app" inert><header><h1>3Dワールド工房（v670）</h1><span class="hint">自分だけの3D建材と建物を制作・共有</span><div class="grow"></div><button id="undo">↶ 戻す</button><button id="redo">↷ 進む</button><span id="batteryIndicator" class="unknown" role="status" aria-label="バッテリー残量は取得できません" title="バッテリー情報を取得できません"><span class="batteryShape" aria-hidden="true"><span class="batteryFill"></span></span><span id="batteryPercent">--%</span></span></header>
+<div id="app" inert><header><h1>3Dワールド工房（v671）</h1><span class="hint">自分だけの3D建材と建物を制作・共有</span><div class="grow"></div><button id="undo">↶ 戻す</button><button id="redo">↷ 進む</button><span id="batteryIndicator" class="unknown" role="status" aria-label="バッテリー残量は取得できません" title="バッテリー情報を取得できません"><span class="batteryShape" aria-hidden="true"><span class="batteryFill"></span></span><span id="batteryPercent">--%</span></span></header>
 <aside id="palette"><h2>建材ライブラリ</h2><section id="facilitySessionActions" hidden><p><strong id="facilitySessionName"></strong> · この画面だけの一時編集</p><div class="row"><button id="facilityExport" type="button">JSON保存</button><button id="facilityExit" type="button">元の編集に戻る</button></div></section><div class="section" id="buildList"></div><div class="section" id="roadList"></div><div class="section" id="decorList"></div><div class="section" id="characterList"></div><div class="section" id="equipmentList"></div><div id="poiSampleCategories" class="poiSampleCategories"></div><h3>編集ツール</h3><div class="section"><button class="item" data-mode="place"><span class="glyph">✚</span><span>配置</span></button><button class="item" data-mode="erase"><span class="glyph">⌫</span><span>消去</span></button><button class="item" id="clearEntireMap" type="button" title="配置物と地形の高低差をすべて消去"><span class="glyph">✕</span><span>全消去</span></button><button class="item" id="openMapSize" type="button"><span class="glyph">▣</span><span>マップサイズ変更</span></button><button class="item" id="registerPOI" type="button"><span class="glyph">▦</span><span>POIとして登録</span></button></div></aside>
 <main id="viewWrap"><canvas id="view"></canvas><div id="poiDeathFade" aria-hidden="true" hidden></div><div id="poiPlayerDamageEdge" aria-hidden="true"></div><canvas id="poiScreenNoteStill" aria-hidden="true" hidden></canvas><div id="poiDungeonFade" aria-hidden="true"></div><div id="poiMineUnlockProgress" hidden><progress max="2500" value="0" aria-label="宝箱を解錠中"></progress></div><div id="pineCheckOverlay" aria-hidden="true"></div><div id="pineCheckToolbar" hidden>
  <span id="pineCheckCount">0件</span>
@@ -2987,7 +2987,10 @@ const palette=[
 {id:'cannedFood',name:'ポーション',icon:'🧪',cat:'decor'},
 {id:'freshProduce',name:'採れたて野菜',icon:'🥕',cat:'decor'},
 {id:'kitchenChest',name:'厨房のチェスト',icon:'▤',cat:'decor'},
-{id:'equipStoneSword',name:'石の剣',icon:'⚔',cat:'equipment'},
+{id:'equipStoneSword',name:'石刃の剣',icon:'⚔',cat:'equipment'},
+{id:'equipStoneSpear',name:'石の槍',icon:'↑',cat:'equipment'},
+{id:'equipStoneAxe',name:'石斧',icon:'🪓',cat:'equipment'},
+{id:'equipStoneKnife',name:'石のナイフ',icon:'▰',cat:'equipment'},
 {id:'equipIronSword',name:'鉄の剣',icon:'⚔',cat:'equipment'},
 {id:'poiSnowGround',name:'積雪',icon:'▫',cat:'floor'},
 {id:'treePine',name:'針葉樹',icon:'🌲',cat:'decor'},
@@ -3328,7 +3331,7 @@ const POI_SHARED_CLOTH_ART=Object.freeze({
  leather:Object.freeze([.31,.218,.146])
 });
 function poiBowType(type){return type==='equipWoodBow'||type==='equipBlackwingBow'}
-function poiSpearType(type){return type==='equipWoodSpear'||type==='equipIronSpear'}
+function poiSpearType(type){return type==='equipWoodSpear'||type==='equipIronSpear'||type==='equipStoneSpear'}
 const FRONTIER_FITTED_GEAR=Object.freeze({head:null,torso:'starterTunic',legs:'starterTrousers',feet:'armorLeatherShoes'});
 const FRONTIER_GUARD_STATS=Object.freeze({
  frontiersugimoto:Object.freeze({intelligence:1,head:'armorKnitCap'}),
@@ -5731,8 +5734,129 @@ function poiNorthMinotaurAxeGeometry(m,x,y,z){
 }
 // END NORTH MINOTAUR REWARD AXE
 
+// Laune knapped-stone family: split grey flint over warm timber and rawhide.
+// All measurements are local mesh units. The player and dropped item use the
+// same props; the world spear calls the same shape with its fixed reach length.
+const POI_LAUNE_STONE_PALETTE=Object.freeze({
+ stone:[.51,.506,.462],edge:[.705,.704,.652],shade:[.316,.321,.306],
+ wood:[.526,.337,.187],grain:[.688,.467,.279],end:[.343,.227,.131],
+ hide:[.748,.602,.392],fiber:[.86,.722,.503],hideDark:[.58,.435,.252],wrap:[.35,.223,.155]
+});
+function poiKnappedStoneShape(m,V,outline,center,thickness,seed=0){
+ const c=POI_LAUNE_STONE_PALETTE,N=outline.length;
+ const sign=outline.reduce((sum,[x,y],i)=>{const [a,b]=outline[(i+1)%N];return sum+x*b-y*a},0)>0;
+ const rim=sign?outline:outline.slice().reverse(),ridge=(x,y,z)=>V(x,y,z);
+ const tint=(p,f)=>p.map(v=>Math.min(1,v*f));
+ const outside=rim.map(([x,y,z=0])=>ridge(x,y,z));
+ for(const side of [1,-1]){
+  const core=ridge(center[0],center[1],side*thickness);
+  const bevel=rim.map(([x,y],i)=>{
+   const f=.70+.11*Math.sin(i*7.12+seed);
+   return ridge(center[0]+(x-center[0])*f,center[1]+(y-center[1])*f,side*thickness*(.42+.21*Math.sin(i*5.17+seed)));
+  });
+  const face=(a,b,d,col)=>side>0?tri(m,a,b,d,col):tri(m,a,d,b,col);
+  for(let i=0;i<N;i++){
+   const j=(i+1)%N,k=.89+.22*(.5+.5*Math.sin(i*5.87+seed+side*2.1));
+   face(core,bevel[i],bevel[j],tint(i%5===0?c.shade:c.stone,k));
+   face(bevel[i],outside[i],outside[j],tint(i%3===0?c.stone:c.edge,k));
+   face(bevel[i],outside[j],bevel[j],tint(i%4===2?c.shade:c.stone,k));
+  }
+ }
+}
+function poiStoneLashing(m,V,x,y,r,d,turns,pitch,phase=0,dark=false){
+ const {hide,fiber,hideDark,wrap}=POI_LAUNE_STONE_PALETTE,segments=Math.round(turns*13);
+ const position=(i,band)=>{
+  const t=i/segments,phi=phase+t*Math.PI*2*turns;
+  const h=y+(t-.5)*pitch+band*d*.55,p=r*(1.012+.052*Math.sin(phi*3));
+  return V(x+Math.cos(phi)*p,h,Math.sin(phi)*p*.88);
+ };
+ for(let i=0;i<segments;i++){
+  const a=position(i,-1),b=position(i,1),c=position(i+1,1),d=position(i+1,-1);
+  quad(m,a,b,c,d,dark?wrap:i%5===0?fiber:i%4===0?hideDark:hide);
+ }
+}
+function poiStoneSpearGeometry(m,length,P){
+ const c=POI_LAUNE_STONE_PALETTE,f=length/2.67,V=(x,y,z)=>P(y*f,x*f,z*f);
+ const branch=(a,b,r,s,col)=>naturalBranch(m,...V(...a),...V(...b),r*f,s*f,col,true);
+ branch([0,-2.66,0],[0,-2.56,0],.038,.046,c.end);
+ branch([0,-2.56,0],[-.024,-1.46,0],.046,.043,c.wood);
+ branch([-.024,-1.46,0],[.017,-.41,0],.043,.044,c.wood);
+ branch([.014,-2.53,.028],[.006,-1.51,.036],.012,.007,c.grain);
+ branch([-.001,-1.43,.033],[.034,-.43,.030],.009,.008,c.grain);
+ poiKnappedStoneShape(m,V,[[.005,-.61],[-.100,-.565],[-.164,-.477],[-.112,-.322],[-.070,-.223],
+  [0,0],[.095,-.155],[.132,-.310],[.144,-.414],[.113,-.495]],[-.009,-.395],.065,7);
+ poiStoneLashing(m,V,0,-.552,.065,.039,3,.103,.1);
+ poiStoneLashing(m,V,0,-2.478,.054,.031,2,.024,1.1);
+ for(const sign of [-1,1])branch([-.046,-.625,sign*.053],[.073,-.463,sign*.050],.011,.013,c.fiber);
+}
+function poiStoneFamilyGeometry(m,id,x,y,z){
+ const c=POI_LAUNE_STONE_PALETTE,V=(a,b,d)=>[x+a,y+b,z+d];
+ const branch=(a,b,r,s,col)=>naturalBranch(m,...V(...a),...V(...b),r,s,col,true);
+ const lash=(x,y,r,d,t,p,angle=0,dark=false)=>poiStoneLashing(m,V,x,y,r,d,t,p,angle,dark);
+ const stone=(ring,core,depth,seed)=>poiKnappedStoneShape(m,V,ring,core,depth,seed);
+ const shaft=([x0,y0,r0],[x1,y1,r1],[x2,y2,r2])=>{
+  branch([x0,y0,0],[x0,y0+.055,0],r0*.70,r0,c.end);
+  branch([x0,y0+.055,0],[x1,y1,0],r0,r1,c.wood);
+  branch([x1,y1,0],[x2,y2,0],r1,r2,c.wood);
+  branch([x0+.015,y0+.059,r0*.81],[x1+.011,y1,r1*.90],.014,.008,c.grain);
+  branch([x1+.011,y1,r1*.90],[x2+.007,y2-.02,r2*.70],.008,.007,c.grain);
+ };
+ const cross=(x,y,rx,ry,depth)=>{
+  for(const side of [-1,1])for(const slope of [-1,1]){
+   const d=side*(depth+(slope>0?.008:0));
+   branch([x-rx,y+slope*ry,d],[x+rx,y-slope*ry,d],.017,.015,slope>0?c.hide:c.fiber);
+  }
+ };
+ if(id==='equipStoneSpear'){const h=2.67;poiSpearArt(m,id,h,(d,a=0,b=0)=>V(a,h+d,b));return}
+ if(id==='equipStoneSword'){
+  shaft([-.012,.008,.084],[0,.420,.071],[.006,1.49,.062]);
+  const darker=c.end;
+  branch([-.242,.413,0],[.246,.424,0],.059,.057,darker);
+  branch([-.219,.446,.024],[.216,.453,.024],.032,.030,c.grain);
+  // Individual flint teeth cluster tightly along both edges. The timber
+  // spine remains visible between them down the broad faces.
+  for(const side of [-1,1])for(let i=0;i<5;i++){
+   const b=.519+i*.156,offset=(i%2)*.008, outer=.162+(i===1?.015:0),inner=.033+offset;
+   stone([[side*inner,b+.025],[side*.136,b-.006],[side*(outer+.006),b+.063],
+    [side*outer,b+.134],[side*.073,b+.167],[side*inner,b+.148]],
+    [side*.108,b+.085],.080,2+side*i);
+  }
+  stone([[-.13,1.321],[-.10,1.424],[0,1.57],[.087,1.454],[.137,1.347],[.089,1.287],[-.073,1.284]],
+   [0,1.389],.082,21);
+  lash(0,.484,.096,.035,2,.052,.5);lash(0,.116,.091,.033,2,.039,1.2);cross(0,.43,.082,.058,.066);
+  return;
+ }
+ if(id==='equipStoneAxe'){
+  shaft([-.044,.006,.082],[-.029,.662,.073],[.036,1.567,.068]);
+  // Beveled crescent of chipped stone; +X points into the swing.
+  // Keep the named outer contact vertex at [.62,1.30,0].
+  stone([[-.104,1.303],[-.064,1.435],[.136,1.430],[.335,1.475],[.485,1.538],[.520,1.59],
+   [.587,1.489],[.611,1.404],[.62,1.30],[.584,1.197],[.541,1.123],[.442,1.032],
+   [.362,.994],[.371,1.112],[.299,1.208],[.221,1.265],[.088,1.271],[-.082,1.249]],
+   [.277,1.366],.087,30);
+  lash(.013,1.259,.105,.044,3,.084,.4);lash(-.033,.143,.090,.042,2,.047,1.4);
+  cross(.040,1.385,.122,.095,.083);
+  return;
+ }
+ if(id==='equipStoneKnife'){
+  shaft([-.061,.005,.075],[-.024,.174,.068],[.003,.480,.061]);
+  stone([[-.123,.444],[-.135,.502],[-.069,.613],[-.032,.702],[.042,.811],[.115,.910],
+   [.104,.764],[.119,.644],[.149,.582],[.095,.548],[.078,.480],[.014,.421]],
+   [.011,.560],.075,15);
+  lash(-.001,.426,.089,.042,3,.076,1);
+  return;
+ }
+ // Broad weathered cobble, separate from the sharp axe or spear silhouette.
+ shaft([-.006,.006,.082],[.004,.410,.080],[0,1.11,.063]);
+ naturalRock(m,x,y+.748,z,.239,.505,.197,[.52,.513,.47],45);
+ lash(0,.800,.114,.044,2,.076,.7);cross(0,.836,.120,.088,.095);
+ lash(.002,.236,.089,.043,5,.19,.3,true);
+ lash(.002,.350,.097,.029,2,.031,1.4);lash(-.004,.137,.092,.032,2,.035,1);
+}
+
 // Shared silhouette for held, dropped, and inventory spear models.
 function poiSpearArt(m,type,length,P){
+ if(type==='equipStoneSpear'){poiStoneSpearGeometry(m,length,P);return}
  const iron=type==='equipIronSpear',f=length/2.67;
  const V=(d,w=0,t=0)=>P(d*f,w*f,t*f);
  const rod=(a,b,w,v,c)=>naturalBranch(m,...a,...b,w*f,v*f,c);
@@ -5779,13 +5903,6 @@ function poiFantasyEquipmentGeometry(m,id,x,y,z){
  }else if(poiSpearType(id)){
   const length=1.67;
   poiSpearArt(m,id,length,(d,u=0,v=0)=>[x+u,y+length+d,z+v]);
- }else if(id==='equipStoneMace'){
-  b(0,.02,0,.095,.92,.10,dark);b(.022,.18,0,.085,.68,.087,timber);
-  for(let i=0;i<3;i++)b(0,.14+i*.11,0,.115,.035,.116,lash);
-  for(const yy of [.86,1.105])b(0,yy,0,.17,.055,.18,lash);
-  // Broad angular knapped stone head; visually distinct from the spear tip.
-  cube(m,x,y+.91,z,.31,.23,.28,[.44,.49,.48]);cube(m,x,y+.94,z,.36,.16,.21,[.36,.42,.44]);
-  diamond(m,x,y+1.005,z+.12,.145,[.57,.61,.56]);diamond(m,x+.12,y+1.10,z-.02,.116,[.47,.54,.52]);
  }else if(id==='equipBoneSword'){
   const bone=[.80,.77,.63],cream=[.96,.90,.70],ash=[.57,.58,.47];
   b(0,.04,0,.115,.40,.13,dark);
@@ -6892,17 +7009,8 @@ case 'equipWoodSword':{
  const point=[x,y+1.43,z],L=[x-.095,y+1.25,z+.02],R=[x+.095,y+1.25,z+.02];
  tri(m,L,R,point,edge);tri(m,R,L,[x,y+1.25,z-.055],wood);
  break;}
-case 'equipStoneSword':{
- const rock=[.51,.56,.58],ridge=[.77,.80,.77],dark=[.28,.32,.32],wood=[.37,.25,.17];
- cube(m,x,y+.07,z,.13,.42,.13,wood);
- for(const yy of [.12,.27])cube(m,x,y+yy,z+.075,.15,.043,.020,[.65,.54,.33]);
- cube(m,x,y+.45,z,.58,.11,.20,dark);
- cube(m,x,y+.53,z,.30,.72,.125,rock);
- cube(m,x,y+.54,z+.070,.06,.66,.012,ridge);
- cube(m,x-.132,y+.74,z+.068,.043,.15,.010,[.38,.42,.43]);
- const point=[x,y+1.43,z],left=[x-.15,y+1.23,z],right=[x+.15,y+1.23,z];
- tri(m,left,right,point,ridge);tri(m,right,left,[x,y+1.24,z-.06],rock);
- break;}
+case 'equipStoneSword':case 'equipStoneSpear':case 'equipStoneAxe':case 'equipStoneKnife':case 'equipStoneMace':
+ poiStoneFamilyGeometry(m,id,x,y,z);break;
 case 'equipOrvasHead':poiOrvasHeadGeometry(m,x,y,z);break;
 case 'equipOrvasGreatsword':poiOrvasGreatswordGeometry(m,x,y,z);break;
 case 'equipOrvasTwinGreatswords':poiOrvasTwinGeometry(m,x,y,z);break;
@@ -6945,7 +7053,7 @@ case 'equipIronAxe':{
  break;}
 case 'equipNorthMinotaurAxe':
  poiNorthMinotaurAxeGeometry(m,x,y,z);break;
-case 'equipBlackwingBow':case 'equipWoodBow':case 'equipIronSpear':case 'equipWoodSpear':case 'equipStoneMace':case 'equipBoneSword':case 'fireWand':case 'equipWalkingCane':case 'equipPlainStaff':case 'equipLongStaff':
+case 'equipBlackwingBow':case 'equipWoodBow':case 'equipIronSpear':case 'equipWoodSpear':case 'equipBoneSword':case 'fireWand':case 'equipWalkingCane':case 'equipPlainStaff':case 'equipLongStaff':
  poiFantasyEquipmentGeometry(m,id,x,y,z);break;
 case 'armorIronTorso':
  poiStarterGearGeometry(m,id,x,y-.48,z);break;
@@ -25758,7 +25866,10 @@ const POI_WEAPON_SE={
  equipWalkingCane:{swing:[620,1040,99],impact:[360,640,134],weight:.94,cut:.75},
  equipClub:       {swing:[610,980,104],impact:[350,620,133],weight:1.20,cut:.78},
  equipWoodSword:  {swing:[940,1630,126],material:'woodSword',weight:1,cut:1},
- equipStoneSword: {playerBlade:true,swing:[815,1270,112],impact:[660,1260,162],weight:1.10,cut:.86},
+ equipStoneSword: {swing:[815,1270,112],impact:[615,1060,168],weight:.91,cut:.84},
+ equipStoneSpear: {swing:[940,1540,95],impact:[650,1120,146],weight:.78,cut:.81},
+ equipStoneAxe:   {swing:[750,1330,124],impact:[505,890,168],weight:1.08,cut:.85},
+ equipStoneKnife: {swing:[830,1410,79],impact:[680,1140,103],weight:.56,cut:.73},
  equipBoneSword:  {playerBlade:true,swing:[855,1520,124],impact:[710,1510,185],weight:.86,cut:.90},
  equipMithrilSword:{playerBlade:true,recordedSteel:true,swing:[1100,1940,142],impact:[1060,1820,215],weight:.9,cut:1.03},
  equipIronSword:  {playerBlade:true,recordedSteel:true,ironSword:true,swing:[1100,1940,142],impact:[1060,1820,215],weight:.94,cut:1.08},
@@ -26084,9 +26195,9 @@ const POI_SWING_WEAPON_FAMILY=Object.freeze({
  equipWalkingCane:'equipStick',equipPlainStaff:'equipStick',equipLongStaff:'equipStick',
  equipWoodSword:'equipWoodSword',equipStoneSword:'equipWoodSword',equipBoneSword:'equipWoodSword',
  equipIronSword:'equipWoodSword',equipMithrilSword:'equipWoodSword',
- equipWoodSpear:'equipWoodSpear',equipIronSpear:'equipWoodSpear',
- equipWoodKnife:'equipWoodKnife',kitchenKnife:'equipWoodKnife',
- equipFirewoodAxe:'equipFirewoodAxe',equipIronAxe:'equipFirewoodAxe',equipNorthMinotaurAxe:'equipFirewoodAxe'
+ equipWoodSpear:'equipWoodSpear',equipStoneSpear:'equipWoodSpear',equipIronSpear:'equipWoodSpear',
+ equipWoodKnife:'equipWoodKnife',equipStoneKnife:'equipWoodKnife',kitchenKnife:'equipWoodKnife',
+ equipFirewoodAxe:'equipFirewoodAxe',equipStoneAxe:'equipFirewoodAxe',equipIronAxe:'equipFirewoodAxe',equipNorthMinotaurAxe:'equipFirewoodAxe'
 });
 function poiSwingWeaponType(type){
  return Object.hasOwn(POI_SWING_WEAPON_FAMILY,type)?POI_SWING_WEAPON_FAMILY[type]:type;
@@ -30205,18 +30316,19 @@ const poiFoodItem=type=>type===POI_FRESH_PRODUCE;
 const poiHealingItem=type=>type===POI_INVENTORY_HERB||type===POI_RECOVERY_POTION;
 const poiHealingAmount=type=>type===POI_RECOVERY_POTION?POI_RECOVERY_POTION_HEAL:type===POI_INVENTORY_HERB?POI_HOTBAR_HEAL:0;
 const POI_GAME_WEAPON_NAMES=Object.freeze({equipStick:'木の棒',equipWoodSword:'木の剣',kitchenKnife:'包丁',equipWoodBow:'木の弓',equipBlackwingBow:'黒翼の弓',
- equipMithrilSword:'ミスリルの剣',equipIronAxe:'鉄の斧',equipIronSpear:'鉄の槍',equipWoodSpear:'木の槍',equipStoneMace:'石のメイス',equipBoneSword:'骨の剣',equipIronSword:'鉄の剣',
+ equipMithrilSword:'ミスリルの剣',equipIronAxe:'鉄の斧',equipIronSpear:'鉄の槍',equipWoodSpear:'木の槍',equipStoneMace:'石のメイス',equipStoneSword:'石刃の剣',equipStoneSpear:'石の槍',equipStoneAxe:'石斧',equipStoneKnife:'石のナイフ',equipBoneSword:'骨の剣',equipIronSword:'鉄の剣',
  equipWalkingCane:'歩行杖', equipPlainStaff:'ただの杖',equipLongStaff:'長い杖',equipNorthMinotaurAxe:'ミノタウロスの長柄斧',equipOrvasHead:'オルヴァスの頭',equipOrvasGreatsword:'審判の巨剣',equipOrvasTwinGreatswords:'審判の双巨剣',
  equipFryingPan:'フライパン',equipLadle:'おたま',equipBallpointPen:'ペン',equipFirewoodAxe:'薪割り斧',equipWoodKnife:'木のナイフ'});
 const POI_F_WEAPON_DROPS=Object.freeze(['equipWoodSword','equipWoodSpear','equipWoodBow','equipFirewoodAxe','equipWoodKnife']);
-const POI_EQUIPMENT_RANKS=Object.freeze({...Object.fromEntries([...POI_F_WEAPON_DROPS,'equipWalkingCane','equipBallpointPen'].map(type=>[type,'F'])),equipStoneMace:'E'});
+const POI_STONE_EDGE_SERIES=Object.freeze(['equipStoneSword','equipStoneSpear','equipStoneAxe','equipStoneKnife']);
+const POI_EQUIPMENT_RANKS=Object.freeze({...Object.fromEntries([...POI_F_WEAPON_DROPS,'equipWalkingCane','equipBallpointPen'].map(type=>[type,'F'])),...Object.fromEntries(POI_STONE_EDGE_SERIES.map(type=>[type,'E'])),equipStoneMace:'E'});
 const POI_STAFF_WEAPONS=new Set(['equipWalkingCane','equipPlainStaff','equipLongStaff','equipStoneMace']);
 // Farmable Frontier rewards can have independent copies and condition.
 const FRONTIER_BOSS_CHEST_POOLS=Object.freeze({
  frontierMeadowChest2:[POI_F_WEAPON_DROPS,['armorBandana','armorLeatherShoes']],
  frontierRuinsChest:[['equipBoneSword'],['armorLeatherTorso','armorLeatherLegs']],
- frontierELoot:[['equipBoneSword','equipStoneMace'],['armorLeatherTorso','armorLeatherLegs']],
- frontierWoodChest:[['equipBoneSword','equipStoneMace','equipIronSword'],['armorLeatherTorso','armorLeatherLegs']],
+ frontierELoot:[['equipBoneSword','equipStoneMace',...POI_STONE_EDGE_SERIES],['armorLeatherTorso','armorLeatherLegs']],
+ frontierWoodChest:[['equipBoneSword','equipStoneMace','equipIronSword',...POI_STONE_EDGE_SERIES],['armorLeatherTorso','armorLeatherLegs']],
  frontierStarBossChest:[['equipIronAxe','equipIronSpear'],['armorLeatherTorso','armorLeatherLegs']],
  frontierSouthChest:[['equipMithrilSword','equipBlackwingBow'],['armorMithrilTorso','armorGaldShoes']],
  frontierOrvasChest:[['equipMithrilSword','equipBlackwingBow'],['armorMithrilTorso','armorOwlMantle']]
@@ -31772,12 +31884,12 @@ function poiArmedDrawList(kit){
  const list=wand?[...(drops||[]),POI_ARMED_WAND_FIND]:drops;
  poiArmedDropCache={drops,wand,list};return list;
 }
-function poiArmedPickup(x,z){
+function poiArmedPickup(x,z,weaponsOnly=false){
  if(!poiInventoryAllowed())return false;
  const current=poiHotbarRead(),base=current.armedDrops||[];
- const here=base.filter(d=>d.x===x&&d.z===z&&d.y===poiWalkLevel&&(d.frontierDepth??null)===(frontierDeepCurrent?.key??null));
+ const here=base.filter(d=>(!weaponsOnly||poiGroundWeaponType(d.type))&&poiGroundItemOnPickupTile(d,x,z)&&(d.frontierDepth??null)===(frontierDeepCurrent?.key??null)&&poiSnowGroundMatch(d));
  const w=POI_ARMED_WAND_FIND;
- if(x===w.x&&z===w.z&&poiArmedWandAvailable(current)&&world.some(o=>o.x===x&&o.z===z&&o.y===w.y&&isFloor(o.type)))here.push(w);
+ if(poiGroundItemOnPickupTile(w,x,z)&&poiArmedWandAvailable(current)&&world.some(o=>o.x===x&&o.z===z&&o.y===w.y&&isFloor(o.type)))here.push(w);
  if(!here.length)return false;
  let next=current;
  const claimed=[];
@@ -31802,7 +31914,7 @@ function poiInventoryPickup(x,z){
  const kit=poiHotbarRead(),list=kit.drops||[];
  const report=!frontierDeepCurrent&&frontierMeadowDungeonPlayer()?frontierSurveyGround(kit,frontierMeadowDungeon):null;
  const reward=frontierMeadowIntroReward(kit);
- const item=reward?.x===x&&reward.z===z?reward:report?.x===x&&report.z===z?report:list.find(d=>d.x===x&&d.z===z&&d.y===poiWalkLevel&&(typeof poiSnowGroundMatch!=='function'||poiSnowGroundMatch(d)));
+ const item=reward&&poiGroundItemOnPickupTile(reward,x,z)?reward:report?.x===x&&report.z===z?report:list.find(d=>poiGroundItemOnPickupTile(d,x,z)&&(typeof poiSnowGroundMatch!=='function'||poiSnowGroundMatch(d)));
  if(!item)return false;
  const {slots,accepted}=poiInventoryAccept(kit,item.type,item.count||1,item);
  if(!accepted)return false;
@@ -31957,6 +32069,67 @@ function frontierCurledSkeleton(m,x,y,z){
   m.p[i+2]=z+dz*1.145-.15;
  }
 }
+// Shared dungeon drops use the actual held triangles, not the inventory icon.
+const poiGroundHeldArt=new Map();
+function poiGroundWeaponType(type){return !!(poiHotbarWeaponForType(type)||poiPlayerWeaponProfile(type))}
+function poiGroundWeaponDungeon(){
+ return facilitySite?.id==='frontier'?frontierAbandonDungeon():
+  poiWalkLevel<0||!!poiDungeonTravelKey(facilitySite,poiWalkX,poiWalkZ,poiWalkLevel);
+}
+function poiGroundItemOnPickupTile(d,x,z){
+ return d.x===x&&d.z===z&&d.y===poiWalkLevel&&
+  (!poiGroundWeaponType(d.type)||!poiGroundWeaponDungeon()||x===poiWalkX&&z===poiWalkZ);
+}
+function poiGroundWeaponArt(type){
+ if(poiGroundHeldArt.has(type))return poiGroundHeldArt.get(type);
+ const held=poiBuildBipedMesh(type,poiBowType(type)?{bowDraw:0,bowReleased:true}:null,null,0,0,0,0,0,0,true,'kai',false,'村人',false);
+ const start=held.humanHeldStart??held.starterHeldStart,raw=held.p;
+ if(!Number.isInteger(start)||start>=raw.length)return null;
+ // Turn the thinnest axis up, longitudinal axis along the floor. This is an
+ // orthonormal rotation and never consults neighboring terrain/walls.
+ const majorSeeds=[[1,0,0],[0,1,0],[0,0,1]];
+ const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+ const unit=a=>{const l=Math.hypot(...a);return l>1e-16?a.map(v=>v/l):null};
+ const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+ const avg=[0,0,0],cov=[[0,0,0],[0,0,0],[0,0,0]];
+ for(let i=start;i<raw.length;i+=3)for(let k=0;k<3;k++)avg[k]+=raw[i+k];
+ for(let k=0;k<3;k++)avg[k]/=(raw.length-start)/3;
+ for(let i=start;i<raw.length;i+=3){
+  const p=[raw[i]-avg[0],raw[i+1]-avg[1],raw[i+2]-avg[2]];
+  for(let k=0;k<3;k++)for(let j=0;j<3;j++)cov[k][j]+=p[k]*p[j];
+ }
+ const axis=exclude=>{
+  const project=a=>{if(!exclude)return a;const c=dot(a,exclude);return a.map((v,i)=>v-c*exclude[i])};
+  const mul=a=>project(cov.map(row=>dot(row,a)));
+  let v=null,best=-1;
+  for(const seed of majorSeeds){
+   const p=unit(project(seed));if(!p)continue;
+   const strength=Math.hypot(...mul(p));if(strength>best){v=p;best=strength}
+  }
+  for(let k=0;k<14;k++)v=unit(mul(v))??v;
+  return v;
+ };
+ const along=axis(null),side=axis(along),up=unit(cross(along,side)),b=[side,up,along],lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity],out=mesh();
+ for(let i=start;i<raw.length;i+=3){
+  const p=raw.slice(i,i+3),n=held.n.slice(i,i+3);
+  for(let k=0;k<3;k++){
+   const v=dot(b[k],p);out.p.push(v);out.n.push(dot(b[k],n));out.c.push(held.c[i+k]);
+   lo[k]=Math.min(lo[k],v);hi[k]=Math.max(hi[k],v);
+  }
+ }
+ const center=[(lo[0]+hi[0])/2,lo[1],(lo[2]+hi[2])/2];
+ for(let i=0;i<out.p.length;i++)out.p[i]-=center[i%3];
+ poiGroundHeldArt.set(type,out);return out;
+}
+function poiGroundWeaponGeometry(m,type,x,y,z){
+ if(!poiGroundWeaponType(type))return false;
+ const a=poiGroundWeaponArt(type);if(!a)return false;
+ for(let i=0;i<a.p.length;i+=3){
+  m.p.push(x+a.p[i],y+.012+a.p[i+1],z+a.p[i+2]);m.n.push(a.n[i],a.n[i+1],a.n[i+2]);m.c.push(a.c[i],a.c[i+1],a.c[i+2]);
+ }
+ return true;
+}
+
 function poiInventoryDraw(vp,now){
  if(!poiHotbarHasKit()||!poiWalkActive||pineAIActive)return;
  const kit=poiHotbarRead(),list=kit.drops||null,report=!frontierDeepCurrent&&frontierMeadowDungeonPlayer()?frontierSurveyGround(kit,frontierMeadowDungeon):null,finds=poiMineFindList(kit),armed=poiArmedDrawList(kit),camp=poiNorthTrailSupply(kit),watch=poiNorthTrailWatchSupply(kit),marsh=poiNorthTrailMarshSupply(kit),east=poiOtherworldEastSupply(kit),chapelWest=poiChapelWestSupply(kit);
@@ -31970,14 +32143,15 @@ function poiInventoryDraw(vp,now){
   const key=items.map(d=>[d.x,d.z,d.type??'gold'].join(',')).join(';');
   poiInventoryDraw.discovery=cache={sight,list,finds,armed,reportKey,groundGold,items,key};
  }
+ const dungeonWeapon=poiGroundWeaponDungeon();
  const discovered=cache?.items,discoveryKey=cache?.key??null;
- if(discoveryKey!==poiInventoryDraw.discoveryKey||reportKey!==poiInventoryDraw.reportKey||groundGold!==poiInventoryMeshGold||list!==poiInventoryMeshDrops||finds!==poiInventoryMeshFinds||armed!==poiInventoryMeshArmed||camp!==poiInventoryMeshCamp||watch!==poiInventoryMeshWatch||marsh!==poiInventoryMeshMarsh||east!==poiInventoryMeshOtherworldEast||chapelWest!==poiInventoryMeshChapelWest||realm!==poiInventoryMeshRealm||poiWalkLevel!==poiInventoryMeshFloor){
+ if(dungeonWeapon!==poiInventoryDraw.dungeonWeapon||discoveryKey!==poiInventoryDraw.discoveryKey||reportKey!==poiInventoryDraw.reportKey||groundGold!==poiInventoryMeshGold||list!==poiInventoryMeshDrops||finds!==poiInventoryMeshFinds||armed!==poiInventoryMeshArmed||camp!==poiInventoryMeshCamp||watch!==poiInventoryMeshWatch||marsh!==poiInventoryMeshMarsh||east!==poiInventoryMeshOtherworldEast||chapelWest!==poiInventoryMeshChapelWest||realm!==poiInventoryMeshRealm||poiWalkLevel!==poiInventoryMeshFloor){
   poiInventoryReleaseMesh();
-  poiInventoryDraw.discoveryKey=discoveryKey;poiInventoryDraw.reportKey=reportKey;poiInventoryMeshGold=groundGold;poiInventoryMeshDrops=list;poiInventoryMeshFinds=finds;poiInventoryMeshFloor=poiWalkLevel;poiInventoryMeshArmed=armed;poiInventoryMeshCamp=camp;poiInventoryMeshWatch=watch;poiInventoryMeshMarsh=marsh;poiInventoryMeshRealm=realm;poiInventoryMeshOtherworldEast=east;poiInventoryMeshChapelWest=chapelWest;
+  poiInventoryDraw.dungeonWeapon=dungeonWeapon;poiInventoryDraw.discoveryKey=discoveryKey;poiInventoryDraw.reportKey=reportKey;poiInventoryMeshGold=groundGold;poiInventoryMeshDrops=list;poiInventoryMeshFinds=finds;poiInventoryMeshFloor=poiWalkLevel;poiInventoryMeshArmed=armed;poiInventoryMeshCamp=camp;poiInventoryMeshWatch=watch;poiInventoryMeshMarsh=marsh;poiInventoryMeshRealm=realm;poiInventoryMeshOtherworldEast=east;poiInventoryMeshChapelWest=chapelWest;
   const nearby=[camp,watch,marsh,east,chapelWest].filter(p=>p&&poiNorthTrailSupplyGround(p));
-  if(report||list?.length||finds?.length||armed?.length||nearby.length||groundGold?.length){
+  if(reward||report||list?.length||finds?.length||armed?.length||nearby.length||groundGold?.length){
    const m=mesh();
-   for(const d of discovered??[...(list||[]),...(finds||[]),...(armed||[]),...nearby,...(report?[report]:[]),...(groundGold||[])]){
+   for(const d of discovered??[...(list||[]),...(finds||[]),...(armed||[]),...nearby,...(report?[report]:[]),...(reward?[reward]:[]),...(groundGold||[])]){
     if(d.y!==poiWalkLevel||!validPos(d.x,d.z)||(typeof poiSnowGroundMatch==='function'&&!poiSnowGroundMatch(d))||!poiDungeonVisualVisible(d.x,d.z,d.y))continue;
     const lookout=typeof poiLookoutLootTop==='function'?poiLookoutLootTop(d.x,d.z,d.y):0;
     const x=d.x+.5,z=d.z+.5,y=poiGroundLootSupport(d,lookout)+(d.type===POI_INVENTORY_HERB?.012:.05);
@@ -31996,6 +32170,8 @@ function poiInventoryDraw(vp,now){
     }else if(d.type===POI_INVENTORY_HERB){
      if(typeof poiDrawHealingHerb==='function')poiDrawHealingHerb(m,x,y,z);
      else cube(m,x,y,z,.28,.12,.27,[.43,.69,.25]);
+    }else if(dungeonWeapon&&poiGroundWeaponGeometry(m,d.type,x,y-.05,z)){
+     // Full weapon scale; decoration may overhang the tile and its walls.
     }else if(typeof poiOrvasGroundGeometry==='function'&&poiOrvasGroundGeometry(m,d.type,x,y,z)){
      // The three actual Orvas trophies use the statue dimensions, on all ground lists.
     }else if(d.type==='orvasSoul'&&typeof poiDrawOrvasSoulDrop==='function')poiDrawOrvasSoulDrop(m,x,y,z);
@@ -32165,7 +32341,7 @@ function poiMineFindList(kit){
 }
 function poiMineFindPickup(x,z){
  if(!poiInventoryAllowed())return false;
- const kit=poiHotbarRead(),find=poiMineFindList(kit)?.find(p=>p.x===x&&p.z===z&&p.y===poiWalkLevel);
+ const kit=poiHotbarRead(),find=poiMineFindList(kit)?.find(p=>poiGroundItemOnPickupTile(p,x,z));
  if(!find||(find.id===POI_MINE_PREBOSS_MACE&&!poiMinePreBossMaceGround(find)))return false;
  const {slots,accepted}=poiInventoryAccept(kit,find.type,find.count,find);
  if(accepted!==find.count)return false;
@@ -32846,6 +33022,10 @@ function poiItemDetailDescription(cell,inlineWeapon=true,trade=false,includeCoun
   armorKnitCap:'ざっくり編んだ暗い赤のニット帽。',
   armorMilitaryCap:'短いつばのついた、くすんだ緑の帽子。',
   equipWoodSpear:'木製の長槍。槍先までの直線上にいる敵をまとめて突く。',
+  equipStoneSword:'木の芯に石刃を並べた剣。木の剣より重い一撃で前方を薙ぐ。',
+  equipStoneSpear:'石の穂先を備えた長槍。直線上を貫き、穂先の一撃が最も強い。',
+  equipStoneAxe:'重い石の片刃斧。広い薙ぎ払いが得意だが、振りが遅い。',
+  equipStoneKnife:'短い石刃のナイフ。近くの一体に素早く切り込む。',
   equipStoneMace:'石の頭を付けた打撃杖。木の杖より振りは遅いが、一撃が重い。魔法は使えない。',
   equipBoneSword:'骨を削り出した近距離用の剣。',
   equipIronSword:'鉄で鍛えた近距離用の剣。',
@@ -35692,7 +35872,7 @@ function frontierSpecialEnemyContact(a){
 }
 function frontierPlayerCommit(shot,now){
  if(facilitySite?.id!=='frontier'||!shot.aim||shot.profile.eyeBeam||
-    shot.profile.orvasCut||shot.profile.fFootprint||shot.type==='fireWand'||shot.type==='equipWoodKnife'||shot.type==='equipWoodBow'||shot.type==='equipStick')return null;
+    shot.profile.orvasCut||shot.profile.fFootprint||shot.type==='fireWand'||poiStarterMotionFamily(shot.type)==='equipWoodKnife'||shot.type==='equipWoodBow'||shot.type==='equipStick')return null;
  const hit=poiAimTrace(shot,shot.profile.range,now);
  if(!hit.monster)return null;
  const [obj,state]=hit.monster;
@@ -37941,7 +38121,7 @@ function poiHumanPartyMesh(m,a,pose,now){
   const o={x:pose.x-.5,z:pose.z-.5,y:a.y},d={x:q.dx,z:q.dz},p=poiPlayerWeaponProfile(spec.weapon);
   Object.assign(swing,poiStarterWoodPose(spec.weapon,p,age,o,d,poiAimWallLimit(o,d,p.range,poiAimWall(o))));
  }
- if(swing&&frontier&&poiSpearType(spec.weapon)&&spec.weapon!=='equipWoodSpear'){
+ if(swing&&frontier&&poiSpearType(spec.weapon)&&!poiStarterWoodMelee(spec.weapon)){
   const o={x:pose.x-.5,z:pose.z-.5,y:a.y},dir={x:q.dx,z:q.dz};
   const reach=poiAimWallLimit(o,dir,poiCompanionMeleeReach(a),poiAimWall(o));
   swing.spearVisual={originX:pose.x,originZ:pose.z,dx:q.dx,dz:q.dz,reach,point:q.spearPoint??null};
@@ -42096,7 +42276,7 @@ function poiNpcIdleMesh(m,first,last,x,y,z,heading,now,index=0){
 }
 // BEGIN FRONTIER RESIDENT DRAW CULL
 const FRONTIER_RESIDENT_SMALL_HELD=new Set([null,'equipWoodSpear','equipIronSpear','equipWoodBow','equipBlackwingBow',
- 'equipMithrilSword','equipIronAxe','equipFirewoodAxe','equipWoodKnife','equipWoodSword','equipWalkingCane','equipBallpointPen']);
+ 'equipMithrilSword','equipIronAxe','equipFirewoodAxe','equipWoodKnife','equipWoodSword','equipWalkingCane','equipBallpointPen',...POI_STONE_EDGE_SERIES]);
 function poiFrontierResidentDrawVisible(a,vp){
  if(facilitySite?.id!=='frontier'||poiWalkLevel!==0||a.y!==0||
     !FRONTIER_RESIDENT_SMALL_HELD.has(a.weapon??null)||a.bedId||a.frontierSkillCast||
@@ -42310,7 +42490,7 @@ function pineAIRecord(o,index){
   x:o.x,z:o.z,y:o.y,rot:o.rot||0,degrees:(o.rot||0)*90};
 }
 function pineAIExport(){
- return{format:'pine-ai-layout-v1',editorVersion:'v670',width:MAP_W,height:MAP_H,
+ return{format:'pine-ai-layout-v1',editorVersion:'v671',width:MAP_W,height:MAP_H,
   coordinateSystem:'x increases right, z increases down, y=0 is ground; rot is quarter turns (0-3)',
   objects:world.map(pineAIRecord),
   checks:pineCheckMarks.map(p=>({...p})),
@@ -42425,7 +42605,7 @@ function pineAIPlanRender(){
   g.font='bold '+Math.max(6,Math.min(13,cell*.62))+'px monospace';g.textAlign='center';
   g.fillText(label,px+cell/2,py+cell/2,Math.max(1,cell-1));
  }
- panel.querySelector('#pineAIPlanTitle').textContent='AI図面　階 '+floor+'　'+width+'×'+height+'　v670';
+ panel.querySelector('#pineAIPlanTitle').textContent='AI図面　階 '+floor+'　'+width+'×'+height+'　v671';
  const warnings=[];
  if(pineAINumberEntries.length>999)warnings.push('番号が999件を超えています');
  if(missingPalette.length)warnings.push('未登録パレット: '+missingPalette.join(', '));
@@ -42640,7 +42820,7 @@ async function pineAIFullCapture(){
  pineAIRenderHumanGrid($('pineCaptureMap'),objects,level,Math.min(window.innerWidth-10,window.innerHeight*.34));
  $('pineCaptureCaption').textContent='地図は目視用。下のカラーコードに全階層・全件の正式ID・座標・回転・重なり・床・地形を収録';
  try{
-  const source=new TextEncoder().encode(JSON.stringify({format:'pine-ai-screenshot-v1',editorVersion:'v670',save:shotData}));
+  const source=new TextEncoder().encode(JSON.stringify({format:'pine-ai-screenshot-v1',editorVersion:'v671',save:shotData}));
   const gzip=await pineAIGzip(source);
   if(generation!==pineAICaptureGeneration||!document.getElementById('pineAIFullCapture'))return;
   const payload=pineAIFrameBytes(gzip);
@@ -44011,6 +44191,10 @@ const POI_PLAYER_WEAPON_BASE=Object.freeze({
  equipWoodSword:{...POI_SWORD_PROFILE,range:1.6,reachStars:3,hit:203,ready:640,pose:510,speedStars:3,damage:6,fFootprint:'fan',fHalf:1.50,fType:'equipWoodSword'},
  equipFirewoodAxe:{range:1.9,reachStars:4,damage:9,hit:390,ready:1100,pose:760,sweep:true,frontArc:true,speedStars:1,speed:1,reach:3,fFootprint:'fan',fHalf:2.0,fType:'equipFirewoodAxe'},
  equipWoodKnife:{range:1.05,reachStars:2,damage:4,hit:115,ready:380,pose:285,contactSound:true,commitAim:true,speedStars:7,speed:4,reach:2},
+ equipStoneSword:{...POI_SWORD_PROFILE,range:1.6,reachStars:3,hit:240,ready:755,pose:602,speedStars:2,damage:10,fFootprint:'fan',fHalf:1.50,fType:'equipStoneSword'},
+ equipStoneSpear:{range:4,reachStars:4,damage:9,tipLength:.62,shaftScale:.80,hit:320,ready:828,pose:621,speedStars:1,speed:1,reach:2,fFootprint:'lane',fHalf:.34,fType:'equipStoneSpear'},
+ equipStoneAxe:{range:1.9,reachStars:4,damage:15,hit:468,ready:1320,pose:912,sweep:true,frontArc:true,speedStars:1,speed:1,reach:3,fFootprint:'fan',fHalf:2.0,fType:'equipStoneAxe'},
+ equipStoneKnife:{range:1.05,reachStars:2,damage:7,hit:129,ready:426,pose:319,contactSound:true,commitAim:true,speedStars:6,speed:3,reach:2},
  equipBoneSword:{...POI_SWORD_PROFILE,range:1.55,damage:24,speedStars:6},
  equipMithrilSword:{...POI_SWORD_PROFILE,range:2.1,reachStars:4,damage:38,hit:188,ready:555,pose:480,speedStars:4},
  equipIronSword:{...POI_SWORD_PROFILE,range:2,damage:26,hit:245,ready:740,pose:560,speedStars:2},
@@ -44030,7 +44214,7 @@ const POI_PLAYER_WEAPON_BASE=Object.freeze({
 const POI_PLAYER_WEAPON_PROFILES=Object.freeze(Object.fromEntries(Object.entries(POI_PLAYER_WEAPON_BASE).map(([type,profile])=>
  // Starter weapons are authored against the final attack cycle. Keep the
  // displayed grade aligned across styles, rather than rescaling unrelated base times.
- [type,Object.freeze(poiTuneWeapon(profile,({equipWoodSword:3,equipWoodSpear:2,equipFirewoodAxe:1,equipWoodKnife:7,equipMithrilSword:4,equipIronSword:2,equipIronSpear:3,equipIronAxe:2,equipWoodBow:1,equipBlackwingBow:2,equipBallpointPen:7,equipStoneMace:4,
+ [type,Object.freeze(poiTuneWeapon(profile,({equipWoodSword:3,equipWoodSpear:2,equipFirewoodAxe:1,equipWoodKnife:7,equipStoneSword:2,equipStoneSpear:1,equipStoneAxe:1,equipStoneKnife:6,equipMithrilSword:4,equipIronSword:2,equipIronSpear:3,equipIronAxe:2,equipWoodBow:1,equipBlackwingBow:2,equipBallpointPen:7,equipStoneMace:4,
   equipOrvasHead:2,equipOrvasGreatsword:2,equipOrvasTwinGreatswords:2})[type]??5))])));
 let poiPlayerWeaponPending=null,poiPlayerWeaponVisual=null;
 const poiEnemyMageBolts=[];
@@ -46056,7 +46240,7 @@ function poiPlayerStartProfile(type,now){
  if(profile.hit)poiPlayerWeaponPending=shot;
  // One real draw cue per accepted wind-up; the arrow still sounds at release.
  if(poiBowType(type)&&profile.hit)poiSound('bow-draw');
- else if(!poiBowType(type)&&type!=='equipWoodSword'&&!profile.frontArc&&!profile.eyeBeam&&!profile.orvasCut)poiSound('attack',type,false,false,type==null?'bare-hands':null);
+ else if(!poiBowType(type)&&poiStarterMotionFamily(type)!=='equipWoodSword'&&!profile.frontArc&&!profile.eyeBeam&&!profile.orvasCut)poiSound('attack',type,false,false,type==null?'bare-hands':null);
  poiWalkAvatar(now);
  if(!profile.hit)poiPlayerWeaponResolve(shot,now);
  return true;
@@ -46223,7 +46407,7 @@ let poiStarterSpearArt=null;
   return poiStarterSpearArt;
  }
  function poiBuildWorldSpear(m,pose,g,rotate,x,y,z,weapon){
- const length=weapon==='equipWoodSpear'?POI_WORLD_WOOD_SPEAR_LENGTH:POI_WORLD_SPEAR_LENGTH;
+ const length=poiStarterMotionFamily(weapon)==='equipWoodSpear'?POI_WORLD_WOOD_SPEAR_LENGTH:POI_WORLD_SPEAR_LENGTH;
  const line=poiWorldSpearLine({...pose,spearLength:length},g,{x,y,z}),{along}=line;
  const wing=Math.hypot(along[1],along[2]);
  const side=wing>.01?[0,along[2]/wing,-along[1]/wing]:[0,1,0];
@@ -46259,7 +46443,7 @@ function poiWorldSpearContact(shot,line,now){
 // BEGIN WORLD MELEE REACH
 const POI_WORLD_MELEE_CONTACT_HEIGHT=Object.freeze({
  equipStick:.72,
- equipWoodSword:.75,equipBoneSword:.76,equipIronSword:.77,equipMithrilSword:.77,kitchenKnife:.76,equipWoodKnife:.74,
+ equipWoodSword:.75,equipStoneSword:.75,equipStoneAxe:.79,equipStoneKnife:.74,equipBoneSword:.76,equipIronSword:.77,equipMithrilSword:.77,kitchenKnife:.76,equipWoodKnife:.74,
  equipStoneMace:.64,equipPlainStaff:.72,equipLongStaff:.74,equipIronAxe:.81,equipFirewoodAxe:.79,equipNorthMinotaurAxe:.83,equipOrvasGreatsword:.79
 });
 // BEGIN PLAYER BARE HAND RIG
@@ -46398,7 +46582,7 @@ function poiDrawBareFistRig(m,rig,gear,rotate,x,y,z){
 // END PLAYER BARE HAND RIG
 
 // BEGIN INSTANT MELEE ART
-const POI_INSTANT_WOOD_WEAPONS=new Set(['equipStick','equipClub','equipStoneSword']);
+const POI_INSTANT_WOOD_WEAPONS=new Set(['equipStick','equipClub']);
 function poiWorldInstantPose(type,ms,reach){
  const fist=type===null;
  if((!fist&&!POI_INSTANT_WOOD_WEAPONS.has(type))||ms<0||ms>=(fist?260:152)||!Number.isFinite(reach))return null;
@@ -46468,7 +46652,7 @@ function poiNorthPlayerAxeMotion(profile,ms){
 // The sharpened outer edge is +X on both axe models. Keep the contact
 // key on that rim, not on the highest vertex above the actual edge.
 const POI_HELD_AXE_EDGE=Object.freeze({
- equipIronAxe:[.656,1.12,0],equipFirewoodAxe:[.57,1.03,0],
+ equipIronAxe:[.656,1.12,0],equipFirewoodAxe:[.57,1.03,0],equipStoneAxe:[.62,1.30,0],
  equipNorthMinotaurAxe:[.536*1.18,2.620-.181*1.18,0]
 });
 function poiWoodAxePlanOffset(p,yaw){
@@ -46500,7 +46684,7 @@ function poiWorldMeleePlan(type,profile,ms){
  const mix=rise*down;if(!mix)return null;
  if(!sweep)return {mix,side:0,forward:range,height};
  const phase=ms<=hit?Math.min(1,(hit-ms)/(hit*.44)):-Math.min(1,(ms-hit)/(tail*.39));
- const a=phase*(type==='equipWoodSword'?1.53:1.40),c=Math.cos(a),s=Math.sin(a);
+ const a=phase*(poiStarterMotionFamily(type)==='equipWoodSword'?1.53:1.40),c=Math.cos(a),s=Math.sin(a);
  const dist=profile.fFootprint==='fan'?poiWoodAxePlanOffset(profile,a).forward/c:
   Math.min(range/c,Math.abs(s)>1e-6?POI_SWORD_HALF_WIDTH/Math.abs(s):Infinity);
  return {mix,side:s*dist,forward:c*dist,height};
@@ -46511,7 +46695,7 @@ function poiWorldMeleePlan(type,profile,ms){
 const POI_RIGID_HELD_LEAD=Object.freeze({
  equipWoodSword:1.16,equipBoneSword:1.16,equipIronSword:1.60,equipMithrilSword:1.70,kitchenKnife:.63,equipWoodKnife:.63,
  equipStoneMace:.66,equipPlainStaff:.71,equipLongStaff:1.58,equipIronAxe:1.17,equipFirewoodAxe:1.65,equipNorthMinotaurAxe:2.14,equipOrvasGreatsword:4.65,
- equipStick:1.04,equipClub:.65,equipStoneSword:.66
+ equipStick:1.04,equipClub:.65,equipStoneSword:1.16,equipStoneAxe:1.65,equipStoneKnife:.63
 });
 function poiRigidHeldRotation(plan,g,lead,grip,scale,wrist){
  const dx=plan.side-g.x,dy=plan.height-g.y,dz=plan.forward-g.z;
@@ -46551,8 +46735,10 @@ function poiRigidHeldRotation(plan,g,lead,grip,scale,wrist){
  };
 }
 // BEGIN STARTER WEAPON RIG CONTACT
+const POI_STONE_MOTION=Object.freeze({equipStoneSword:'equipWoodSword',equipStoneSpear:'equipWoodSpear',equipStoneAxe:'equipFirewoodAxe',equipStoneKnife:'equipWoodKnife'});
+const poiStarterMotionFamily=type=>Object.hasOwn(POI_STONE_MOTION,type)?POI_STONE_MOTION[type]:type;
 const POI_STARTER_WOOD_MELEE=new Set(['equipStick','equipWoodSword','equipWoodSpear','equipFirewoodAxe','equipWoodKnife']);
-const poiStarterWoodMelee=type=>POI_STARTER_WOOD_MELEE.has(type);
+const poiStarterWoodMelee=type=>POI_STARTER_WOOD_MELEE.has(poiStarterMotionFamily(type));
 function poiStarterSegmentDistance(x,z,a,b){
  const dx=b[0]-a[0],dz=b[2]-a[2],q=dx*dx+dz*dz;
  const t=q?Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[2])*dz)/q)):0;
@@ -46560,7 +46746,7 @@ function poiStarterSegmentDistance(x,z,a,b){
 }
 function poiStarterHeldTransform(type,pose,g,prop){
  // Same immutable mesh scale/grip for idle, wind-up, contact, and recovery.
- const width=.58,depth=.53,grip=[0,type==='equipFirewoodAxe'?.27:.25,0];
+ const width=.58,depth=.53,grip=[0,poiStarterMotionFamily(type)==='equipFirewoodAxe'?.27:.25,0];
  let i=0;
  for(let j=3;j<prop.p.length;j+=3)if(prop.p[j+1]>prop.p[i+1])i=j;
  const top=prop.p.slice(i,i+3),length=POI_RIGID_HELD_LEAD[type];
@@ -46574,7 +46760,7 @@ function poiStarterHeldTransform(type,pose,g,prop){
 function poiStarterWoodPose(type,p,ms,o,d,wall){
  const pose=poiPlayerProfilePose(type,ms);
  if(!pose)return null;
- if(type==='equipWoodSpear')pose.spearVisual={dx:d.x,dz:d.z,originX:o.x+.5,originZ:o.z+.5,point:null,reach:wall};
+ if(poiStarterMotionFamily(type)==='equipWoodSpear')pose.spearVisual={dx:d.x,dz:d.z,originX:o.x+.5,originZ:o.z+.5,point:null,reach:wall};
  else{
   const plan=poiWorldMeleePlan(type,p,ms);
   if(plan)pose.meleeReach={...plan,forward:Math.min(plan.forward,wall),wall:wall+1e-6<p.range};
@@ -46582,8 +46768,8 @@ function poiStarterWoodPose(type,p,ms,o,d,wall){
  return pose;
 }
 function poiStarterHitWindow(type,p){
- if(type==='equipWoodSword'||type==='equipFirewoodAxe')return [p.hit*.74,p.hit+(p.pose-p.hit)*.34];
- if(type==='equipWoodSpear')return [p.hit*.91,p.hit+33];
+ if(poiStarterMotionFamily(type)==='equipWoodSword'||poiStarterMotionFamily(type)==='equipFirewoodAxe')return [p.hit*.74,p.hit+(p.pose-p.hit)*.34];
+ if(poiStarterMotionFamily(type)==='equipWoodSpear')return [p.hit*.91,p.hit+33];
  return [p.hit*.87,p.hit+Math.min(58,(p.pose-p.hit)*.28)];
 }
 function poiStarterWoodSegments(type,p,ms,o,d,pass){
@@ -46591,12 +46777,12 @@ function poiStarterWoodSegments(type,p,ms,o,d,pass){
  const pose=poiStarterWoodPose(type,p,ms,o,d,clip);if(!pose)return null;
  const g=poiPlayerWeaponHands(pose,0).right.wrist;
  let a,b;
- if(type==='equipWoodSpear'){
+ if(poiStarterMotionFamily(type)==='equipWoodSpear'){
   const line=poiWorldSpearLine(pose,{x:g[0],y:g[1],z:g[2]},{x:o.x+.5,y:0,z:o.z+.5});
   b=line.tip;a=g;
  }else{
   b=poiStarterHeldTransform(type,pose,g,poiFrontierHeldBase(type,true)).end;
-  const start=type==='equipFirewoodAxe'?.74:type==='equipWoodKnife'?.27:type==='equipWoodSword'?.23:.14;
+  const start=poiStarterMotionFamily(type)==='equipFirewoodAxe'?.74:poiStarterMotionFamily(type)==='equipWoodKnife'?.27:poiStarterMotionFamily(type)==='equipWoodSword'?.23:.14;
   a=g.map((v,j)=>v+(b[j]-v)*start);
  }
  const map=t=>[o.x+t[0]*d.z+t[2]*d.x,t[1],o.z-t[0]*d.x+t[2]*d.z];
@@ -46613,9 +46799,9 @@ function poiStarterAxeCloseContact(o,d,body,pass){
 }
 function poiStarterWoodContacts(type,p,o,d,ages,now,eligible=null,track=null,already=null){
  if(!d||!poiStarterWoodMelee(type))return [];
- const pass=poiAimWall(o),shaft=type==='equipWoodSpear',fan=type==='equipWoodSword'||type==='equipFirewoodAxe';
+ const pass=poiAimWall(o),shaft=poiStarterMotionFamily(type)==='equipWoodSpear',fan=poiStarterMotionFamily(type)==='equipWoodSword'||poiStarterMotionFamily(type)==='equipFirewoodAxe';
  const segments=ages.map(ms=>poiStarterWoodSegments(type,p,ms,o,d,pass)).filter(Boolean),hits=[];
- const closeEnd=type==='equipFirewoodAxe'?poiStarterHitWindow(type,p)[1]:-1;
+ const closeEnd=poiStarterMotionFamily(type)==='equipFirewoodAxe'?poiStarterHitWindow(type,p)[1]:-1;
  const closeAxe=closeEnd>0&&ages.some(ms=>ms>=p.hit*.88&&ms<=closeEnd);
  const targets=poiAimTargetList(o,shaft?4.5:2.8,now);
  for(const c of targets){
@@ -46623,7 +46809,7 @@ function poiStarterWoodContacts(type,p,o,d,ages,now,eligible=null,track=null,alr
   const bodies=poiLargeMeleeBody(c,{aim:o,type},now)??[{x:c.x,z:c.z,r:poiBigSlime(c.id)?POI_BIG_SLIME_RADIUS:c.state.dragonBody?POI_DRAGON_BODY:.24}];
   let found=null;
   for(const [a,b] of segments)for(const q of bodies){
-   const v=poiStarterSegmentDistance(q.x,q.z,a,b),width=type==='equipFirewoodAxe'?.17:.065;
+   const v=poiStarterSegmentDistance(q.x,q.z,a,b),width=poiStarterMotionFamily(type)==='equipFirewoodAxe'?.17:.065;
    if(v.d>q.r+width)continue;
    const x=a[0]+(b[0]-a[0])*v.t-o.x,z=a[2]+(b[2]-a[2])*v.t-o.z;
    const dist=Math.hypot(x,z),dir=poiAimUnit(x,z);
@@ -46641,7 +46827,7 @@ function poiStarterWoodContacts(type,p,o,d,ages,now,eligible=null,track=null,alr
  return shaft||fan?hits:hits.slice(0,1);
 }
 function poiStarterStrikeDamage(type,p,base,hit){
- return type==='equipWoodSpear'&&hit.tip>(p.tipLength??0)?Math.max(1,Math.round(base*p.shaftScale)):base;
+ return poiStarterMotionFamily(type)==='equipWoodSpear'&&hit.tip>(p.tipLength??0)?Math.max(1,Math.round(base*p.shaftScale)):base;
 }
 function poiStarterWoodPlayerFrame(a,now){
  const [begin,end]=poiStarterHitWindow(a.type,a.profile),age=now-a.started;
@@ -46713,7 +46899,7 @@ function poiPlayerProfilePose(type,ms){
   const t=ms<p.hit?ms/p.hit*108:108+(ms-p.hit)/(p.pose-p.hit)*188;
   return poiPlayerSwordSweepPose(t);
  }
- if(type==='equipWoodSword')return poiWoodSwordSweepPose(p,ms);
+ if(poiStarterMotionFamily(type)==='equipWoodSword')return poiWoodSwordSweepPose(p,ms);
  if(p.sweep)return poiPlayerSwordSweepPose(ms<=p.hit?108*ms/p.hit:108+188*(ms-p.hit)/(p.pose-p.hit));
  if(poiBowType(type)){
   const raw=Math.min(1,ms/p.hit),forward=raw*raw*(3-2*raw);
@@ -46725,7 +46911,7 @@ function poiPlayerProfilePose(type,ms){
   return {staffStrike:true,staffPhase:k.phase,strike:k.arm,sweep:-.09*k.mix,twist:.10*k.mix,
    edgeTilt:k.arc,edgeYaw:.14*k.mix,guard:.48*k.mix};
  }
- if(type==='equipPlainStaff'||type==='equipWalkingCane'||type==='equipStick'||type==='kitchenKnife'||type==='equipWoodKnife'){
+ if(type==='equipPlainStaff'||type==='equipWalkingCane'||type==='equipStick'||type==='kitchenKnife'||poiStarterMotionFamily(type)==='equipWoodKnife'){
   const at=ms<=p.hit?108*ms/p.hit:108+152*(ms-p.hit)/(p.pose-p.hit);
   return poiWalkSwordPose(at);
  }
@@ -49271,7 +49457,7 @@ function poiWalkEnterCell(dx,dz,now,continuous=false,onDoorCue,sectorCommit=fals
  if(facilitySite?.id==='base'&&poiWalkLevel===0&&typeof poiLookoutEnter==='function')poiLookoutEnter(poiWalkFromX,poiWalkFromZ,poiWalkX,poiWalkZ);
  if(facilitySite?.id==='base'){if(facilitySite.creek)poiCreekAudioSync();poiEconomyCollect(poiWalkX,poiWalkZ);if(typeof poiGroundGoldPickup==='function')poiGroundGoldPickup(poiWalkX,poiWalkZ);poiInventoryPickup(poiWalkX,poiWalkZ);poiMineFindExplore(poiWalkX,poiWalkZ);poiMineFindPickup(poiWalkX,poiWalkZ);poiArmedPickup(poiWalkX,poiWalkZ);if(typeof poiPortQuestVisit==='function')poiPortQuestVisit();if(typeof poiNorthTrailPickup==='function')poiNorthTrailPickup(poiWalkX,poiWalkZ)}
  if(facilitySite?.id==='snowpass'){poiGroundGoldPickup(poiWalkX,poiWalkZ);poiInventoryPickup(poiWalkX,poiWalkZ)}
- if(facilitySite?.id==='frontier'){frontierRuinsStockLoot();frontierWoodStockLoot();frontierSouthStockLoot();if(!frontierPlayCave)poiEconomyCollect(poiWalkX,poiWalkZ);poiGroundGoldPickup(poiWalkX,poiWalkZ);poiInventoryPickup(poiWalkX,poiWalkZ)}
+ if(facilitySite?.id==='frontier'){frontierRuinsStockLoot();frontierWoodStockLoot();frontierSouthStockLoot();if(!frontierPlayCave)poiEconomyCollect(poiWalkX,poiWalkZ);poiGroundGoldPickup(poiWalkX,poiWalkZ);poiInventoryPickup(poiWalkX,poiWalkZ);if(poiGroundWeaponDungeon())poiArmedPickup(poiWalkX,poiWalkZ,true)}
  if(typeof poiSoulFloorWalkover==='function')poiSoulFloorWalkover(poiWalkX,poiWalkZ,now);
  frontierEstateWalkover();
  if(!poiWalkDoorFoley(door,fromLevel,onDoorCue)&&!continuous)poiWalkFootstep(wet);
@@ -57028,7 +57214,7 @@ function renderCharacterList(){
 }
 
 let equipmentExpanded=false;
-const EQUIPMENT_IDS=['equipFirewoodAxe','equipWoodKnife','equipBlackwingBow','armorOwlMantle','armorBlackFeather','equipMithrilSword','armorMithrilTorso','armorSilverHood','armorIndigoTrousers','armorGaldShoes','equipIronAxe','armorLeatherLegs','armorBandana','equipIronSpear','armorLeatherTorso','armorKnitCap','armorMilitaryCap','equipStick','equipClub','equipWoodSword','equipStoneSword','equipIronSword','kitchenKnife','equipWoodBow','equipWoodSpear','equipStoneMace','equipBoneSword','armorIronTorso','fireWand','equipWalkingCane','equipPlainStaff','equipLongStaff','equipNorthMinotaurAxe','equipOrvasHead','equipOrvasGreatsword','equipOrvasTwinGreatswords'];
+const EQUIPMENT_IDS=['equipStoneSpear','equipStoneAxe','equipStoneKnife','equipFirewoodAxe','equipWoodKnife','equipBlackwingBow','armorOwlMantle','armorBlackFeather','equipMithrilSword','armorMithrilTorso','armorSilverHood','armorIndigoTrousers','armorGaldShoes','equipIronAxe','armorLeatherLegs','armorBandana','equipIronSpear','armorLeatherTorso','armorKnitCap','armorMilitaryCap','equipStick','equipClub','equipWoodSword','equipStoneSword','equipIronSword','kitchenKnife','equipWoodBow','equipWoodSpear','equipStoneMace','equipBoneSword','armorIronTorso','fireWand','equipWalkingCane','equipPlainStaff','equipLongStaff','equipNorthMinotaurAxe','equipOrvasHead','equipOrvasGreatsword','equipOrvasTwinGreatswords'];
 function renderEquipmentList(){
  const root=$('equipmentList');root.replaceChildren();
  root.appendChild(expandableRow('武器','',equipmentExpanded,()=>{
