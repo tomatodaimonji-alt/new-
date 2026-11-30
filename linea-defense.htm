@@ -44,7 +44,7 @@ header{height:56px;padding:8px 13px 6px;display:flex;align-items:center;justify-
 @media(max-height:650px){header{height:46px}.version{display:none}#stats{padding:4px 8px}}
 </style></head><body>
 <main id="app">
-<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 14</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button><button class="mini reset" id="reset" type="button">初期化</button></div></header>
+<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 15</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button><button class="mini reset" id="reset" type="button">初期化</button></div></header>
 <section id="stats" aria-label="資源"><div id="wood" class="stat"><span>木材</span><div><b>26</b></div></div><div id="stone" class="stat"><span>石材</span><div><b>0</b></div></div><div id="food" class="stat"><span>食料</span><div><b>0</b></div></div></section>
 <section id="field"><canvas id="floorView" aria-hidden="true"></canvas><canvas id="modelView" aria-hidden="true"></canvas><canvas id="board" aria-label="リネア村の戦場。本陣をタップしてユニットを生産"></canvas><div id="notice"></div>
 <section id="basePanel" role="dialog" aria-label="本陣" hidden><div id="baseTop"><span>本陣</span><button id="baseClose" type="button" aria-label="閉じる">×</button></div><div id="train" aria-label="ユニットを生産"></div><div id="queue"><span id="queueLabel"></span><progress id="production" aria-label="ユニットの生産ゲージ" value="0" max="1" hidden></progress></div></section></section>
@@ -197,6 +197,14 @@ function makeGame(seed=null){
   if(type==='worker')g.firstRecruit=false;
   g.queue.push({type,remaining:units[type].train});sound('click');return true;
  };
+ g.attackOrder=(workerId,enemyId)=>{
+  if(g.phase!=='going'||g.pause)return false;
+  const worker=g.units.find(a=>a.id===workerId&&a.type==='worker'&&a.hp>0);
+  const enemy=g.enemies.find(e=>e.id===enemyId&&e.hp>0);
+  if(!worker||!enemy||!g.isVisible(enemy.x,enemy.z))return false;
+  worker.attackTarget=enemy;worker.work=0;
+  say('村人に攻撃を指示',2.5);sound('click');return true;
+ };
  g.order=(which,x,z)=>{
   if(g.phase!=='going'||x<.25||x>MAP.w-.25||z<.25||z>MAP.h-.25)return false;
   const list=g.units.filter(a=>a.type===which||a.id===which);
@@ -205,7 +213,7 @@ function makeGame(seed=null){
   if(list[0].type==='worker'){
    const view=g.sightSources();if(!g.isVisible(x,z,view)&&!g.isExplored(x,z))return false;
    const t=closestResource({x,z},null,view);if(!t||dist(t,{x,z})>1.15)return false;
-   list.forEach(a=>{a.tree=t.id;a.resource=t.resource;a.work=0});
+   list.forEach(a=>{a.tree=t.id;a.resource=t.resource;a.work=0;a.attackTarget=null});
    say(t.resource==='food'?'村人を木の実の採集へ':t.resource==='stone'?'村人を採石へ':'村人を伐採へ');sound('click');return true;
   }
   const occupied=g.units.filter(a=>a.type!=='worker'&&!list.includes(a)).map(a=>a.hold);
@@ -426,9 +434,14 @@ function makeGame(seed=null){
     const resourceKey=a.resource+':'+a.tree;
     const index=prior.get(resourceKey)??0;
     prior.set(resourceKey,index+1);
-    const threat=a.alert?.hp>0&&g.enemies.includes(a.alert)&&dist(a,a.alert)<1.40?a.alert:null;
+    const ordered=a.attackTarget;
+    if(ordered&&(ordered.hp<=0||!g.enemies.includes(ordered)||!g.isVisible(ordered.x,ordered.z)))a.attackTarget=null;
+    const threat=a.attackTarget??(a.alert?.hp>0&&g.enemies.includes(a.alert)&&dist(a,a.alert)<1.40?a.alert:null);
     if(threat){
-     a.work=0;effectiveAt(a,threat);
+     a.work=0;
+     if(a.attackTarget&&g.time-a.last<MOTION.worker[0])continue;
+     if(a.attackTarget&&dist(a,threat)>1.22){move(a,threat,s.speed,dt,1.08);continue;}
+     effectiveAt(a,threat);
      if(a.cd<=0){a.cd=1.10;a.last=g.time;g.shots.push({kind:'loose',type:'worker',actor:a,target:threat,at:g.time+MOTION.worker[0],damage:10});}
      continue;
     }
@@ -788,7 +801,7 @@ function result(){
 }
 $('#pause').addEventListener('click',()=>{if(waiting||game.phase!=='going')return;unlock();game.pause=true;dialogOpen('一時停止','戦闘と採集の時間を止めています。',[['再開',()=>{game.pause=false;hide()}],['最初から',confirmReset]],'pause')});
 $('#help').addEventListener('click',()=>{if(waiting||game.phase!=='going')return;unlock();game.pause=true;
- dialogOpen('遊び方','本陣をタップしてユニットを生産。盤上でユニットを選び、地面をタップすると移動、木・岩・木の実をタップすると村人の採集先を変更。攻撃ユニットは視界に入った敵を追い、見失うと持ち場に戻ります。戦士は前、弓兵と魔法使いは後ろ。大工がいると本陣から木柵・石柵を置けます。2本指でマップの移動・回転・拡大縮小ができます。',[['戻る',()=>{game.pause=false;hide()}]],'help')});
+ dialogOpen('遊び方','本陣をタップしてユニットを生産。盤上でユニットを選び、地面をタップすると移動、村人を選んで木・岩・木の実をタップすると採集、敵をタップすると攻撃。攻撃ユニットは視界に入った敵を追い、見失うと持ち場に戻ります。戦士は前、弓兵と魔法使いは後ろ。大工がいると本陣から木柵・石柵を置けます。2本指でマップの移動・回転・拡大縮小ができます。',[['戻る',()=>{game.pause=false;hide()}]],'help')});
 function sync(){
  $('#wood b').textContent=game.wood;$('#stone b').textContent=game.stone;$('#food b').textContent=game.food;
  T.classList.toggle('single',!game.hasWorker);
@@ -808,7 +821,7 @@ function sync(){
  $('#queueLabel').textContent=work?'生産中 '+units[work.type].name+(work.waiting.length?' › '+work.waiting.map(id=>units[id].name).join(' › '):''):'生産待ちなし';
  gauge.hidden=!work;gauge.value=work?.progress??0;
  const id=typeof select==='number'?game.units.find(a=>a.id===select)?.type:select;
- const caption=wall?(wall==='stone'?'石柵':'木柵')+'を置く場所をタップ':id?(id==='worker'?'村人：木・岩・木の実をタップ':units[id].name+'：守る場所をタップ'):game.noticeUntil>game.time?game.notice:'';
+ const caption=wall?(wall==='stone'?'石柵':'木柵')+'を置く場所をタップ':id?(id==='worker'?'村人：資源で採集、敵で攻撃':units[id].name+'：守る場所をタップ'):game.noticeUntil>game.time?game.notice:'';
  const note=$('#notice');
  if(note.dataset.text!==caption){note.dataset.text=caption;note.replaceChildren();if(caption){const s=document.createElement('span');s.textContent=caption;note.append(s)}}
  if(game.phase!=='going')result();
@@ -1011,6 +1024,7 @@ function render(){
  const known=p=>visible(p)||game.isExplored(p.x,p.z);
  const scenic=[...LANDMARKS.map(p=>({...p,k:1})),...extra.filter(known),...[...game.trees,...game.rocks,...game.berries].filter(t=>t.left>0&&known(t)).map(o=>({...o,harvest:true}))];
  const inFrame=o=>{const [x,y]=P(o.x,o.z),m=12+3.6*s;return x>=-m&&x<=w+m&&y>=-m&&y<=h+m;};
+ const workerTargets=new Set(game.units.filter(a=>a.type==='worker'&&a.attackTarget).map(a=>a.attackTarget.id));
  const list=[...scenic.filter(inFrame).map(o=>({...o,t:'scene'})),...game.units.filter(inFrame).map(o=>({...o,t:'unit'})),
   ...game.enemies.filter(o=>visible(o)&&inFrame(o)).map(o=>({...o,t:'foe'})),...game.walls.filter(inFrame).map(o=>({...o,t:'wall'}))];
  if(!has3d)list.sort((a,b)=>(a.z-b.z)*CA+(a.x-b.x)*SA);
@@ -1058,6 +1072,10 @@ function render(){
    oval(a.x,a.z,a.type==='chief'?.60:.32,'#151a1687');
    if(has3d)live3d.draw(a.type+'_m0'+anim,a.x,a.z,a.type==='chief'?1.27:1.13,rise,a.heading??0);else stampArt(a.type+'_m'+turn+anim,a.x,a.z,a.type==='chief'?1.27:1.13,rise);
    health(a,a.type==='chief'?1.62:bat?1.51:1.02,a.type==='chief'?44:16,'#e57455');
+   if(workerTargets.has(a.id)){
+    const [x,y]=P(a.x,a.z);g.strokeStyle='#f7c176';g.lineWidth=1.25;
+    g.beginPath();g.ellipse(x,y,.52*s,.33*s,0,0,Math.PI*2);g.stroke();
+   }
   }
  }
  const baseHealth=game.hp/game.maxHP;
@@ -1100,6 +1118,18 @@ function mapTap(ev){
  const b=board.getBoundingClientRect(),xp=ev.clientX-b.left,yp=ev.clientY-b.top,[x,z]=unproject(xp,yp);
  if(!soundPanel.hidden){showAudio(false);return;}
  if(!basePanel.hidden){hideBase();sync();return;}
+ if(!wall&&game.units.some(a=>a.id===select&&a.type==='worker')){
+  let foe=null,closest=Infinity;
+  const view=game.sightSources();
+  for(const e of game.enemies){
+   if(e.hp<=0||!game.isVisible(e.x,e.z,view))continue;
+   const [u,v]=P(e.x,e.z),offset=e.type==='bat'?.60:e.type==='chief'?.66:.30;
+   const distance=Math.hypot(u-xp,v-offset*vp.s-yp);
+   const reach=Math.max(9,Math.min(20,vp.s*(e.type==='chief'?.87:.55)));
+   if(distance<reach&&distance<closest){foe=e;closest=distance;}
+  }
+  if(foe&&game.attackOrder(select,foe.id)){select=null;sync();return;}
+ }
  if(!wall&&hitsHQ(xp,yp)){showBase();return;}
  if(wall){if(game.isVisible(Math.round(x),Math.round(z))&&game.build(Math.round(x),Math.round(z),wall))wall=false;else{game.notice='ここには柵を置けない';game.noticeUntil=game.time+2;}sync();return}
  const list=game.units.map(a=>{const [u,v]=P(a.x,a.z);return [a,Math.hypot(u-xp,v-vp.s*.48-yp)]}).sort((a,b)=>a[1]-b[1]);
