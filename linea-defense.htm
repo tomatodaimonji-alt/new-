@@ -46,7 +46,7 @@ header{height:56px;padding:8px 13px 6px;display:flex;align-items:center;justify-
 @media(max-height:650px){header{height:46px}.version{display:none}#stats{padding:4px 8px}}
 </style></head><body>
 <main id="app">
-<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 17</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button><button class="mini reset" id="reset" type="button">初期化</button></div></header>
+<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 18</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button><button class="mini reset" id="reset" type="button">初期化</button></div></header>
 <section id="stats" aria-label="資源"><div id="wood" class="stat"><span>木材</span><div><b>26</b></div></div><div id="stone" class="stat"><span>石材</span><div><b>0</b></div></div><div id="food" class="stat"><span>食料</span><div><b>0</b></div></div></section>
 <section id="field"><canvas id="floorView" aria-hidden="true"></canvas><canvas id="modelView" aria-hidden="true"></canvas><canvas id="board" aria-label="リネア村の戦場。本陣をタップしてユニットを生産"></canvas><div id="notice"></div><div id="fenceConfirm" aria-label="柵の設置" hidden><button id="cancelFence" type="button">やめる</button><button id="confirmFence" type="button">設置</button></div>
 <section id="basePanel" role="dialog" aria-label="本陣" hidden><div id="baseTop"><span>本陣</span><button id="baseClose" type="button" aria-label="閉じる">×</button></div><div id="train" aria-label="ユニットを生産"></div><div id="queue"><span id="queueLabel"></span><progress id="production" aria-label="ユニットの生産ゲージ" value="0" max="1" hidden></progress></div></section></section>
@@ -165,7 +165,7 @@ function makeGame(seed=null){
  let id=0,rseed=(seed??Math.floor(Math.random()*0x100000000))>>>0;
  const rng=()=>{rseed=(Math.imul(rseed,1664525)+1013904223)>>>0;return rseed/4294967296;};
  const say=(m,n=4)=>{g.notice=m;g.noticeUntil=g.time+n;};
- const sound=(t)=>g.call?.(t);
+ const sound=(t,at)=>g.call?.(t,at);
  const inBounds=(p,pad=.35)=>p.x>=pad&&p.x<=MAP.w-pad&&p.z>=pad&&p.z<=MAP.h-pad;
  const standable=p=>inBounds(p)&&!LANDMARKS.some(b=>Math.abs(p.x-b.x)<b.rx+.22&&Math.abs(p.z-b.z)<b.rz+.20);
  function freePoint(p,claimed){
@@ -389,7 +389,7 @@ function makeGame(seed=null){
   if(e.hp<=0)return;
   e.hp-=n;e.hit=g.time;
   g.fx.push({kind:'hit',x:e.x,z:e.z,until:g.time+.19});
-  if(e.hp<=0){g.kills++;sound('defeat');g.fx.push({kind:'defeat',x:e.x,z:e.z,until:g.time+.48});}
+  if(e.hp<=0){g.kills++;sound('defeat',e);g.fx.push({kind:'defeat',x:e.x,z:e.z,until:g.time+.48});}
  }
  function create(type,side,wave=0){
   const d=types[type],scale=wave>8?1.54+Math.min(3,(wave-8)*.18):wave>=6?1.13+(wave-6)*.115:wave===3?1.08:1;
@@ -417,22 +417,22 @@ function makeGame(seed=null){
   const ready=g.shots.filter(q=>q.at<=g.time);
   g.shots=g.shots.filter(q=>q.at>g.time);
   for(const q of ready){
-   if(q.kind==='gather'){sound(q.sound);continue;}
+   if(q.kind==='gather'){sound(q.sound,q);continue;}
    if(q.kind==='spell'){
     for(const e of g.enemies)if(e.hp>0&&dist(e,q)<1.56)hurt(e,q.damage);
-    sound('mageHit');
+    sound('mageHit',q);
    }else if(q.kind==='loose'){
     if(q.actor.hp<=0)continue;
     const {actor:a,target:e,type}=q;if(e.hp<=0)continue;
     const dur=type==='mage'?.28:.20;
     if(type==='fighter'||type==='worker'){
-     if(dist(a,e)<(type==='worker'?1.48:1.63)){g.fx.push({kind:'slash',x:e.x,z:e.z,until:g.time+.21});hurt(e,q.damage);sound(type==='worker'?'worker':'fighterHit');}
+     if(dist(a,e)<(type==='worker'?1.48:1.63)){g.fx.push({kind:'slash',x:e.x,z:e.z,until:g.time+.21});hurt(e,q.damage);sound(type==='worker'?'worker':'fighterHit',e);}
     }else{
      const kind=type==='mage'?'spell':'arrow';
      g.fx.push({kind,x:a.x,z:a.z,tx:e.x,tz:e.z,until:g.time+dur+(kind==='spell'?.23:.02)});
      g.shots.push({kind,at:g.time+dur,x:e.x,z:e.z,target:e,damage:q.damage*(kind==='arrow'&&types[e.type].fly?1.55:1)});
     }
-   }else if(q.target.hp>0){hurt(q.target,q.damage);sound('archerHit');}
+   }else if(q.target.hp>0){hurt(q.target,q.damage);sound('archerHit',q.target);}
   }
   const workers=g.units.filter(a=>a.type==='worker'&&a.hp>0),sites=new Map();
   const slot=(node,deposit,index)=>{
@@ -486,7 +486,7 @@ function makeGame(seed=null){
      a.work+=dt;
      if(!a.carry&&tree.resource!=='food'&&g.time-a.last>=.91){
       effectiveAt(a,tree);a.last=g.time;
-      g.shots.push({kind:'gather',sound:tree.resource==='stone'?'mine':Math.floor(g.time*.93+a.id)%2?'chop2':'chop',at:g.time+MOTION.worker[0]});
+      g.shots.push({kind:'gather',x:tree.x,z:tree.z,sound:tree.resource==='stone'?'mine':Math.floor(g.time*.93+a.id)%2?'chop2':'chop',at:g.time+MOTION.worker[0]});
      }
      if(!a.carry&&a.work>=(tree.resource==='food'?1.45:2.05)){
       a.carry=Math.min(10,tree.left);a.carryKind=tree.resource;tree.left-=a.carry;a.work=0;
@@ -494,7 +494,8 @@ function makeGame(seed=null){
       if(!tree.left&&!resourceList(tree.resource).some(t=>t.left>0))say(tree.resource==='food'?'採れる木の実がなくなった。':tree.resource==='stone'?'採れる岩がなくなった。':'伐採できる木がなくなった。',5);
      }else if(a.carry&&a.work>=.22){
       const amount=a.carry,resource=a.carryKind;a.carry=0;a.carryKind=null;a.work=0;g[resource]+=amount;
-      g.fx.push({kind:'wood',resource,x:LBase.x-.98,z:LBase.z,amount,until:g.time+1.0});sound('wood');
+      const dropAt={x:LBase.x-.98,z:LBase.z};
+      g.fx.push({kind:'wood',resource,...dropAt,amount,until:g.time+1.0});sound('wood',dropAt);
      }
     }else if(!a.carry)a.work=0;
     continue;
@@ -534,7 +535,7 @@ function makeGame(seed=null){
    if(a.cd>0)continue;
    a.cd=s.cd;a.last=g.time;
    g.shots.push({kind:'loose',type:a.type,actor:a,target,at:g.time+MOTION[a.type][0],damage:s.dmg});
-   sound(a.type);
+   sound(a.type,a);
   }
   for(const e of g.enemies){
    if(e.hp<=0)continue;
@@ -549,7 +550,7 @@ function makeGame(seed=null){
       v.hp=Math.max(0,v.hp-s.dmg);
       if(v.type==='worker')v.alert=e;
      }
-     g.fx.push({kind:'slash',x:e.x,z:e.z,until:g.time+.21});sound('bash');
+     g.fx.push({kind:'slash',x:e.x,z:e.z,until:g.time+.21});sound('bash',e);
     }
    }
    const nearby=[...g.units,...g.walls].filter(v=>v.hp>0);
@@ -810,13 +811,18 @@ function unlock(){
   }).catch(()=>{airDecoding=null;});
  }catch(_){}
 }
-function fx(t){
+// World-space impacts and gathering are localized to the view. UI, music
+// and ambience deliberately remain independent of the camera.
+function fx(t,at){
+ const fade=at?Math.max(0,Math.min(1,(20-Math.hypot(at.x-centerX,at.z-centerZ))/16)):1;
+ if(!fade)return;
  if(!actx||volume.se===0||actx.state!=='running'||!decoded[t==='mine'?'worker':t])return;
  const gap=t==='step'?.19:t==='defeat'?.33:.105;
- if(game.time-(lastAudio[t]??-9)<gap)return;
- lastAudio[t]=game.time;
+ const key=at?t+':'+Math.floor(at.x/4)+':'+Math.floor(at.z/4):t;
+ if(game.time-(lastAudio[key]??-9)<gap)return;
+ lastAudio[key]=game.time;
  const s=actx.createBufferSource(),gain=actx.createGain();
- gain.gain.value=t==='step'?.49:t==='defeat'?.51:t==='wood'?.53:1;
+ gain.gain.value=(t==='step'?.49:t==='defeat'?.51:t==='wood'?.53:1)*fade*fade*(3-2*fade);
  s.buffer=decoded[t==='mine'?'worker':t];s.connect(gain);gain.connect(bus);s.start();
 }
 game.call=fx;
@@ -870,7 +876,7 @@ function dialogOpen(title,body,options,id){
  hideBase();showAudio(false);if(wall){wall=false;wallDraft=null;fenceConfirm.hidden=true;}dialog=id;$('#dialogTitle').textContent=title;$('#dialogText').textContent=body;
  const a=$('#dialogActions');a.replaceChildren();
  for(const [label,fn,disabled=false] of options){
-  const b=document.createElement('button');b.textContent=label;b.disabled=disabled;if(!a.children.length)b.className='primary';
+  const b=document.createElement('button');b.textContent=label;b.disabled=disabled;if(id!=='reset'&&!a.children.length)b.className='primary';
   b.addEventListener('click',()=>{unlock();fn();sync()});a.append(b);
  }
  over.hidden=false;
