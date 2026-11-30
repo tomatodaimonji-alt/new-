@@ -30,8 +30,11 @@ header{height:56px;padding:8px 13px 6px;display:flex;align-items:center;justify-
 #production::-webkit-progress-bar{border-radius:4px;background:#27342e}
 #production::-webkit-progress-value{border-radius:4px;background:#eac579}
 #production::-moz-progress-bar{border-radius:4px;background:#eac579}
-#fenceConfirm{position:absolute;top:40px;left:50%;transform:translateX(-50%);display:flex;gap:6px;padding:5px;background:#172b20b3;border:1px solid #9db28a66;border-radius:10px;z-index:3}
-#fenceConfirm[hidden]{display:none}#fenceConfirm button{min-width:63px;height:30px;font-size:12px;font-weight:800}#confirmFence:not(:disabled){background:#c8dd9d;color:#213522}
+#fenceConfirm{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);display:flex;gap:6px;padding:5px;background:#172b20d9;border:1px solid #9db28a99;border-radius:10px;z-index:3;box-shadow:0 3px 12px #09150d60}
+#fenceConfirm.anchored{top:var(--py);left:var(--px);bottom:auto;transform:none}
+#fenceConfirm.anchored::after{content:'';position:absolute;bottom:-5px;left:var(--tail);width:8px;height:8px;transform:translateX(-50%) rotate(45deg);background:#24392b;border:solid #9db28a99;border-width:0 1px 1px 0;pointer-events:none}
+#fenceConfirm.anchored.flipped::after{bottom:auto;top:-5px;transform:translateX(-50%) rotate(225deg)}
+#fenceConfirm[hidden]{display:none}#fenceConfirm button{min-width:63px;height:38px;font-size:12px;font-weight:800}#confirmFence:not(:disabled){background:#c8dd9d;color:#213522}
 #soundPanel{position:absolute;right:9px;top:51px;z-index:4;width:min(265px,calc(100% - 18px));padding:10px 12px 9px;border:1px solid #9db28a99;border-radius:12px;background:#172b20d9;backdrop-filter:blur(3px);box-shadow:0 6px 19px #09150d66}
 #soundPanel[hidden]{display:none}#soundHead{display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:850}
 #soundClose{height:26px;width:27px}#soundPanel label{display:grid;grid-template-columns:37px 1fr 34px;align-items:center;gap:7px;font-size:12px;font-weight:800;min-height:39px}
@@ -46,7 +49,7 @@ header{height:56px;padding:8px 13px 6px;display:flex;align-items:center;justify-
 @media(max-height:650px){header{height:46px}.version{display:none}#stats{padding:4px 8px}}
 </style></head><body>
 <main id="app">
-<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 21</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button></div></header>
+<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 22</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button></div></header>
 <section id="stats" aria-label="資源"><div id="wood" class="stat"><span>木材</span><div><b>26</b></div></div><div id="stone" class="stat"><span>石材</span><div><b>0</b></div></div><div id="food" class="stat"><span>食料</span><div><b>0</b></div></div></section>
 <section id="field"><canvas id="floorView" aria-hidden="true"></canvas><canvas id="modelView" aria-hidden="true"></canvas><canvas id="board" aria-label="リネア村の戦場。本陣をタップしてユニットを生産"></canvas><div id="notice"></div><div id="fenceConfirm" aria-label="柵の設置" hidden><button id="cancelFence" type="button">やめる</button><button id="confirmFence" type="button">設置</button></div>
 <section id="basePanel" role="dialog" aria-label="本陣" hidden><div id="baseTop"><span>本陣</span><button id="baseClose" type="button" aria-label="閉じる">×</button></div><div id="train" aria-label="ユニットを生産"></div><div id="queue"><span id="queueLabel"></span><progress id="production" aria-label="ユニットの生産ゲージ" value="0" max="1" hidden></progress></div></section></section>
@@ -1086,16 +1089,31 @@ for(const [id,name,asset] of [['wood','木柵','fence'],['stone','石柵','rock'
  b.append(im,label,price);T.append(b);buildCtr[id]=b;
  b.addEventListener('click',()=>{unlock();wall=id;wallDraft=null;select=null;hideBase();sync()});
 }
-const fenceConfirm=$('#fenceConfirm');
+const fenceConfirm=$('#fenceConfirm'),confirmFence=$('#confirmFence');
+function placeFencePanel(){
+ if(fenceConfirm.hidden||!vp)return;
+ const point=wallDraft&&P(wallDraft.x,wallDraft.z);
+ const target=point&&point[0]>=0&&point[0]<=vp.w&&point[1]>=0&&point[1]<=vp.h;
+ fenceConfirm.classList.toggle('anchored',Boolean(target));
+ confirmFence.hidden=!target;
+ if(!target)return;
+ const [x,y]=point,w=fenceConfirm.offsetWidth,h=fenceConfirm.offsetHeight,m=8;
+ const left=Math.max(m,Math.min(vp.w-w-m,x-w*.5)),gap=Math.max(20,1.15*vp.s);
+ const below=y-gap-h<38,top=below?Math.min(vp.h-h-m,y+gap):y-gap-h;
+ fenceConfirm.classList.toggle('flipped',below);
+ fenceConfirm.style.setProperty('--px',Math.round(left)+'px');
+ fenceConfirm.style.setProperty('--py',Math.round(Math.max(m,top))+'px');
+ fenceConfirm.style.setProperty('--tail',Math.round(Math.max(10,Math.min(w-10,x-left)))+'px');
+}
 function syncFenceControls(){
  fenceConfirm.hidden=!wall;
  if(!wall)return;
- const valid=Boolean(wallDraft&&game.canBuild(wallDraft.x,wallDraft.z,wall));
- $('#confirmFence').disabled=!valid;$('#cancelFence').disabled=false;
+ confirmFence.disabled=!(wallDraft&&game.canBuild(wallDraft.x,wallDraft.z,wall));
+ placeFencePanel();
 }
 function cancelPlacement(){wall=false;wallDraft=null;sync();}
 $('#cancelFence').addEventListener('click',cancelPlacement);
-$('#confirmFence').addEventListener('click',()=>{
+confirmFence.addEventListener('click',()=>{
  if(!wall||!wallDraft)return;
  unlock();if(game.build(wallDraft.x,wallDraft.z,wall)){cancelPlacement();saveLocalMatch();}else sync();
 });
@@ -1200,7 +1218,7 @@ function cameraFrame(skipPanel=false){
  vp.x=vp.w*.5-(CA*centerX-SA*centerZ)*vp.s;
  vp.y=vp.h*.505-(SA*centerX+CA*centerZ)*SE*vp.s;
  landDirty=true;memoryDirty=true;propClip=null;
- if(!skipPanel)placeBasePanel();
+ if(!skipPanel){placeBasePanel();placeFencePanel();}
 }
 function resize(){
  const b=field.getBoundingClientRect(),d=Math.min(2,devicePixelRatio||1);
