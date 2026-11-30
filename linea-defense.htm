@@ -30,6 +30,8 @@ header{height:56px;padding:8px 13px 6px;display:flex;align-items:center;justify-
 #production::-webkit-progress-bar{border-radius:4px;background:#27342e}
 #production::-webkit-progress-value{border-radius:4px;background:#eac579}
 #production::-moz-progress-bar{border-radius:4px;background:#eac579}
+#fenceConfirm{position:absolute;top:40px;left:50%;transform:translateX(-50%);display:flex;gap:6px;padding:5px;background:#172b20b3;border:1px solid #9db28a66;border-radius:10px;z-index:3}
+#fenceConfirm[hidden]{display:none}#fenceConfirm button{min-width:63px;height:30px;font-size:12px;font-weight:800}#confirmFence:not(:disabled){background:#c8dd9d;color:#213522}
 #soundPanel{position:absolute;right:9px;top:51px;z-index:4;width:min(265px,calc(100% - 18px));padding:10px 12px 9px;border:1px solid #9db28a99;border-radius:12px;background:#172b20d9;backdrop-filter:blur(3px);box-shadow:0 6px 19px #09150d66}
 #soundPanel[hidden]{display:none}#soundHead{display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:850}
 #soundClose{height:26px;width:27px}#soundPanel label{display:grid;grid-template-columns:37px 1fr 34px;align-items:center;gap:7px;font-size:12px;font-weight:800;min-height:39px}
@@ -44,9 +46,9 @@ header{height:56px;padding:8px 13px 6px;display:flex;align-items:center;justify-
 @media(max-height:650px){header{height:46px}.version{display:none}#stats{padding:4px 8px}}
 </style></head><body>
 <main id="app">
-<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 16</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button><button class="mini reset" id="reset" type="button">初期化</button></div></header>
+<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 17</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button><button class="mini reset" id="reset" type="button">初期化</button></div></header>
 <section id="stats" aria-label="資源"><div id="wood" class="stat"><span>木材</span><div><b>26</b></div></div><div id="stone" class="stat"><span>石材</span><div><b>0</b></div></div><div id="food" class="stat"><span>食料</span><div><b>0</b></div></div></section>
-<section id="field"><canvas id="floorView" aria-hidden="true"></canvas><canvas id="modelView" aria-hidden="true"></canvas><canvas id="board" aria-label="リネア村の戦場。本陣をタップしてユニットを生産"></canvas><div id="notice"></div>
+<section id="field"><canvas id="floorView" aria-hidden="true"></canvas><canvas id="modelView" aria-hidden="true"></canvas><canvas id="board" aria-label="リネア村の戦場。本陣をタップしてユニットを生産"></canvas><div id="notice"></div><div id="fenceConfirm" aria-label="柵の設置" hidden><button id="cancelFence" type="button">やめる</button><button id="confirmFence" type="button">設置</button></div>
 <section id="basePanel" role="dialog" aria-label="本陣" hidden><div id="baseTop"><span>本陣</span><button id="baseClose" type="button" aria-label="閉じる">×</button></div><div id="train" aria-label="ユニットを生産"></div><div id="queue"><span id="queueLabel"></span><progress id="production" aria-label="ユニットの生産ゲージ" value="0" max="1" hidden></progress></div></section></section>
 <section id="soundPanel" role="dialog" aria-label="音量" hidden>
 <div id="soundHead"><span>音量</span><button id="soundClose" type="button" aria-label="閉じる">×</button></div>
@@ -94,6 +96,7 @@ const fruits=[
  [34.6,17.1,50],[34.7,35.8,48],[9.7,19.4,60],[39.4,25.1,50],
  [18.5,11.7,52],[27.8,41.2,60],[14.2,28.2,50],[38.0,12.9,46]
 ].map(([x,z,stock],id)=>({x,z,stock,id,k:.87+id%3*.10,key:'berry'}));
+const FENCE_AXES=[[1,0],[0,1],[-1,0],[0,-1]];
 const MOTION={worker:[.337,.730],fighter:[.327,.686],archer:[.295,.620],mage:[.221,.499],builder:[.190,.415]};
 const units={
  worker:{name:'村人',cost:30,hp:43,speed:1.62,train:4.4,sight:3.5,color:'#d9bd75',note:'伐採と運搬'},
@@ -240,12 +243,28 @@ function makeGame(seed=null){
   if(!changed)return false;
   sound('click');return true;
  };
- g.build=(x,z,material='wood')=>{
+ g.canBuild=(x,z,material='wood')=>{
   if(material!=='wood'&&material!=='stone')return false;
-  const b=g.units.filter(a=>a.type==='builder').sort((a,b)=>dist(a,{x,z})-dist(b,{x,z}))[0];
-  if(!b||g[material]<16||g.walls.length>=7||x<.7||x>MAP.w-.7||z<1||z>MAP.h-.8||insideVillageBuilding(x,z)||dist({x,z},LBase)<1.55||
-    g.walls.some(w=>dist(w,{x,z})<1.08)||resourceList().some(w=>w.left>0&&dist(w,{x,z})<.98)||g.enemies.some(e=>dist(e,{x,z})<.74))return false;
-  const hp=material==='stone'?143:78;g[material]-=16;g.walls.push({x,z,hp,max:hp,material});b.hold=freePoint({x,z:z+.65},g.units.filter(a=>a!==b&&a.type!=='worker').map(a=>a.hold))??b.hold;say(material==='stone'?'石柵を置いた。':'木柵を置いた。');sound('build');return true;
+  const point={x,z};
+  return g.phase==='going'&&g.units.some(a=>a.type==='builder'&&a.hp>0)&&g[material]>=16&&g.walls.length<7&&
+   x>=.7&&x<=MAP.w-.7&&z>=1&&z<=MAP.h-.8&&g.isVisible(x,z)&&!insideVillageBuilding(x,z)&&dist(point,LBase)>=1.55&&
+   !g.walls.some(w=>w.hp>0&&dist(w,point)<.88)&&!resourceList().some(w=>w.left>0&&dist(w,point)<.98)&&
+   !g.enemies.some(e=>e.hp>0&&dist(e,point)<.74);
+ };
+ g.fenceDirections=(wall,list=g.walls)=>{
+  let sides=FENCE_AXES.flatMap(([x,z],i)=>list.some(w=>w!==wall&&w.hp>0&&
+    Math.abs(w.x-wall.x-x)<.04&&Math.abs(w.z-wall.z-z)<.04)?[i]:[]);
+  if(sides.length===0)return [0,2];
+  if(sides.length===1)sides=[sides[0],(sides[0]+2)%4].sort((a,b)=>a-b);
+  return sides;
+ };
+ g.build=(x,z,material='wood')=>{
+  if(!g.canBuild(x,z,material))return false;
+  const b=g.units.filter(a=>a.type==='builder'&&a.hp>0).sort((a,b)=>dist(a,{x,z})-dist(b,{x,z}))[0];
+  const hp=material==='stone'?143:78;
+  g[material]-=16;g.walls.push({x,z,hp,max:hp,material});
+  b.hold=freePoint({x,z:z+.65},g.units.filter(a=>a!==b&&a.type!=='worker').map(a=>a.hold))??b.hold;
+  say(material==='stone'?'石柵を置いた。':'木柵を置いた。');sound('build');return true;
  };
  g.damageBase=n=>{
   g.hp=Math.max(0,g.hp-n);
@@ -613,6 +632,25 @@ const BERRY_SHAPES=[0,1].map(v=>{
  }
  return faces;
 });
+const FENCE_MESH=(()=>{
+ const out={};
+ const box=(faces,x0,x1,y0,y1,z0,z1,rgb)=>{
+  const p=[[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]];
+  for(const [a,b,c,d,shade] of [[0,1,2,3,.78],[1,5,6,2,.68],[5,4,7,6,.85],[4,0,3,7,.90],[3,2,6,7,1.1],[0,4,5,1,.57]]){
+   const col=rgb.map(x=>Math.min(255,Math.round(x*shade)));
+   faces.push({p:[p[a],p[b],p[c]],c:col},{p:[p[a],p[c],p[d]],c:col});
+  }
+ };
+ const wood=[141,96,56],rail=[148,107,66],stone=[127,136,133];
+ const wp=[],wa=[],sp=[],sa=[];
+ box(wp,-.105,.105,0,.58,-.105,.105,wood);box(wp,-.117,.117,.54,.625,-.117,.117,[157,114,67]);
+ for(const h of [.17,.39])box(wa,.06,.531,h,h+.09,-.057,.057,rail);
+ box(wa,.29,.364,0,.52,-.075,.075,wood);
+ box(sp,-.142,.142,0,.46,-.147,.147,stone);box(sp,-.173,.173,.46,.53,-.171,.171,[143,150,143]);
+ box(sa,.09,.531,0,.155,-.126,.126,[106,115,111]);box(sa,.085,.531,.14,.31,-.111,.111,stone);
+ box(sa,.098,.531,.30,.42,-.119,.119,[144,149,141]);
+ return {woodFencePost:wp,woodFenceArm:wa,stoneFencePost:sp,stoneFenceArm:sa};
+})();
 function createVillageRenderer(canvas,packed){
  const gl=canvas.getContext('webgl',{alpha:true,depth:true,antialias:true,premultipliedAlpha:true});
  if(!gl||typeof DecompressionStream==='undefined')return null;
@@ -700,6 +738,7 @@ function createVillageRenderer(canvas,packed){
    };
    ROCK_SHAPES.forEach((faces,i)=>putShape(faces,'outcrop'+i));
    BERRY_SHAPES.forEach((faces,i)=>putShape(faces,'berry'+i));
+   for(const [key,faces] of Object.entries(FENCE_MESH))putShape(faces,key);
    if(p!==buf.length||gl.getError()!==gl.NO_ERROR)throw Error('Mesh upload failed');
    pool.count=assets.size;pool.ready=true;
   }catch(e){pool.error=String(e);}
@@ -712,7 +751,7 @@ let live3d=null;
 try{live3d=createVillageRenderer(modelView,LIVE_MESH);}catch(e){console.warn(e);}
 const over=$('#overlay'),T=$('#train'),basePanel=$('#basePanel');
 const art={},costCtr={},buildCtr={};
-let game=makeGame(),actx=null,bus=null,bgBus=null,bgSource=null,bgDecoding=null,airBus=null,airSource=null,airDecoding=null,select=null,wall=false,waiting=true,dialog='',vp,stamp=performance.now(),hudAt=-9;
+let game=makeGame(),actx=null,bus=null,bgBus=null,bgSource=null,bgDecoding=null,airBus=null,airSource=null,airDecoding=null,select=null,wall=false,wallDraft=null,waiting=true,dialog='',vp,stamp=performance.now(),hudAt=-9;
 const copy=function(){
  for(const [id,v] of Object.entries(ASSET)){
   const im=new Image();im.src='data:image/png;base64,'+v[4];art[id]={im,v:v.slice(0,4)};
@@ -796,10 +835,23 @@ for(const [id,name,asset] of [['wood','木柵','fence'],['stone','石柵','rock'
  im.alt='';im.src=art[asset].im.src;label.className='name';label.textContent=name;
  price.className='price';price.textContent=(id==='stone'?'石 ':'木 ')+'16';
  b.append(im,label,price);T.append(b);buildCtr[id]=b;
- b.addEventListener('click',()=>{unlock();wall=id;select=null;hideBase();sync()});
+ b.addEventListener('click',()=>{unlock();wall=id;wallDraft=null;select=null;hideBase();sync()});
 }
+const fenceConfirm=$('#fenceConfirm');
+function syncFenceControls(){
+ fenceConfirm.hidden=!wall;
+ if(!wall)return;
+ const valid=Boolean(wallDraft&&game.canBuild(wallDraft.x,wallDraft.z,wall));
+ $('#confirmFence').disabled=!valid;$('#cancelFence').disabled=false;
+}
+function cancelPlacement(){wall=false;wallDraft=null;sync();}
+$('#cancelFence').addEventListener('click',cancelPlacement);
+$('#confirmFence').addEventListener('click',()=>{
+ if(!wall||!wallDraft)return;
+ unlock();if(game.build(wallDraft.x,wallDraft.z,wall))cancelPlacement();else sync();
+});
 function hideBase(){basePanel.hidden=true;}
-function showBase(){wall=false;select=null;basePanel.hidden=false;sync();placeBasePanel();}
+function showBase(){wall=false;wallDraft=null;select=null;basePanel.hidden=false;sync();placeBasePanel();}
 function placeBasePanel(){
  if(basePanel.hidden||!vp)return;
  const [x,y]=P(LBase.x,LBase.z),top=y-vp.s*2.60-9;
@@ -815,7 +867,7 @@ function placeBasePanel(){
 new ResizeObserver(placeBasePanel).observe(basePanel);
 $('#baseClose').addEventListener('click',()=>{hideBase();sync();});
 function dialogOpen(title,body,options,id){
- hideBase();showAudio(false);dialog=id;$('#dialogTitle').textContent=title;$('#dialogText').textContent=body;
+ hideBase();showAudio(false);if(wall){wall=false;wallDraft=null;fenceConfirm.hidden=true;}dialog=id;$('#dialogTitle').textContent=title;$('#dialogText').textContent=body;
  const a=$('#dialogActions');a.replaceChildren();
  for(const [label,fn,disabled=false] of options){
   const b=document.createElement('button');b.textContent=label;b.disabled=disabled;if(!a.children.length)b.className='primary';
@@ -828,7 +880,7 @@ function welcome(){
  dialogOpen('リネア防衛隊','村人は木材・石材・木の実を採って本陣へ運びます。資源は採り尽くすと消えます。本陣をタップして、最初の村人を無料で生産しましょう。木材で兵を増やし、村を守ります。',[['防衛を始める',()=>{waiting=false;game.pause=false;hide()}]],'intro');
 }
 function restart(){
- game=makeGame();game.call=fx;stamp=performance.now();hudAt=-9;lastAudio={};wall=false;select=null;waiting=false;
+ game=makeGame();game.call=fx;stamp=performance.now();hudAt=-9;lastAudio={};wall=false;select=null;waiting=false;wallDraft=null;
  centerX=LBase.x;centerZ=LBase.z;yaw=INITIAL_YAW;zoom=2;hideBase();hide();cameraFrame();
 }
 function confirmReset(){
@@ -864,7 +916,8 @@ function sync(){
  $('#queueLabel').textContent=work?'生産中 '+units[work.type].name+(work.waiting.length?' › '+work.waiting.map(id=>units[id].name).join(' › '):''):'生産待ちなし';
  gauge.hidden=!work;gauge.value=work?.progress??0;
  const id=typeof select==='number'?game.units.find(a=>a.id===select)?.type:select;
- const caption=wall?(wall==='stone'?'石柵':'木柵')+'を置く場所をタップ':id?(id==='worker'?'村人：地面で移動、資源で採集、敵で攻撃':units[id].name+'：移動先をタップ'):game.noticeUntil>game.time?game.notice:'';
+ syncFenceControls();
+ const caption=wall?(wallDraft?(game.canBuild(wallDraft.x,wallDraft.z,wall)?'ここに設置、または別のマスをタップ':'このマスには置けない'):(wall==='stone'?'石柵':'木柵')+'を置くマスをタップ'):id?(id==='worker'?'村人：地面で移動、資源で採集、敵で攻撃':units[id].name+'：移動先をタップ'):game.noticeUntil>game.time?game.notice:'';
  const note=$('#notice');
  if(note.dataset.text!==caption){note.dataset.text=caption;note.replaceChildren();if(caption){const s=document.createElement('span');s.textContent=caption;note.append(s)}}
  if(game.phase!=='going')result();
@@ -970,14 +1023,17 @@ function stampArt(key,x,z,k=1,rise=0){
 }
 function paintLandmarkProp(a,berries,brightness){
  const shapes=berries?BERRY_SHAPES:ROCK_SHAPES,variant=a.id%shapes.length;
- const key=(berries?'berry':'outcrop')+variant,angle=a.id*2.39996+.20,k=a.k;
- if(live3d?.ready&&live3d.draw(key,a.x,a.z,k,0,angle,brightness,true))return;
+ paintMesh(a,shapes[variant],(berries?'berry':'outcrop')+variant,a.id*2.39996+.20,brightness,true);
+}
+function paintMesh(a,faces,key,angle,brightness,clip=false){
+ const k=a.k??1;
+ if(live3d?.ready&&live3d.draw(key,a.x,a.z,k,0,angle,brightness,clip))return;
  const cos=Math.cos(angle),sin=Math.sin(angle);
  const project=([u,y,v])=>{
   const x=a.x+(u*cos-v*sin)*k,z=a.z+(u*sin+v*cos)*k,h=y*k,[px,py]=P(x,z);
   return [px,py-h*CE*vp.s,(SA*x+CA*z)*CE+h*SE];
  };
- const flat=shapes[variant].map(f=>{
+ const flat=faces.map(f=>{
   const p=f.p.map(project);return {p,c:f.c,depth:p.reduce((v,pt)=>v+pt[2],0)};
  }).sort((a,b)=>a.depth-b.depth);
  for(const {p,c} of flat){
@@ -1051,13 +1107,19 @@ function sceneryClip(){
  }
  return propClip;
 }
-function buildingName(p,name,lift){
- const [x,y]=P(p.x,p.z),ay=y-lift*vp.s;
- const size=p.material?9:11;
- g.font='850 '+size+'px system-ui,sans-serif';
- const width=Math.ceil(g.measureText(name).width)+12;
- g.fillStyle='rgba(20,40,28,.65)';g.beginPath();g.roundRect(x-width/2,ay-size*.87,width,size+4,4);g.fill();
- text(name,x,ay+1,size,'#f4e7cb');
+function drawFence(w){
+ const key=(w.material==='stone'?'stone':'wood')+'Fence';
+ paintMesh(w,FENCE_MESH[key+'Post'],key+'Post',0,1);
+ for(const side of game.fenceDirections(w)){
+  paintMesh(w,FENCE_MESH[key+'Arm'],key+'Arm',side*Math.PI/2,1);
+ }
+}
+function drawFencePreview(){
+ if(!wall||!wallDraft)return;
+ const {x,z}=wallDraft,valid=game.canBuild(x,z,wall);
+ path(floorG,[[x-.5,z-.5],[x+.5,z-.5],[x+.5,z+.5],[x-.5,z+.5]]);
+ floorG.closePath();floorG.fillStyle=valid?'#bfe88a70':'#e5827d66';floorG.fill();
+ floorG.lineWidth=2;floorG.strokeStyle=valid?'#d7f6ad':'#ffc1b6';floorG.stroke();
 }
 function drawSight(){
  const a=game.units.find(u=>u.id===select&&u.hp>0);
@@ -1074,7 +1136,7 @@ function render(){
  const {d,w,h,s}=vp;
  if(landDirty){paintLand();landDirty=false;}
  const view=game.sightSources(),visible=p=>game.isVisible(p.x,p.z,view);
- drawGround(view);drawSight();
+ drawGround(view);drawSight();drawFencePreview();
  g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,board.width,board.height);g.setTransform(d,0,0,d,0,0);
  const has3d=live3d?.ready===true;
  if(has3d)live3d.open(vp,CA,SA,SE,CE,memoryWorld,visionRevision);
@@ -1107,12 +1169,9 @@ function render(){
   }
   if(a.t==='wall'){
    oval(a.x,a.z,.52,'#16271b77');
-   if(a.material==='stone'){
-    if(has3d){live3d.draw('rock',a.x,a.z,1.11);live3d.draw('rock',a.x+.04,a.z-.037,.81,.27);}
-    else stampArt('rock',a.x,a.z,1.23);
-   }else if(has3d)live3d.draw('fence',a.x,a.z,1.03);else stampArt('fence',a.x,a.z,1.03);
+   drawFence(a);
    if(a.hp<a.max)health(a,.88,18,a.material==='stone'?'#d4e4e6':'#e0c077');
-   buildingName(a,a.material==='stone'?'石柵':'木柵',.16);continue;
+   continue;
   }
   const tick=game.time,age=tick-a.last;
   if(a.t==='unit'){
@@ -1146,7 +1205,6 @@ function render(){
  health({...LBase,hp:game.hp,max:game.maxHP},2.60+6/s,36,baseHealth<=.25?'#ef866c':baseHealth<=.55?'#ebc775':'#aed983',3);
  const buildProgress=game.production();
  if(buildProgress)health({...LBase,hp:buildProgress.progress,max:1},2.60+12/s,31,'#edcb88',2.2);
- buildingName(LBase,'本陣',.36);
  for(const e of game.fx){
   if(!visible(e)||(e.tx!==undefined&&!visible({x:e.tx,z:e.tz})))continue;
   const [x,y]=P(e.x,e.z);
@@ -1193,7 +1251,7 @@ function mapTap(ev){
   if(foe&&game.attackOrder(select,foe.id)){select=null;sync();return;}
  }
  if(!wall&&hitsHQ(xp,yp)){showBase();return;}
- if(wall){if(game.isVisible(Math.round(x),Math.round(z))&&game.build(Math.round(x),Math.round(z),wall))wall=false;else{game.notice='ここには柵を置けない';game.noticeUntil=game.time+2;}sync();return}
+ if(wall){wallDraft=x>=0&&x<MAP.w&&z>=0&&z<MAP.h?{x:Math.floor(x)+.5,z:Math.floor(z)+.5}:null;sync();return;}
  const list=game.units.map(a=>{const [u,v]=P(a.x,a.z);return [a,Math.hypot(u-xp,v-vp.s*.48-yp)]}).sort((a,b)=>a[1]-b[1]);
  if(select!=null&&game.order(select,x,z)){select=null;sync();return}
  if(list[0]?.[1]<17){select=list[0][0].id;sync();return}
