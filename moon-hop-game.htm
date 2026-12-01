@@ -92,13 +92,40 @@ function rigLeg(root,goal,upper,lower,side){
  const x=dx/d0,y=dy/d0,a=(upper*upper-lower*lower+len*len)/(2*len),b=Math.sqrt(Math.max(0,upper*upper-a*a))*side;
  return [root,[root[0]+x*a+y*b,root[1]+y*a-x*b],[root[0]+x*len,root[1]+y*len]];
 }
-function drawRigid(ctx,sheet,width,height,{hop,walk,step,attack,impact,facing}){
- const gait=walk?Math.sin(Math.PI*hop)*(step%2?1:-1):0;
+const GAIT_SWITCH=.59,NEAR_START=-.20,FAR_START=.27,SOLE_PLANE=738;
+const blendStep=t=>t*t*(3-2*t);
+function gaitProfile(p){
+ const first=p<GAIT_SWITCH;
+ const u=first?clamp(p/GAIT_SWITCH):clamp((p-GAIT_SWITCH)/(1-GAIT_SWITCH));
+ return {support:first?1:0,track:first?FAR_START:NEAR_START+1,
+  feet:[NEAR_START+(first?blendStep(u):1),FAR_START+(first?0:blendStep(u))],
+  lift:[first?Math.sin(u*Math.PI)*47:0,first?0:Math.sin(u*Math.PI)*41]};
+}
+function plantGeometry(progress,scale,walking){
+ const profile=gaitProfile(progress),roots=[[66,486],[120,483]],lengths=[[114,106],[111,108]];
+ const soleOffsets=[[5.8,39.1],[12.7,39.4]];
+ const targets=profile.feet.map((off,i)=>[
+  97+(off-progress)*scale-soleOffsets[i][0],
+  SOLE_PLANE-soleOffsets[i][1]-(walking?profile.lift[i]:0)
+ ]);
+ let drop=0;
+ for(let i=0;i<2;i++){
+  const dx=targets[i][0]-roots[i][0],max=lengths[i][0]+lengths[i][1]-1.25;
+  const reach=Math.sqrt(Math.max(1,max*max-dx*dx));
+  drop=Math.max(drop,targets[i][1]-roots[i][1]-reach);
+ }
+ // Move the hip only as far as needed, so no leg is lengthened to reach.
+ drop=Math.min(24,Math.max(0,drop));
+ const joints=roots.map((r,i)=>rigLeg(r,[targets[i][0],targets[i][1]-drop],...lengths[i],1));
+ return {joints,drop,profile,soleOffsets};
+}
+
+function drawRigid(ctx,sheet,width,height,{hop,walk,step,attack,impact,facing,rigScale}){
+ const gait=walk?Math.sin(Math.PI*2*hop):0;
  const pre=attack>=0&&attack<80,fire=impact>=0&&impact<175;
  const punch=pre?-Math.sin(Math.PI*clamp(attack/80))*.46:fire?(1-clamp(impact/175))**1.3:0;
  rigidMode=(pre||fire)?'punch':walk?'walk':'rest';
- const frontLeg=rigLeg([66,486],[48+gait*45,702-Math.max(0,gait)*19],114,106,1);
- const rearLeg=rigLeg([120,483],[118-gait*43,699-Math.max(0,-gait)*20],111,108,1);
+ const reach=plantGeometry(hop,rigScale,walk),[frontLeg,rearLeg]=reach.joints;
  const nearShoulder=[39,267],farShoulder=[138,267];
  const uNear=.075-gait*.30+punch*1.04,
        lNear=-.115-gait*.33+punch*2.04,
@@ -113,6 +140,7 @@ function drawRigid(ctx,sheet,width,height,{hop,walk,step,attack,impact,facing}){
  ].map(([a,b])=>Math.abs(a-b)));
  ctx.save();ctx.translate(-width*.50,-height);ctx.scale(width/194,height/760);
  if(facing<0){ctx.translate(194,0);ctx.scale(-1,1);}
+ ctx.translate(0,reach.drop);
  let shade=skinPatterns.get(ctx);if(!shade&&skinStock.naturalWidth){shade=ctx.createPattern(skinStock,'repeat');skinPatterns.set(ctx,shade);}
  const denim=ctx.createLinearGradient(37,427,160,509);
  denim.addColorStop(0,'#396372');denim.addColorStop(1,'#233f4e');
@@ -164,26 +192,28 @@ function drawRigid(ctx,sheet,width,height,{hop,walk,step,attack,impact,facing}){
  else ctx.drawImage(sheet,0,0,sheet.naturalWidth,222,0,0,194,222);
  arm(nearShoulder,midN,endN,lNear,false);
  ctx.restore();
+ const id=reach.profile.support,foot=reach.joints[id][2],o=reach.soleOffsets[id];
+ const worldX=foot[0]+o[0],worldY=foot[1]+o[1]+reach.drop;
+ return {x:facing>0?worldX:194-worldX,y:worldY,support:id,track:reach.profile.track};
 }
 
-const POSE_SCALE=.49,poseFrames=new Map();let soleTarget=0,floorLine=0,faceMirrored=false;
+const POSE_SCALE=.49,poseFrames=new Map();let soleTarget=0,floorLine=0,faceMirrored=false,plantWorld=null,plantSide=null,travelFraction=0;
 const poseCacheCounts={build:0,reuse:0};
-function bakedPose(sheet,facing,hop,walking,step,attack,impact){
- const t=walking?Math.round(hop*12):0,wind=attack>=0&&attack<80?Math.min(3,Math.floor(attack/20)):-1;
+function bakedPose(sheet,facing,hop,walking,step,attack,impact,rigScale){
+ const raw=walking?Math.round(hop*22)/22:0;
+ const t=walking?(hop<GAIT_SWITCH?Math.min(raw,GAIT_SWITCH-.0001):Math.max(raw,GAIT_SWITCH)):0;
+ const qScale=Math.round(rigScale*2)/2;
+ const wind=attack>=0&&attack<80?Math.min(3,Math.floor(attack/20)):-1;
  const strike=impact>=0&&impact<175?Math.min(9,Math.floor(impact/17.5)):-1;
- const key=[facing,t,walking?step%2:0,wind,strike,!!(skinStock.naturalWidth&&seamRight.naturalWidth)].join(',');
+ const key=[facing,t,walking?1:0,wind,strike,qScale,!!(skinStock.naturalWidth&&seamRight.naturalWidth)].join(',');
  let f=poseFrames.get(key);if(f){poseCacheCounts.reuse++;return f;}
  const pose=document.createElement('canvas');pose.width=236;pose.height=397;
  const p=pose.getContext('2d',{willReadFrequently:true});
  p.setTransform(POSE_SCALE,0,0,POSE_SCALE,118,380);
- drawRigid(p,sheet,194,760,{hop:t/12,walk:walking,step,attack:wind<0?-1:wind*20+10,impact:strike<0?-1:strike*17.5,facing});
- const alpha=p.getImageData(0,0,pose.width,pose.height).data;
- let soleY=pose.height-1,soleX=118,count=0,sum=0;
- for(;soleY>0&&!count;soleY--){
-  for(let x=0;x<pose.width;x++)if(alpha[(soleY*pose.width+x)*4+3]>135){sum+=x+.5;count++;}
- }
- if(count)soleX=sum/count;
- f={pose,soleX,soleY:soleY+1.72};
+ const planted=drawRigid(p,sheet,194,760,{hop:t,walk:walking,step,attack:wind<0?-1:wind*20+10,impact:strike<0?-1:strike*17.5,facing,rigScale:qScale});
+ const fX=118+(planted.x-97)*POSE_SCALE;
+ const fY=380+(planted.y-760)*POSE_SCALE;
+ f={pose,soleX:fX,soleY:fY,track:planted.track,t,support:planted.support};
  if(poseFrames.size>=88)poseFrames.delete(poseFrames.keys().next().value);
  poseFrames.set(key,f);poseCacheCounts.build++;
  return f;
@@ -196,17 +226,23 @@ function drawPaper(now,foot,height){
  faceMirrored=paperFacing<0;
  const sheet=TO_RIGHT;if(!sheet.naturalWidth){lastProjectedPose=null;return;}
  const moving=hop<1;idlePose=Math.sin(now*.0036);
- const bounceTilt=moving?Math.sin(hop*Math.PI*2)*.012:(turn>=1?idlePose*.017:0);
+ const bounceTilt=moving?0:(turn>=1?idlePose*.011:0);
  const impact=clamp((now-lastImpact)/105),kick=impact<1?Math.sin(Math.PI*impact)*height*.022:0;
  const phase=turn<.40?.45*Math.sin(turn/.40*Math.PI*.5):turn<.60?.45+(turn-.40)*.5:1-.45*Math.sin((1-turn)/.40*Math.PI*.5);
  const yaw=Math.PI*phase,side=direction*Math.sin(yaw);
  turnWidth=Math.abs(Math.cos(yaw));
- limbSwing=moving?Math.sin(hop*Math.PI)*(stepCount%2?1:-1):0;gaitFrame=Math.round(4+4*limbSwing);
+ const stride=moving?clamp((scroll-scroll0)*direction):0;
+ travelFraction=stride;
+ limbSwing=moving?Math.sin(Math.PI*2*stride):0;gaitFrame=Math.round(4+4*limbSwing);
  const attack=now-lastWindup,hit=now-lastImpact;
  rigidMode=(attack>=0&&attack<80||hit>=0&&hit<175)?'punch':moving?'walk':'rest';
- const f=bakedPose(sheet,paperFacing,hop,moving,stepCount,attack,hit);
+ const f=bakedPose(sheet,paperFacing,stride,moving,stepCount,attack,hit,tile()*760/height);
  const k=height/(760*POSE_SCALE);
- const x=avatarX()+kick*direction+(f.soleX-f.pose.width*.5)*k*Math.max(.022,turnWidth);
+ const x=moving
+  ?avatarX()+direction*(f.track-stride)*tile()
+  :avatarX()+kick*direction+(f.soleX-f.pose.width*.5)*k*Math.max(.022,turnWidth);
+ plantWorld=moving?scroll+(x-avatarX())/tile():null;
+ plantSide=moving?f.support:null;
  const dx=-f.soleX*k,dy=-f.soleY*k,dw=f.pose.width*k,dh=f.pose.height*k;
  paperPen.save();paperPen.translate(x,foot);paperPen.rotate(bounceTilt+side*.032);
  const fade=turn<1?clamp((turnWidth-.075)/.125):1;
@@ -314,7 +350,11 @@ function startStepOrWindup(now){
  flushFoot(now);
  if(!queuedTaps.length||pendingHit||now<readyAt)return;
  const dir=queuedTaps.shift();
- if(dir!==direction){fromDirection=direction;direction=dir;turnAt=now;}
+ if(dir!==direction){
+  fromDirection=direction;direction=dir;turnAt=now;
+  // Finish turning before the grounded gait starts in the new direction.
+  if(pos+dir>=TRACK_START&&pos+dir<=TRACK_END){queuedTaps[0]=dir;readyAt=now+PAPER_TURN;return;}
+ }
  const enemy=enemyAt(targetId);
  if(dir>0&&enemy-pos<=1){pendingHit={id:targetId,x:enemy,time:now+HIT_WINDUP};lastWindup=now}
  else{
@@ -323,8 +363,8 @@ function startStepOrWindup(now){
    if(now===turnAt)readyAt=now+PAPER_TURN;
    return;
   }
-  hopAt=now;scroll0=scroll;scrollAt=now;pos=next;metres.textContent=pos;
-  stepCount++;steps.textContent=stepCount;footAt=now+132;
+  hopAt=now;scroll0=pos;scrollAt=now;pos=next;metres.textContent=pos;
+  stepCount++;steps.textContent=stepCount;footAt=now+MOVE_INTERVAL*.572;
   readyAt=now+MOVE_INTERVAL;
  }
 }
@@ -683,7 +723,9 @@ const meadow=(()=>{
    }
    const constant=t=>()=>t;
    const soil=constant(0),yRoad=constant(.003);
-   const qFar=constant(4.8),qStop=constant(-5.35);
+   const qFar=constant(4.8);
+   const below=(h-y+16)/tileWidth,reachGround=below*6.8/(below*.84+6.8*.37);
+   const qStop=constant(-Math.min(7.75,Math.max(5.35,reachGround)));
    const green=c.createLinearGradient(0,y-125*u,w*.20,y+280*u);
    green.addColorStop(0,'#91ac71');green.addColorStop(.46,'#81a361');green.addColorStop(1,'#719455');
    board(lo,hi,qStop,qFar,soil,soil,green);
@@ -886,7 +928,7 @@ function render(realNow){
  actorPaintAt=now;
  resolveContact(now);
  startStepOrWindup(now);
- const u=clamp((now-scrollAt)/MOVE_INTERVAL),e=1-(1-u)**3;scroll=lerp(scroll0,pos,e);
+ const u=clamp((now-scrollAt)/MOVE_INTERVAL),e=u*.40+blendStep(u)*.60;scroll=lerp(scroll0,pos,e);
  pen.clearRect(0,0,w,h);
  const T=tile(),cx=avatarX(),s=sceneUnit(),floor=Math.min(h*.60,h*.70-56);
  meadow.draw(floor,T);
@@ -912,7 +954,7 @@ function render(realNow){
  }
  pen.globalAlpha=1;scheduleFrame();
 }
-Object.defineProperty(window,'hoshiHopSnapshot',{value:()=>({pos,distanceM:pos,courseEnd:TRACK_END,moveInterval:MOVE_INTERVAL,targetId,targetHP,tapCount,stepCount,avatarX:avatarX(),tile:tile(),width:w,paperSlime:!!slimeSheet.width,slimeFace:"original",neckStockReady:!!(skinStock.naturalWidth&&seamLeft.naturalWidth&&seamRight.naturalWidth),paperShadows:true,suspended:pausedAt!==null,bgmPaused:bgm.paused,sfxPaused:sfx.paused,activeVoices:voices.size,visualScroll:scroll,paperFacing,paperReady:paperReady(),meadow:meadow.snapshot(),idlePose,turnWidth,gaitReady:gaitReady(),gaitFrame,limbSwing,rigidMode,fixedError,soleTarget,floorLine,faceMirrored,cachedPoses:poseFrames.size,poseCacheCounts:{...poseCacheCounts},queued:queuedTaps.length+(pendingHit?1:0),lastWindup,lastImpact,lastSfx,soundCount,stepSoundCount,lastStepSfx,hopAt,audioDecoded:!!impactBuffer,soilDecoded:stepBuffers.filter(Boolean).length,footAt,foleyRoute,renderer:'canvas-2d',glError:0})});
+Object.defineProperty(window,'hoshiHopSnapshot',{value:()=>({pos,distanceM:pos,courseEnd:TRACK_END,moveInterval:MOVE_INTERVAL,targetId,targetHP,tapCount,stepCount,avatarX:avatarX(),tile:tile(),width:w,paperSlime:!!slimeSheet.width,slimeFace:"original",neckStockReady:!!(skinStock.naturalWidth&&seamLeft.naturalWidth&&seamRight.naturalWidth),paperShadows:true,suspended:pausedAt!==null,bgmPaused:bgm.paused,sfxPaused:sfx.paused,activeVoices:voices.size,visualScroll:scroll,paperFacing,paperReady:paperReady(),meadow:meadow.snapshot(),idlePose,turnWidth,gaitReady:gaitReady(),gaitFrame,limbSwing,rigidMode,fixedError,soleTarget,floorLine,faceMirrored,plantWorld,plantSide,travelFraction,cachedPoses:poseFrames.size,poseCacheCounts:{...poseCacheCounts},queued:queuedTaps.length+(pendingHit?1:0),lastWindup,lastImpact,lastSfx,soundCount,stepSoundCount,lastStepSfx,hopAt,audioDecoded:!!impactBuffer,soilDecoded:stepBuffers.filter(Boolean).length,footAt,foleyRoute,renderer:'canvas-2d',glError:0})});
 resize();lifecycle();scheduleFrame();
 })();
 </script></body></html>
