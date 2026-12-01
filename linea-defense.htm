@@ -73,7 +73,7 @@ header{height:56px;padding:8px 13px 6px;display:flex;align-items:center;justify-
 @media(max-height:650px){header{height:46px}.version{display:none}#stats{padding:4px 8px}}
 </style></head><body>
 <main id="app">
-<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 46</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button></div></header>
+<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 47</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button></div></header>
 <section id="stats" aria-label="資源と人口"><div id="wood" class="stat"><span>木材</span><div><b>26</b></div></div><div id="stone" class="stat"><span>石材</span><div><b>0</b></div></div><div id="food" class="stat"><span>食料</span><div><b>0</b></div></div><div id="popHUD" class="stat"><span>人口</span><div><b>0 / 10</b></div></div><div id="villageClock" class="stat"><span>朝</span><div><b>1日目 06:00</b></div></div></section>
 <section id="field"><canvas id="floorView" aria-hidden="true"></canvas><canvas id="modelView" aria-hidden="true"></canvas><canvas id="board" aria-label="リネア村の戦場。本陣をタップしてユニットを生産"></canvas><div id="dayTint" aria-hidden="true"></div><div id="notice"></div><div id="fenceConfirm" aria-label="柵の設置" hidden><button id="cancelFence" type="button">やめる</button><button id="confirmFence" type="button">設置</button></div>
 <section id="basePanel" role="dialog" aria-label="本陣" hidden><div id="baseTop"><span>本陣</span><button id="baseClose" type="button" aria-label="閉じる">×</button></div><div id="train" aria-label="ユニットを生産"></div><div id="siteOptions" hidden><p id="siteStatus"></p><progress id="siteProgress" aria-label="建築の進み具合" max="1" hidden></progress><button id="reseedFarm" type="button" hidden>まき直す（木材14）</button><button id="pickHarvester" type="button" hidden>収穫する村人を選ぶ</button><div id="harvestWorkers" hidden></div><button id="demolishSite" type="button" hidden>取り壊す</button></div><div id="rallyOptions" hidden><button id="rallySet" type="button">集合地点を設定</button><button id="rallyClear" type="button" hidden>解除</button></div><div id="population" hidden></div><div id="queue"><span id="queueLabel"></span><progress id="production" aria-label="ユニットの生産ゲージ" value="0" max="1" hidden></progress></div><button id="autoWork" type="button" hidden>自動採集・修理：オン</button><button id="specialist" type="button" hidden>大工にする（木 12）</button></section><button id="rallyBack" type="button" hidden>設定をやめる</button></section>
@@ -2694,13 +2694,21 @@ function mapTap(ev){
   else commandCue('work',target,cueTag(target.key?'site':'wall',target));
   select=null;sync();saveLocalMatch();return true;
  };
- if(wall){const f=isDevelop()&&wall!=='house'?Math.round:v=>Math.floor(v)+.5;wallDraft=x>=0&&x<MAP.w&&z>=0&&z<MAP.h?{x:f(x),z:f(z)}:null;sync();return;}
- const list=game.units.filter(a=>a.hp>0).map(a=>{const [u,v]=P(a.x,a.z);return [a,Math.hypot(u-xp,v-vp.s*.48-yp)]}).sort((a,b)=>a[1]-b[1]);
+ const houseMode=wall==='house';
+ const previewPlacement=()=>{
+  const f=isDevelop()&&!houseMode?Math.round:v=>Math.floor(v)+.5;
+  wallDraft=x>=0&&x<MAP.w&&z>=0&&z<MAP.h?{x:f(x),z:f(z)}:null;sync();
+ };
+ if(wall&&!houseMode){previewPlacement();return;}
+ const stopHousePlacement=()=>{
+  if(houseMode){wall=false;wallDraft=null;placingFrom=null;select=null;}
+ };
+ const list=houseMode?[]:game.units.filter(a=>a.hp>0).map(a=>{const [u,v]=P(a.x,a.z);return [a,Math.hypot(u-xp,v-vp.s*.48-yp)]}).sort((a,b)=>a[1]-b[1]);
  const activeWorker=game.units.find(a=>a.id===select&&a.type==='worker'&&a.hp>0);
  // A precise touch on a visible human wins over a larger building hit area.
  // A near miss still goes to the building, preserving repair/rally commands.
  if(list[0]?.[1]<Math.max(5,Math.min(11,vp.s*.35))){showUnit(list[0][0]);return;}
- if(hitsHQ(xp,yp)){if(!workWith('base'))showBase();return;}
+ if(hitsHQ(xp,yp)){stopHousePlacement();if(!workWith('base'))showBase();return;}
  const site=[...game.buildings].sort((a,b)=>P(b.x,b.z)[1]-P(a.x,a.z)[1]).find(s=>{
   if(s.hp<=0||!game.isExplored(s.x,s.z))return false;
   const height=underConstruction(s)?.29:DEVELOP[s.key].height;
@@ -2709,6 +2717,7 @@ function mapTap(ev){
   });
  });
  if(site){
+  stopHousePlacement();
   if(workWith(site))return;
   if(site.key==='farm'&&select!=null&&game.assignFarm(select,site.id)){commandCue('gather',site,cueTag('site',site));select=null;sync();saveLocalMatch();return;}
   select=null;showPanel(site.id,DEVELOP[site.key].name);return;
@@ -2716,7 +2725,8 @@ function mapTap(ev){
  const fence=game.walls.find(w=>w.hp>0&&game.isExplored(w.x,w.z)&&[0,.35,.67].some(h=>{
   const [wx,wz]=unproject(xp,yp+h*CE*vp.s);return Math.abs(wx-w.x)<.43&&Math.abs(wz-w.z)<.43;
  }));
- if(fence){if(workWith(fence))return;select=null;showPanel(siteKey(fence),siteName(fence));return;}
+ if(fence){stopHousePlacement();if(workWith(fence))return;select=null;showPanel(siteKey(fence),siteName(fence));return;}
+ if(houseMode){previewPlacement();return;}
  // Touching the actor opens its menu; touching the ground keeps the move tool active.
  if(activeWorker&&list[0]?.[1]<Math.max(7,Math.min(14,vp.s*.40))){showUnit(list[0][0]);return;}
  const gather=activeWorker?game.resourceTarget(x,z):null;
