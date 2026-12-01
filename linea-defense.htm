@@ -51,7 +51,7 @@ header{height:56px;padding:8px 13px 6px;display:flex;align-items:center;justify-
 @media(max-height:650px){header{height:46px}.version{display:none}#stats{padding:4px 8px}}
 </style></head><body>
 <main id="app">
-<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 28</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button></div></header>
+<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 29</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button></div></header>
 <section id="stats" aria-label="資源"><div id="wood" class="stat"><span>木材</span><div><b>26</b></div></div><div id="stone" class="stat"><span>石材</span><div><b>0</b></div></div><div id="food" class="stat"><span>食料</span><div><b>0</b></div></div></section>
 <section id="field"><canvas id="floorView" aria-hidden="true"></canvas><canvas id="modelView" aria-hidden="true"></canvas><canvas id="board" aria-label="リネア村の戦場。本陣をタップしてユニットを生産"></canvas><div id="notice"></div><div id="fenceConfirm" aria-label="柵の設置" hidden><button id="cancelFence" type="button">やめる</button><button id="confirmFence" type="button">設置</button></div>
 <section id="basePanel" role="dialog" aria-label="本陣" hidden><div id="baseTop"><span>本陣</span><button id="baseClose" type="button" aria-label="閉じる">×</button></div><div id="train" aria-label="ユニットを生産"></div><div id="population" hidden></div><div id="queue"><span id="queueLabel"></span><progress id="production" aria-label="ユニットの生産ゲージ" value="0" max="1" hidden></progress></div><button id="specialist" type="button" hidden>大工にする（木 12）</button></section></section>
@@ -514,7 +514,9 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
   const [q,...waiting]=g.queue.filter(q=>(q.source??null)===source);
   return q?{type:q.type,progress:Math.max(0,Math.min(1,1-q.remaining/units[q.type].train)),waiting:waiting.map(a=>a.type)}:null;
  };
- const routeFields=new Map(),cellCenter=i=>({x:i%MAP.w+.5,z:(i/MAP.w|0)+.5});
+ const routeFields=new Map(),solidRoutes=new WeakMap();let routeEpoch=0;
+ const clearRoutes=()=>{routeFields.clear();routeEpoch++;};
+ const cellCenter=i=>({x:i%MAP.w+.5,z:(i/MAP.w|0)+.5});
  const tileOf=(x,z)=>cellIndex(Math.min(MAP.w-1,Math.max(0,Math.floor(x))),Math.min(MAP.h-1,Math.max(0,Math.floor(z))));
  function buildingIntersects(p,q,b){
   const rx=b.rx+.21,rz=b.rz+.19;
@@ -570,6 +572,39 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
   const center=cellCenter(here);
   return dist(a,center)>.013&&clear(a,center)?center:null;
  }
+ const buildingCorners=b=>[[-1,-1],[1,-1],[-1,1],[1,1]].map(([x,z])=>({x:b.x+x*(b.rx+.28),z:b.z+z*(b.rz+.26)}));
+ function solidWaypoint(a,to,obstacles){
+  const clear=(p,q)=>!obstacles.some(b=>buildingIntersects(p,q,b))&&!terrain?.lineWet(p,q);
+  const walkable=p=>inBounds(p,.12)&&!terrain?.posBlocked(p.x,p.z)&&
+   !obstacles.some(b=>Math.abs(p.x-b.x)<b.rx+.21&&Math.abs(p.z-b.z)<b.rz+.19);
+  let route=solidRoutes.get(a);
+  if(route?.epoch===routeEpoch&&dist(route.goal,to)<.04){
+   while(route.points.length&&dist(a,route.points[0])<=.012)route.points.shift();
+   if(route.points.length&&clear(a,route.points[0]))return route.points[0];
+  }
+  // Search the corners of all blocking structures, not only the first one.
+  // This also finds the narrow dry routes the tile-center grid can miss.
+  const nodes=[a,to,...obstacles.flatMap(buildingCorners).filter(walkable)],n=nodes.length;
+  const cost=new Float64Array(n).fill(Infinity),parents=new Int16Array(n).fill(-1),used=new Uint8Array(n);
+  cost[0]=0;
+  for(let i=0;i<n;i++){
+   let u=-1,best=Infinity;
+   for(let j=0;j<n;j++)if(!used[j]&&cost[j]<best){u=j;best=cost[j];}
+   if(u<0||u===1)break;
+   used[u]=1;
+   for(let v=1;v<n;v++){
+    if(used[v])continue;
+    const d=best+dist(nodes[u],nodes[v]);
+    if(d<cost[v]&&clear(nodes[u],nodes[v])){cost[v]=d;parents[v]=u;}
+   }
+  }
+  if(parents[1]<0){solidRoutes.delete(a);return null;}
+  const points=[];
+  for(let p=parents[1];p>0;p=parents[p])points.unshift(nodes[p]);
+  route={epoch:routeEpoch,goal:{x:to.x,z:to.z},points};
+  solidRoutes.set(a,route);
+  return points[0]??null;
+ }
  function move(a,to,sp,dt,stop=.075){
   let detour=false;
   if(terrain&&!types[a.type]?.fly&&terrain.lineWet(a,to)){
@@ -582,8 +617,7 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
    const obstacles=solidSites().filter(b=>!toBuilding(b,to));
    for(const b of obstacles){
     if(!buildingIntersects(a,to,b))continue;
-    const rx=b.rx+.21,rz=b.rz+.19;
-    const corners=[[-1,-1],[1,-1],[-1,1],[1,1]].map(([x,z])=>({x:b.x+x*(rx+.07),z:b.z+z*(rz+.07)}));
+    const corners=buildingCorners(b);
     const hits=(p,q)=>obstacles.some(site=>buildingIntersects(p,q,site))||terrain?.lineWet(p,q);
     let target=null,best=Infinity;
     for(const p of corners){
@@ -595,7 +629,7 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
      }
     }
     if(target){to=target;stop=0;detour=true;break;}
-    const waypoint=terrain?waterWaypoint(a,to):null;
+    const waypoint=solidWaypoint(a,to,obstacles)??(terrain?waterWaypoint(a,to):null);
     if(!waypoint)return false;
     to=waypoint;stop=0;detour=true;break;
    }
@@ -774,7 +808,7 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
   }
   const development=g.buildings.filter(underConstruction),busy=new Set();
   for(const site of development){
-   if(!villager(site.crew)){delete site.crew;delete site.workAt;}
+   if(!villager(site.crew)||!site.workAt||!standable(site.workAt)){delete site.crew;delete site.workAt;}
    else busy.add(site.crew);
   }
   for(const site of development){
@@ -822,7 +856,7 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
       if(!underConstruction(building)){
        a.building=false;a.work=0;delete building.crew;delete building.workAt;delete building.owner;
        if(building.key==='farm'){a.resource='farm';a.tree=building.id;}
-       if(solidBuilding(building))routeFields.clear();
+       if(solidBuilding(building))clearRoutes();
        say(DEVELOP[building.key].name+'が完成。');sound('build',building);
       }
      }
@@ -941,7 +975,7 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
   if(Math.floor(g.time*12)!==exploreTick)g.rememberSight();
   g.enemies=g.enemies.filter(e=>e.hp>0);g.units=g.units.filter(a=>a.hp>0);g.walls=g.walls.filter(w=>w.hp>0);g.fx=g.fx.filter(f=>g.time<f.until);
   if(g.buildings.some(b=>b.hp<=0||b.key==='farm'&&b.left<=0)){
-   if(g.buildings.some(b=>b.hp<=0&&solidBuilding(b)))routeFields.clear();
+   if(g.buildings.some(b=>b.hp<=0&&solidBuilding(b)))clearRoutes();
    g.buildings=g.buildings.filter(b=>b.hp>0&&(b.key!=='farm'||b.left>0));
   }
   let n=g.event;
