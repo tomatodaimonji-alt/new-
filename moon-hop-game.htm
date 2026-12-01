@@ -298,13 +298,60 @@ const meadow=(()=>{
  document.documentElement.style.setProperty('--hud-fiber',surface);
  canvas.after(paperGrain);
  const rates=[.24,.40,.68];
- let prev=null,layers=[0,0,0],ground=0,redraws=0,shadowCards=0,seams=0,groundedProps=0,homeVisible=false,layerEdges=0;
+ let prev=null,layers=[0,0,0],ground=0,redraws=0,shadowCards=0,seams=0,groundedProps=0,homeVisible=false,layerEdges=0,inkedCards=0;
  const ready=()=>art.every(i=>i.complete&&i.naturalWidth>0);
  function fill(col,fn){c.fillStyle=col;c.beginPath();fn();c.fill()}
  function oval(x,y,rx,ry,col){fill(col,()=>c.ellipse(x,y,rx,ry,0,0,Math.PI*2))}
  function poly(col,a){fill(col,()=>{c.moveTo(...a[0]);for(let j=1;j<a.length;j++)c.lineTo(...a[j]);c.closePath()})}
  function ribbon(y,fn,col){
   fill(col,()=>{c.moveTo(-16,y+fn(-16));for(let x=-8;x<w+24;x+=8)c.lineTo(x,y+fn(x));c.lineTo(w+32,h+4);c.lineTo(-16,h+4);c.closePath()});
+ }
+ // Visible seams traced from the original sheets. We don't ink through
+ // occluding cutouts: where a shape is covered, its line stops there.
+ const cutLines=[
+  {box:[40,44,376,460], paths:[
+   'M144 140 Q137 167 151 187 Q169 205 192 196 Q207 193 225 203 Q232 224 252 231 Q278 241 296 221 Q312 211 329 217 Q339 219 353 232 Q370 236 385 228',
+   'M87 320 Q101 345 127 345 Q163 346 180 311 Q194 320 218 311 Q234 306 242 294 Q259 278 264 258 Q269 246 263 234',
+   'M214 315 Q213 337 229 346 Q240 350 244 359 Q250 371 273 373 L281 370 M182 333 Q194 342 210 338',
+   'M185 351 Q197 360 209 365 L213 316 M246 349 L245 379 Q256 372 261 368'
+  ]},
+  {box:[462,30,621,479],paths:[
+   'M496 211 Q513 204 525 209 Q537 162 586 169 L597 172 Q628 133 669 169 Q697 161 716 185 L727 194 Q753 195 769 222 Q790 227 809 220 Q828 218 836 204 Q858 211 875 191 Q907 200 930 179 Q950 158 938 120',
+   'M768 220 Q775 249 753 261 Q729 275 709 262 Q697 278 668 274 Q653 307 626 312 Q595 329 572 315 Q566 331 548 339',
+   'M800 222 Q784 244 793 267 Q806 299 830 295 Q849 298 858 291 Q874 305 899 296 L911 291 Q923 312 946 312 Q965 311 976 326 Q988 339 1011 341',
+   'M646 307 Q667 311 686 295 M723 303 Q744 308 762 295 Q772 320 795 323 Q809 324 826 308',
+   'M877 351 Q888 348 903 341 Q925 328 941 312',
+   'M687 276 Q683 300 696 330 Q676 327 650 310 M840 296 Q817 331 786 345 L775 354 Q746 330 722 294'
+  ]},
+  {box:[1131,25,340,487],paths:[
+   'M1203 128 Q1201 151 1219 165 Q1238 177 1258 166 Q1266 162 1270 152 Q1297 158 1308 132 Q1316 122 1312 107 Q1322 114 1336 104 Q1341 124 1353 129 Q1364 136 1378 131 Q1390 134 1400 141',
+   'M1180 248 Q1210 250 1227 230 Q1235 251 1251 255 Q1268 262 1278 247 M1320 254 Q1338 251 1345 227 Q1361 230 1371 218 Q1384 223 1400 216',
+   'M1198 247 Q1225 287 1259 307 Q1247 280 1234 237 M1305 201 Q1314 168 1311 150 M1302 198 Q1347 184 1373 156 Q1370 170 1353 185 Q1369 184 1383 177 M1316 185 Q1330 152 1330 116 M1290 308 Q1320 274 1346 219 M1308 291 Q1361 245 1424 230'
+  ]},
+  {box:[571,584,348,407],paths:[
+   'M613 710 Q589 690 613 665 M607 817 Q623 822 642 813 Q657 810 661 797 M767 813 Q786 835 810 817 Q837 814 850 794 Q865 781 872 761 Q885 760 896 754',
+   'M677 831 Q703 835 720 846 Q751 856 771 831 Q782 819 772 813 M630 823 Q636 848 664 852 Q682 855 694 849',
+   'M693 846 Q703 850 720 873 Q738 863 755 833 M771 855 Q780 840 790 828'
+  ],dots:[[753.5,659,15,15],[833.8,702.3,15.2,14.5],[658.5,728,15,14.8],[713.5,786,15,14.7],[820.9,792,14.6,14.1]]},
+  {box:[952,705,559,192], paths:[
+   'M1080 756 Q1110 754 1122 779 Q1147 784 1158 807 Q1172 835 1143 844 Q1130 847 1119 844 Q1104 858 1088 858 L1067 850',
+   'M1220 814 Q1226 792 1248 792 Q1268 773 1297 772 Q1320 771 1331 789 Q1362 786 1378 812 Q1392 824 1385 840',
+   'M1026 856 Q1044 865 1057 851 M1162 833 Q1183 842 1202 831 L1213 833 M1353 851 Q1370 854 1385 839'
+  ]}
+ ];
+ function inkPaperParts(ctx, i, w0, h0, pad, level){
+  const cut=cutLines[i];if(!cut)return;
+  const [x,y,w,h]=cut.box,sx=w0/w,sy=h0/h;
+  ctx.save();ctx.translate(pad,pad);ctx.scale(sx,sy);ctx.translate(-x,-y);
+  ctx.globalCompositeOperation='source-atop';
+  ctx.strokeStyle=PAPER_INK.color;
+  ctx.lineWidth=Math.min(7.6,PAPER_INK.width*h/[39,78,101][level]*.86);
+  ctx.lineJoin='round';ctx.lineCap='round';
+  for(const line of cut.paths)ctx.stroke(new Path2D(line));
+  for(const [a,b,rx,ry] of cut.dots??[]){
+   ctx.beginPath();ctx.ellipse(a,b,rx,ry,-.19,0,Math.PI*2);ctx.stroke();
+  }
+  ctx.restore();
  }
  function makeCard(a,level){
   const pad=14, sw=a.naturalWidth,sh=a.naturalHeight;
@@ -319,6 +366,7 @@ const meadow=(()=>{
   ring(Math.min(11,outline+1.6),PAPER_INK.color);
   ring(Math.max(1,outline*.25),PAPER_INK.cream);
   p.drawImage(a,pad,pad);
+  inkPaperParts(p,art.indexOf(a),sw,sh,pad,level);inkedCards++;
   m.fillStyle='#384626';m.fillRect(0,0,mask.width,mask.height);
   let shade=null;
   if(level>0){
@@ -380,22 +428,26 @@ const meadow=(()=>{
  function paintDecor(k,x,y,s,flip){
   oval(x+2*s,y+.6*s,k===0?14*s:16*s,4.6*s,'#44572b62');
   c.save();c.translate(x,y);c.scale((flip?-1:1)*s,s);
-  const line=()=>{c.strokeStyle=PAPER_INK.color;c.lineJoin='round';c.lineWidth=PAPER_INK.width*1.24;c.stroke()};
+  const piece=(color,pts,weight=1.30)=>{
+   poly(color,pts);c.strokeStyle=PAPER_INK.color;c.lineJoin='round';c.lineWidth=weight;c.stroke();
+  };
   if(k===0){
-   poly('#43552f39',[[-9,2],[10,2],[14,-1],[2,-3],[-9,0]]);
-   poly('#566555',[[-9,0],[-7,-5],[-3,-8],[5,-9],[10,-4],[11,0],[4,2],[-5,2]]);line();
-   poly('#a2a994',[[-9,-1],[-6,-6],[-2,-9],[5,-10],[9,-6],[6,-4],[1,-5],[-3,-1]]);
-   poly('#cad1b1',[[-7,-4],[-2,-9],[5,-10],[8,-7],[1,-7],[-4,-4]]);
-  }else if(k===1){
-   poly('#435c31',[[-10,1],[-17,-10],[-9,-6],[-6,-3],[-10,-16],[-4,-11],[-1,-4],[1,-18],[5,-11],[4,-4],[11,-15],[11,-10],[8,-3],[16,-8],[11,1],[7,3],[-6,3]]);line();
-   poly('#869d48',[[-9,-1],[-14,-8],[-7,-4],[-3,1],[-6,-12],[-1,-5],[1,0],[1,-15],[3,-11],[3,-1],[10,-11],[7,-2],[13,-6],[9,0],[5,1]]);
-   poly('#aebc65',[[-4,-2],[-5,-9],[-1,-1],[2,0],[3,-10],[5,-1],[8,-4],[6,1]]);
+   piece('#87957b',[[-10,0],[-8,-5],[-2,-10],[6,-10],[11,-4],[12,0],[5,2],[-6,2]]);
+   piece('#b1b79d',[[-8,-5],[-2,-10],[6,-10],[9,-6],[4,-5],[-1,-5],[-5,-2]],1);
+   piece('#6b7967',[[-1,-5],[4,-5],[9,-6],[11,-4],[12,0],[5,2],[2,-1]],1);
   }else{
-   poly('#5c753c',[[-9,0],[-11,-5],[-5,-3],[-5,-10],[-2,-8],[1,-3],[4,-9],[8,-10],[5,-4],[12,-6],[8,1],[-3,2]]);line();
-   for(const [a,b]of [[-5,-10],[4,-12]]){
-    poly('#a68a57',[[a-3,b],[a-1,b-4],[a+2,b-4],[a+4,b-1],[a+1,b+2],[a-2,b+2]]);
-    poly('#f5e7b6',[[a-3,b-1],[a-1,b-5],[a+2,b-5],[a+4,b-2],[a+1,b+1],[a-2,b+1]]);
-    oval(a+.5,b-2,1.25,1.15,'#d1a257');
+   const flower=k===2,shrink=flower?.73:1;
+   c.scale(shrink,shrink);
+   piece('#637b42',[[-10,1],[-17,-10],[-10,-7],[-6,-2],[-10,-15],[-5,-11],[-1,-5],[-1,2]]);
+   piece('#93a458',[[-5,2],[-3,-5],[0,-18],[3,-15],[5,-10],[4,-4],[2,2]]);
+   piece('#768e49',[[0,2],[5,-6],[10,-14],[12,-14],[11,-9],[8,-3],[15,-8],[17,-8],[13,-2],[8,2],[4,3]]);
+   piece('#9dab62',[[-9,1],[-13,-4],[-6,-2],[-3,1],[3,-2],[1,3],[-5,3]]);
+   if(flower){
+    for(const [a,b]of [[-7,-15],[7,-19]]){
+     c.beginPath();c.moveTo(a,b);c.lineTo(a*.69,-3);c.strokeStyle=PAPER_INK.color;c.lineWidth=1.45;c.stroke();
+     piece('#f1e1b8',[[a-5,b],[a-3,b-4],[a+1,b-5],[a+5,b-2],[a+4,b+2],[a,b+4],[a-4,b+2]]);
+     oval(a,b-.25,1.27,1.25,'#bf9150');
+    }
    }
   }
   c.restore();
@@ -532,7 +584,7 @@ const meadow=(()=>{
    }
   }
  }
- return {draw,snapshot:()=>({ready:ready(),trees:art.length,decor:3,layers:layers.slice(),ground,redraws,shadowCards,seams,groundedProps,layerEdges,homeVisible,sceneRatio:sceneDpr,propCards:props?.length??0})};
+ return {draw,snapshot:()=>({ready:ready(),trees:art.length,decor:3,layers:layers.slice(),ground,redraws,shadowCards,seams,groundedProps,layerEdges,homeVisible,sceneRatio:sceneDpr,propCards:props?.length??0,inkedCards,linedProps:props?.length??0})};
 })();
 
 // The face is penned like the player: low uneven brows, offset eyes, one
