@@ -37,7 +37,8 @@
 'use strict';
 const canvas=document.querySelector('#canvas'),scenePen=canvas.getContext('2d',{alpha:false}),actorCanvas=document.querySelector('#actors'),pen=actorCanvas.getContext('2d'),paperCanvas=document.querySelector('#paper'),paperPen=paperCanvas.getContext('2d'),frontCanvas=document.querySelector('#foreground'),frontPen=frontCanvas.getContext('2d'),cabinet=document.querySelector('main'),bgm=document.querySelector('#bgm'),sfx=document.querySelector('#sfx');
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,n)),lerp=(a,b,t)=>a+(b-a)*t,hash=i=>{const x=Math.sin(i*187.733+93.847)*43758.5453;return x-Math.floor(x)};
-let w=320,h=245,dpr=1,sceneDpr=1,pos=0,scroll=0,scroll0=0,scrollAt=-1000,bumpAt=-1000,hopAt=-1000,hitAt=-1000,pulseId=0,lastKO=null;
+let w=320,h=245,dpr=1,sceneDpr=1,pos=0,scroll=0,scroll0=0,scrollAt=-1000,bumpAt=-1000,hopAt=-1000,hitAt=-1000,pulseId=0;
+const tornSlimes=[];
 let targetId=0,targetHP=5;const kills=new Set(),motes=[];
 let tapCount=0,stepCount=0,defeated=0,direction=1,fromDirection=1,turnAt=-Infinity,paperFacing=1;
 const TO_RIGHT=new Image(),TO_LEFT=new Image();
@@ -388,10 +389,10 @@ function resolveContact(now){
  hitTarget=id;lastImpact=bumpAt=hitAt=now;
  playImpact(now);targetHP--;
  const terminal=targetHP===0;
- for(let i=0;i<(terminal?13:5);i++)motes.push({at:now,x,seed:i+soundCount*18,terminal});
+ if(!terminal)for(let i=0;i<5;i++)motes.push({at:now,x,seed:i+soundCount*18,terminal:false});
  if(terminal){
   kills.add(id);if(kills.size>32)kills.delete(kills.values().next().value);
-  lastKO={p:x,at:now};targetId++;targetHP=targetId<enemyPositions.length?5:0;defeats.textContent=++defeated;
+  tornSlimes.push({p:x,at:now});targetId++;targetHP=targetId<enemyPositions.length?5:0;defeats.textContent=++defeated;
  }
 }
 function act(dir,now=gameTime()){
@@ -565,6 +566,36 @@ const meadow=(()=>{
   c.drawImage(mask,0,0,w,h);c.restore();
   c.drawImage(vividCloud,x,y,w,h);
  }
+ // Bake three overlapping pieces of matte cardstock once, including the
+ // exposed stock at their cut edges. Do not render stones as faceted solids.
+ let pebbleStock=null;
+ function paperPebble(x,y,size,flip){
+  if(!pebbleStock){
+   if(!oakFiber.naturalWidth)return;
+   const stamp=document.createElement('canvas');stamp.width=144;stamp.height=80;
+   const d=stamp.getContext('2d');d.scale(2,2);
+   const fibers=d.createPattern(oakFiber,'repeat');
+   fibers.setTransform(new DOMMatrix().scale(.38));
+   const piece=(shape,face,back,edge)=>{
+    const path=new Path2D(shape);
+    d.save();d.translate(.65,1.55);d.fillStyle=back;d.fill(path);d.restore();
+    d.save();d.translate(.14,.65);d.fillStyle=edge;d.fill(path);d.restore();
+    d.fillStyle=face;d.fill(path);
+    d.save();d.clip(path);d.globalCompositeOperation='soft-light';d.globalAlpha=.82;
+    d.fillStyle=fibers;d.fillRect(0,0,72,40);d.restore();
+   };
+   piece('M6 29 L13 20 Q14 18 18 17 L25 16 L33 21 L36 30 Q32 34 10 34 Z','#a7a49b','#77776b','#cbc6af');
+   piece('M20 26 L24 14 L34 8 Q39 7 51 10 L58 17 L61 26 Q56 35 28 33 Z','#bcb8ac','#817e70','#e2d8c3');
+   piece('M42 31 L49 24 L62 23 Q65 23 69 30 L67 35 Q58 39 46 35 Z','#a39d92','#797468','#cfc4ad');
+   pebbleStock=stamp;
+  }
+  const wide=34*size,tall=wide*80/144;
+  c.save();c.translate(x,y);if(flip)c.scale(-1,1);
+  c.save();c.globalAlpha=.28;c.translate(.9*size,.35*size);c.transform(1,0,-.33,.16,0,0);
+  c.drawImage(shadowMask(pebbleStock),-wide*.5,-tall,wide,tall);c.restore();
+  c.drawImage(pebbleStock,-wide*.5,-tall,wide,tall);
+  c.restore();
+ }
  function decor(k,x,y,s,flip){
   if(x<-32||x>w+32)return;
   const a=props[k];if(!a?.naturalWidth)return;
@@ -614,8 +645,7 @@ const meadow=(()=>{
   form('#ae9166',[[46,157],[114,156],[109,160],[51,161]]);
   composedHome=true;
  }
- // Closed paper solids in local XYZ. Grass blades each fold along a raised
- // ridge; the rock is a low closed polyhedron, not an illustration billboard.
+ // Grass blades fold along a raised ridge in local XYZ.
  const stockGrass=[
   {x:-.27,z:.05,tip:-.47,h:.54,lean:.13,w:.16},
   {x:-.11,z:.08,tip:-.22,h:.72,lean:.14,w:.19},
@@ -634,15 +664,9 @@ const meadow=(()=>{
    return {verts:v,faces:[[0,3,2,5,6],[6,5,2,4,1],[0,6,1]],base:'#3b7c42'};
  }
  const meshGrass=stockGrass.map(makeBlade);
- const meshRock={
-  verts:[[-.37,0,-.23],[.32,0,-.25],[.46,0,-.09],[.33,0,.23],[-.28,0,.23],[-.45,0,.06],
-  [-.29,.20,-.17],[.15,.28,-.18],[.31,.14,-.02],[.28,.21,.14],[-.13,.30,.18],[-.32,.18,.072]],
-  faces:[[0,1,7,6],[1,2,8,7],[2,3,9,8],[3,4,10,9],[4,5,11,10],[5,0,6,11],[6,7,10,11],[7,8,9,10]],
-  cols:['#575966','#4c4f5b','#5d5d6c','#777687','#757786','#676b76','#a6a2a7','#8e8995']
- };
- function solidKinds(kind,px,py,z,wx,base,sc,flip,proj){
-  const groups=kind===0?[meshRock]:meshGrass;
-  const N=flip?-1:1,scale=sc/(sceneUnit()*proj(wx,base,z)[2])*(kind===0?.86:(z< -2.9?.62:.91));
+ function solidGrass(z,wx,base,sc,flip,proj){
+  const groups=meshGrass;
+  const N=flip?-1:1,scale=sc/(sceneUnit()*proj(wx,base,z)[2])*(z< -2.9?.62:.91);
   const local=groups.map(m=>({
    ...m, v:m.verts.map(([x,y,d])=>[wx+x*N*scale,base+y*scale,z+d*scale]),
   }));
@@ -659,7 +683,7 @@ const meadow=(()=>{
   local.forEach((m,j)=>{
    const faces=m.faces.map((f,i)=>{
     const pts=f.map(k=>m.v[k]),zs=pts.reduce((s,v)=>s+v[2],0)/pts.length;
-    return {pts,z:zs,clr:m.cols?.[i]??(i===2?'#809659':(i+j*2)%4<2?'#4a8d47':'#27653c')};
+    return {pts,z:zs,clr:i===2?'#809659':(i+j*2)%4<2?'#4a8d47':'#27653c'};
    });
    pending.push(...faces);
   });
@@ -872,7 +896,8 @@ const meadow=(()=>{
    grass.sort((a,b)=>b.z-a.z);
    for(const {px,py,z,wx,height,kind,size,flip} of grass){
     if(z<0){c=frontPen;foregroundCards++;}else groundedProps++;
-    if(z<-1.25&&z>-2.65&&kind!==2)solidKinds(kind,px,py,z,wx,height,size,flip,project);
+    if(kind===0)paperPebble(px,py,size,flip);
+    else if(z<-1.25&&z>-2.65&&kind===1)solidGrass(z,wx,height,size,flip,project);
     else decor(kind,px,py,size,flip);
     c=scenePen;
    }
@@ -921,6 +946,53 @@ function actorShadowMask(sheet){
  d.globalCompositeOperation='source-in';d.fillStyle='#504935';d.fillRect(0,0,m.width,m.height);
  maskByActor.set(sheet,m);return m;
 }
+let tornStock=null;
+function slimeScraps(){
+ if(tornStock)return tornStock;
+ // Shared jagged seams divide the same painted sprite, so its face and
+ // paper texture survive the tear. Only the cut edges expose the fibers.
+ const seamA=[[83,0],[68,30],[82,46],[68,63],[87,77],[72,101],[88,121],[79,146],[84,160]];
+ const seamB=[[150,0],[157,24],[142,43],[159,59],[145,78],[162,96],[150,117],[161,139],[151,160]];
+ const reverse=p=>p.slice().reverse();
+ const specs=[
+  {a:0,b:89,shape:[[0,0],...seamA,[0,160]],cuts:[seamA],dx:-.38,depth:5.8,angle:-.16},
+  {a:67,b:163,shape:[...seamA,...reverse(seamB)],cuts:[seamA,seamB],dx:.05,depth:2.5,angle:.12},
+  {a:141,b:224,shape:[...seamB,[224,160],[224,0]],cuts:[seamB],dx:.34,depth:9.3,angle:-.09}
+ ];
+ tornStock=specs.map(f=>{
+  const img=document.createElement('canvas');img.width=f.b-f.a;img.height=160;
+  const d=img.getContext('2d');d.translate(-f.a,0);
+  const trace=p=>p.forEach(([x,y],i)=>i?d.lineTo(x,y):d.moveTo(x,y));
+  d.save();d.beginPath();trace(f.shape);d.closePath();d.clip();
+  d.drawImage(slimeSheet,0,0);d.globalCompositeOperation='source-atop';
+  d.lineWidth=3.9;d.strokeStyle='#e6d8b8';d.lineJoin='bevel';
+  for(const seam of f.cuts){d.beginPath();trace(seam);d.stroke();}
+  d.restore();
+  return {...f,img,shadow:actorShadowMask(img)};
+ });
+ return tornStock;
+}
+function paintTornSlimes(now,base,T,scale){
+ if(!tornSlimes.length)return;
+ const unit=56*scale/224;
+ for(const {p,at} of tornSlimes){
+  const x=avatarX()+(p-scroll)*T;
+  if(x<-90||x>w+90)continue;
+  slimeScraps().forEach((f,i)=>{
+   const t=clamp((now-at)/(490+i*79)),down=t**1.45,seal=clamp((t-.78)/.22);
+   const glide=blendStep(t),flat=lerp(1,.22,blendStep(seal));
+   const offset=((f.a+f.b)*.5-112)*unit;
+   const cx=x+offset+f.dx*T*glide,ground=base+f.depth*scale;
+   const cy=lerp(base-84*unit,ground,down)-Math.sin(t*TAU*1.5)*4.2*scale*(1-t);
+   const turn=f.angle*glide+Math.sin(t*TAU*(1.2+i*.11))*Math.sin(t*Math.PI)*.32;
+   const wide=f.img.width*unit,high=f.img.height*unit;
+   pen.save();pen.translate(cx,ground+.7*scale);pen.scale(1,.22);pen.rotate(f.angle);
+   pen.globalAlpha=lerp(.055,.27,down);pen.drawImage(f.shadow,-wide*.5,-high*.5,wide,high);pen.restore();
+   pen.save();pen.translate(cx,cy);pen.scale(1,flat);pen.rotate(turn);
+   pen.drawImage(f.img,-wide*.5,-high*.5,wide,high);pen.restore();
+  });
+ }
+}
 function castPlayer(){
  if(!lastProjectedPose)return;
  const {f,x,y,dx,dy,dw,dh,amount}=lastProjectedPose;
@@ -946,7 +1018,7 @@ function slime(x,y,s,shake,t,hp=5){
 function render(realNow){
  raf=0;if(pausedAt!==null||document.hidden){lifecycle();return;}
  const now=gameTime(realNow);
- const active=turnStep!==null||pendingHit||(pointer&&now>=pointer.next)||now-hopAt<MOVE_INTERVAL||now-turnAt<PAPER_TURN||now-lastImpact<480;
+ const active=turnStep!==null||pendingHit||(pointer&&now>=pointer.next)||now-hopAt<MOVE_INTERVAL||now-turnAt<PAPER_TURN||now-lastImpact<680;
  if(!active && now-actorPaintAt<32){scheduleFrame();return;}
  actorPaintAt=now;
  resolveContact(now);
@@ -955,6 +1027,7 @@ function render(realNow){
  pen.clearRect(0,0,w,h);
  const T=tile(),cx=avatarX(),s=sceneUnit(),floor=Math.min(h*.60,h*.70-56);
  meadow.draw(floor,T);
+ paintTornSlimes(now,floor+2,T,s);
  // Shadows belong on the ground, behind the enemy sprites.
  const height=Math.min(h*.54,133*s);
  floorLine=floor-.14;drawPaper(now,floorLine,height);castPlayer();
@@ -963,7 +1036,6 @@ function render(realNow){
   if(i<targetId||i>=enemyPositions.length||kills.has(i))continue;
   const x=cx+(enemyAt(i)-scroll)*T;if(x<w+25&&x>-25)slime(x,floor+1,s,i===hitTarget?clamp((now-hitAt)/180):1,now,i===targetId?targetHP:5);
  }
- if(lastKO&&now-lastKO.at<210){const t=(now-lastKO.at)/210;pen.globalAlpha=(1-t)*.75;glint(cx+(lastKO.p-scroll)*T,floor-11-(t*14),8+t*8,'#f9e6b8');pen.globalAlpha=1}
  if(motion<1){
   const r=(18+19*motion)*s,x=cx+(10+8*motion)*s,y=floor-13*s-Math.sin(Math.PI*bounce)*5;
   pen.save();pen.globalAlpha=(1-motion)*.93;pen.shadowColor='#ffcb9b';pen.shadowBlur=8;
