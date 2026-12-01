@@ -69,7 +69,7 @@ header{height:56px;padding:8px 13px 6px;display:flex;align-items:center;justify-
 @media(max-height:650px){header{height:46px}.version{display:none}#stats{padding:4px 8px}}
 </style></head><body>
 <main id="app">
-<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 42</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button></div></header>
+<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 43</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button></div></header>
 <section id="stats" aria-label="資源と人口"><div id="wood" class="stat"><span>木材</span><div><b>26</b></div></div><div id="stone" class="stat"><span>石材</span><div><b>0</b></div></div><div id="food" class="stat"><span>食料</span><div><b>0</b></div></div><div id="popHUD" class="stat"><span>人口</span><div><b>0 / 10</b></div></div></section>
 <section id="field"><canvas id="floorView" aria-hidden="true"></canvas><canvas id="modelView" aria-hidden="true"></canvas><canvas id="board" aria-label="リネア村の戦場。本陣をタップしてユニットを生産"></canvas><div id="notice"></div><div id="fenceConfirm" aria-label="柵の設置" hidden><button id="cancelFence" type="button">やめる</button><button id="confirmFence" type="button">設置</button></div>
 <section id="basePanel" role="dialog" aria-label="本陣" hidden><div id="baseTop"><span>本陣</span><button id="baseClose" type="button" aria-label="閉じる">×</button></div><div id="train" aria-label="ユニットを生産"></div><div id="siteOptions" hidden><p id="siteStatus"></p><progress id="siteProgress" aria-label="建築の進み具合" max="1" hidden></progress><button id="pickHarvester" type="button" hidden>収穫する村人を選ぶ</button><div id="harvestWorkers" hidden></div><button id="demolishSite" type="button" hidden>取り壊す</button></div><div id="rallyOptions" hidden><button id="rallySet" type="button">集合地点を設定</button><button id="rallyClear" type="button" hidden>解除</button></div><div id="population" hidden></div><div id="queue"><span id="queueLabel"></span><progress id="production" aria-label="ユニットの生産ゲージ" value="0" max="1" hidden></progress></div><button id="autoWork" type="button" hidden>自動採集・修理：オン</button><button id="specialist" type="button" hidden>大工にする（木 12）</button></section><button id="rallyBack" type="button" hidden>設定をやめる</button></section>
@@ -1282,12 +1282,19 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
    }
    a.cd-=dt;
    if(g.time-a.last<MOTION[a.type][0])continue;
-   if(a.reposition){
+   const fighter=a.type==='fighter';
+   const spotted=e=>e.hp>0&&dist(a,e)<=s.sight&&(!fighter||!types[e.type].fly||
+    (e.swing?.target===a||a.alert===e)&&dist(a,e)<=s.range);
+   // A nearby attacker interrupts a fighter's move order, but never erases its destination.
+   // Bats can be countered only at melee distance when they have attacked this fighter.
+   const incoming=fighter?g.enemies.find(e=>e.swing?.target===a&&spotted(e)&&dist(a,e)<=s.range+.25):null;
+   const attacker=incoming??(fighter&&a.alert&&g.enemies.includes(a.alert)&&spotted(a.alert)&&dist(a,a.alert)<=s.range+.25?a.alert:null);
+   if(a.reposition&&!attacker){
     if(!traverseOrder(a,a.hold,s.speed,dt,.19))continue;
     a.reposition=false;
    }
-   const spotted=e=>e.hp>0&&dist(a,e)<=s.sight&&(a.type!=='fighter'||!types[e.type].fly);
-   let target=a.target;
+   let target=attacker??a.target;
+   if(attacker)a.target=attacker;
    if(!target||!spotted(target)){
     let best=Infinity;target=null;
     for(const e of g.enemies){
@@ -1316,7 +1323,7 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
      if(v===LBase)g.damageBase(s.dmg);
      else {
       v.hp=Math.max(0,v.hp-s.dmg);
-      if(v.type==='worker')v.alert=e;
+      if(v.type==='worker'||v.type==='fighter')v.alert=e;
      }
      g.fx.push({kind:'slash',x:e.x,z:e.z,until:g.time+.21});sound('bash',e);
     }
