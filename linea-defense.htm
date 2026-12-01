@@ -14,6 +14,7 @@ header{height:56px;padding:8px 13px 6px;display:flex;align-items:center;justify-
 #field canvas{position:absolute;inset:0;width:100%;height:100%;display:block}#floorView,#modelView{pointer-events:none}#board{touch-action:none}
 #notice{position:absolute;top:7px;left:8px;right:8px;text-align:center;pointer-events:none;font-size:11.5px;font-weight:750;line-height:1.25;color:#ffecd0;text-shadow:0 2px 3px #000;white-space:normal}
 #notice span{display:inline-block;border:1px solid #8d98714d;border-radius:10px;background:#152319e3;padding:6px 10px;max-width:95%}
+#notice.contact span{background:#432a1cf2;border-color:#dba776;color:#fff0cb}
 #basePanel{--bubble:rgba(19,37,28,.50);--px:0px;--py:0px;--tail:50%;--card:min(62px,16vw);position:absolute;z-index:3;left:0;top:0;transform:translate3d(var(--px),var(--py),0);width:max-content;max-width:calc(100% - 16px);padding:8px;border-radius:12px;border:1px solid #c0cda483;background:var(--bubble);box-shadow:0 6px 15px #09150d55;backdrop-filter:blur(1px);text-shadow:0 1px 3px #112218}
 #basePanel::after{content:"";pointer-events:none;position:absolute;left:var(--tail);bottom:-12px;width:19px;height:12px;transform:translateX(-50%);background:center / 100% 100% no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 13'%3E%3Cpath d='M1 0L10 12L19 0' fill='%2313251c' fill-opacity='.50' stroke='%23bfd3a7' stroke-opacity='.72' stroke-width='1' stroke-linejoin='round'/%3E%3C/svg%3E");clip-path:polygon(0 0,100% 0,50% 100%)}
 #basePanel.flipped::after{bottom:auto;top:-12px;transform:translateX(-50%) rotate(180deg)}
@@ -68,7 +69,7 @@ header{height:56px;padding:8px 13px 6px;display:flex;align-items:center;justify-
 @media(max-height:650px){header{height:46px}.version{display:none}#stats{padding:4px 8px}}
 </style></head><body>
 <main id="app">
-<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 41</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button></div></header>
+<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 42</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button></div></header>
 <section id="stats" aria-label="資源と人口"><div id="wood" class="stat"><span>木材</span><div><b>26</b></div></div><div id="stone" class="stat"><span>石材</span><div><b>0</b></div></div><div id="food" class="stat"><span>食料</span><div><b>0</b></div></div><div id="popHUD" class="stat"><span>人口</span><div><b>0 / 10</b></div></div></section>
 <section id="field"><canvas id="floorView" aria-hidden="true"></canvas><canvas id="modelView" aria-hidden="true"></canvas><canvas id="board" aria-label="リネア村の戦場。本陣をタップしてユニットを生産"></canvas><div id="notice"></div><div id="fenceConfirm" aria-label="柵の設置" hidden><button id="cancelFence" type="button">やめる</button><button id="confirmFence" type="button">設置</button></div>
 <section id="basePanel" role="dialog" aria-label="本陣" hidden><div id="baseTop"><span>本陣</span><button id="baseClose" type="button" aria-label="閉じる">×</button></div><div id="train" aria-label="ユニットを生産"></div><div id="siteOptions" hidden><p id="siteStatus"></p><progress id="siteProgress" aria-label="建築の進み具合" max="1" hidden></progress><button id="pickHarvester" type="button" hidden>収穫する村人を選ぶ</button><div id="harvestWorkers" hidden></div><button id="demolishSite" type="button" hidden>取り壊す</button></div><div id="rallyOptions" hidden><button id="rallySet" type="button">集合地点を設定</button><button id="rallyClear" type="button" hidden>解除</button></div><div id="population" hidden></div><div id="queue"><span id="queueLabel"></span><progress id="production" aria-label="ユニットの生産ゲージ" value="0" max="1" hidden></progress></div><button id="autoWork" type="button" hidden>自動採集・修理：オン</button><button id="specialist" type="button" hidden>大工にする（木 12）</button></section><button id="rallyBack" type="button" hidden>設定をやめる</button></section>
@@ -163,7 +164,10 @@ const waves=[
  {at:260,en:['goblin','bat','slime','goblin','bat','slime','goblin','bat']},
  {at:298,major:true,en:['chief','goblin','bat','slime','goblin','slime','bat','goblin','bat','goblin','bat','goblin','goblin','slime','goblin','bat','goblin','bat']}
 ];
-const scouting=[{at:30},{at:63},{at:96},{at:133},{at:167},{at:202},{at:242},{at:280}];
+const scouting=[30,63,96,133,167,202,242,280];
+const openingDelay=MAP.w===48?209:201;
+const firstScoutAt=MAP.w===48?158:150;
+const firstWaveAt=waves[0].at+openingDelay;
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const EDGE=['北','東','南','西'];
 const WAVE8=8;
@@ -428,7 +432,8 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
    }
   }
  }
- let nextUnstick=0;
+ let nextUnstick=0,oldOpening=false;
+ g.firstContact=null;
  const add=(type,from)=>{
   const s=units[type],k=g.units.filter(u=>u.type===type).length;
   const position=k%8*Math.PI/4,center={x:LBase.x,z:LBase.z},spacing=1+Math.floor(k/8)*.55;
@@ -737,7 +742,9 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
   if(g.phase!=='won')return false;
   g.beyond=true;g.phase='going';g.next=g.time+26;say('耐久戦開始。',6);return true;
  };
- g.preview=()=>g.event<WAVE8?waves[g.event]:g.beyond?{at:g.next,major:true}:null;
+ const approachWaves=waves.map((w,i)=>({...w,at:w.at+openingDelay+(i?12:0)}));
+ const approachScouts=scouting.map((at,i)=>i===0?firstScoutAt:firstWaveAt+43+at-scouting[1]);
+ g.preview=()=>g.event<WAVE8?(oldOpening?waves:approachWaves)[g.event]:g.beyond?{at:g.next,major:true}:null;
  g.production=(source=null)=>{
   const [q,...waiting]=g.queue.filter(q=>(q.source??null)===source);
   return q?{type:q.type,progress:Math.max(0,Math.min(1,1-q.remaining/units[q.type].train)),waiting:waiting.map(a=>a.type)}:null;
@@ -1070,8 +1077,9 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
   });
   const w=g.preview();
   if(w&&g.time>=w.at)schedule(w,g.event);
-  if(g.raid<scouting.length&&g.time>=scouting[g.raid].at){
-   const i=g.raid++,r=scouting[i];create(i<2?'slime':i%3===0?'bat':'goblin',Math.floor(rng()*EDGE.length),0);
+  const scouts=oldOpening?scouting:approachScouts;
+  if(g.raid<scouts.length&&g.time>=scouts[g.raid]){
+   const i=g.raid++;create(i<2?'slime':i%3===0?'bat':'goblin',Math.floor(rng()*EDGE.length),0);
   }
   g.spawn=g.spawn.filter(p=>{if(p.at>g.time)return true;create(p.type,p.side,p.wave);return false});
   const ready=g.shots.filter(q=>q.at<=g.time);
@@ -1332,6 +1340,12 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
 
   }
   separateActors(dt);
+  if(!oldOpening&&g.firstContact===null&&g.raid===1){
+   const scout=g.enemies.find(e=>e.wave===0&&e.hp>0);
+   if(scout&&g.isVisible(scout.x,scout.z)){
+    g.firstContact=g.time;sound('wave');
+   }
+  }
   if(Math.floor(g.time*12)!==exploreTick)g.rememberSight();
   if(g.walls.some(w=>w.hp<=0))invalidateFences();
   g.enemies=g.enemies.filter(e=>e.hp>0);g.units=g.units.filter(a=>a.hp>0);g.walls=g.walls.filter(w=>w.hp>0);g.fx=g.fx.filter(f=>g.time<f.until);
@@ -1351,6 +1365,9 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
      !Array.isArray(stock)||stock.length!==3)throw Error('save state');
   if(state.baseRally&&inBounds(state.baseRally,.35))g.baseRally=state.baseRally;
   for(const key of SAVE_SCALARS){if(typeof state[key]!==typeof g[key]&&key!=='next')throw Error('save '+key);g[key]=state[key];}
+  // Do not shift the remaining waves of an old battle already in progress.
+  oldOpening=typeof state.oldOpening==='boolean'?state.oldOpening:g.event>0||g.raid>0;
+  if(Number.isFinite(state.firstContact)&&state.firstContact>=0&&state.firstContact<=g.time)g.firstContact=state.firstContact;
   for(const key of SAVE_LISTS){if(key==='buildings'&&state[key]===undefined)continue;if(!Array.isArray(state[key]))throw Error('save '+key);g[key]=state[key];}
   if(g.units.some(a=>!a||!Object.hasOwn(units,a.type)||!Number.isFinite(a.x)||!Number.isFinite(a.z))||
      g.enemies.some(a=>!a||!Object.hasOwn(types,a.type)||!Number.isFinite(a.x)||!Number.isFinite(a.z)))throw Error('save actors');
@@ -1363,7 +1380,7 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
   releaseEmbeddedHumans();
  }
  g.snapshot=()=>({version:SAVE_VERSION,mapSize:size,seed:mapSeed,flat,legacy,rng:rng.state(),lastId:id,
-  entities:packGraph({...Object.fromEntries([...SAVE_SCALARS,...SAVE_LISTS].map(k=>[k,g[k]])),...(g.baseRally?{baseRally:g.baseRally}:{})}),
+  entities:packGraph({...Object.fromEntries([...SAVE_SCALARS,...SAVE_LISTS].map(k=>[k,g[k]])),...(g.baseRally?{baseRally:g.baseRally}:{}),oldOpening,firstContact:g.firstContact}),
   stocks:resourceGroups.map(group=>group.map(p=>p.left)),vision:packVision(disks)});
  return g;
 }
@@ -2043,8 +2060,10 @@ function sync(){
  const houseHint=wall==='house'?(wallDraft?
   (canPlace()?'ここに設置。続けて別の場所にも家を置けます':game.wood<DEVELOP.house.cost?'木材が足りない':!game.placementExplored('house',wallDraft.x,wallDraft.z)?'未探索の場所には置けない':'この場所には置けない'):
   '家を置く場所をタップ。村人が置いた順に建てます'):null;
- const caption=fenceHint??houseHint??(rallySource!==null?(rallySource==='base'?'集合先の地面か、採集する資源をタップ':'集合地点の地面をタップ'):wall?(wallDraft?(canPlace()?'ここに設置、または別のマスをタップ':(!game.placementExplored(wall,wallDraft.x,wallDraft.z)?'未探索の場所には置けない':'この場所には置けない')):(DEVELOP[wall]?.name??(wall==='stone'?'石柵':'木柵'))+'を置く場所をタップ'):id?(id==='worker'?'村人：地面で移動、資源で採集、敵で攻撃':units[id].name+'：移動先をタップ'):game.noticeUntil>game.time?game.notice:'');
+ const contact=game.firstContact!==null&&game.time-game.firstContact<5.5;
+ const caption=contact?'スライムが村に近づいています！':fenceHint??houseHint??(rallySource!==null?(rallySource==='base'?'集合先の地面か、採集する資源をタップ':'集合地点の地面をタップ'):wall?(wallDraft?(canPlace()?'ここに設置、または別のマスをタップ':(!game.placementExplored(wall,wallDraft.x,wallDraft.z)?'未探索の場所には置けない':'この場所には置けない')):(DEVELOP[wall]?.name??(wall==='stone'?'石柵':'木柵'))+'を置く場所をタップ'):id?(id==='worker'?'村人：地面で移動、資源で採集、敵で攻撃':units[id].name+'：移動先をタップ'):game.noticeUntil>game.time?game.notice:'');
  const note=$('#notice');
+ note.classList.toggle('contact',contact);
  if(note.dataset.text!==caption){note.dataset.text=caption;note.replaceChildren();if(caption){const s=document.createElement('span');s.textContent=caption;note.append(s)}}
  if(game.phase!=='going')result();
 }
