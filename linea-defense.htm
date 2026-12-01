@@ -64,7 +64,7 @@ header{height:56px;padding:8px 13px 6px;display:flex;align-items:center;justify-
 @media(max-height:650px){header{height:46px}.version{display:none}#stats{padding:4px 8px}}
 </style></head><body>
 <main id="app">
-<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 34</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button></div></header>
+<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 35</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button></div></header>
 <section id="stats" aria-label="資源と人口"><div id="wood" class="stat"><span>木材</span><div><b>26</b></div></div><div id="stone" class="stat"><span>石材</span><div><b>0</b></div></div><div id="food" class="stat"><span>食料</span><div><b>0</b></div></div><div id="popHUD" class="stat"><span>人口</span><div><b>0 / 10</b></div></div></section>
 <section id="field"><canvas id="floorView" aria-hidden="true"></canvas><canvas id="modelView" aria-hidden="true"></canvas><canvas id="board" aria-label="リネア村の戦場。本陣をタップしてユニットを生産"></canvas><div id="notice"></div><div id="fenceConfirm" aria-label="柵の設置" hidden><button id="cancelFence" type="button">やめる</button><button id="confirmFence" type="button">設置</button></div>
 <section id="basePanel" role="dialog" aria-label="本陣" hidden><div id="baseTop"><span>本陣</span><button id="baseClose" type="button" aria-label="閉じる">×</button></div><div id="train" aria-label="ユニットを生産"></div><div id="siteOptions" hidden><p id="siteStatus"></p><progress id="siteProgress" aria-label="建築の進み具合" max="1" hidden></progress><button id="pickHarvester" type="button" hidden>収穫する村人を選ぶ</button><div id="harvestWorkers" hidden></div><button id="demolishSite" type="button" hidden>取り壊す</button></div><div id="population" hidden></div><div id="queue"><span id="queueLabel"></span><progress id="production" aria-label="ユニットの生産ゲージ" value="0" max="1" hidden></progress></div><button id="specialist" type="button" hidden>大工にする（木 12）</button></section></section>
@@ -213,7 +213,7 @@ function generateTerrain(seed){
   .filter(s=>![.12,.52,1.15].some(inset=>{const p=sidePoint(d,s,inset);return wetAt(p.x,p.z); })));
  const posBlocked=(x,z,pad=.10)=>wetAt(x,z)||wetAt(x-pad,z-pad)||wetAt(x+pad,z-pad)||wetAt(x-pad,z+pad)||wetAt(x+pad,z+pad);
  const gridEnd=(a,max)=>Math.max(0,Math.min(max-1,Math.floor(a)));
- const lineWet=(a,b)=>{
+ const lineWet=(a,b,known=null)=>{
   const pad=.10;
   const x0=gridEnd(Math.min(a.x,b.x)-pad,MAP.w),x1=gridEnd(Math.max(a.x,b.x)+pad,MAP.w)+1;
   const z0=gridEnd(Math.min(a.z,b.z)-pad,MAP.h),z1=gridEnd(Math.max(a.z,b.z)+pad,MAP.h)+1;
@@ -222,7 +222,7 @@ function generateTerrain(seed){
   const dx=b.x-a.x,dz=b.z-a.z;
   // Intersect the segment with the wet cells in its bounding box, including
   // a narrow shore clearance to avoid clipping diagonal tile corners.
-  for(let z=z0;z<z1;z++)for(let x=x0;x<x1;x++)if(mask[cellIndex(x,z)]){
+  for(let z=z0;z<z1;z++)for(let x=x0;x<x1;x++)if(mask[cellIndex(x,z)]&&(!known||known(x+.5,z+.5))){
    let lo=0,hi=1;
    if(dx===0){if(a.x<x-pad||a.x>x+1+pad)continue;}
    else{const u=(x-pad-a.x)/dx,v=(x+1+pad-a.x)/dx;lo=Math.max(lo,Math.min(u,v));hi=Math.min(hi,Math.max(u,v));}
@@ -560,6 +560,17 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
   if(g.phase!=='going'||x<.25||x>MAP.w-.25||z<.25||z>MAP.h-.25)return false;
   const list=g.units.filter(a=>a.type===which||a.id===which);
   if(!list.length)return false;
+  // The marker acknowledged an order, not an answer about hidden terrain.
+  if(!g.isExplored(x,z)&&!g.isVisible(x,z)){
+   for(const a of list){
+    const goal={x,z,survey:true};
+    if(a.type==='worker'){
+     delete a.siteOrder;delete a.sitePost;
+     Object.assign(a,{attackTarget:null,work:0,forage:null,moveOrder:goal});
+    }else{a.hold=goal;a.reposition=true;}
+   }
+   say('未探索の場所へ移動',2);sound('click');return true;
+  }
   if(solidAt(x,z)||g.isWater(x,z))return false;
   if(list[0].type==='worker'){
    const pos={x,z},t=g.resourceTarget(x,z);
@@ -639,24 +650,26 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
   return hi>.001&&lo<.999;
  }
  const toBuilding=(site,to)=>site===to||to===LBase&&site.key==='base';
- function waterWaypoint(a,to){
+ function waterWaypoint(a,to,survey=null){
   const sites=solidSites(),hitSite=sites.some(site=>toBuilding(site,to));
   const obstacles=sites.filter(site=>!toBuilding(site,to));
   const here=tileOf(a.x,a.z),goal=tileOf(to.x,to.z),key=goal+(hitSite?gridSize:0);
-  if(terrain.mask[here]||terrain.mask[goal])return null;
-  let field=routeFields.get(key);
+  const wet=i=>Boolean(terrain.mask[i])&&(!survey||survey.known(i%MAP.w+.5,(i/MAP.w|0)+.5));
+  if(wet(here)||wet(goal))return null;
+  const fields=survey?survey.fields:routeFields;
+  let field=fields.get(key);
   if(!field){
    field=new Int16Array(gridSize).fill(-1);
    const q=new Int16Array(gridSize);let tail=1;q[0]=goal;field[goal]=0;
    for(let i=0;i<tail;i++)neighbours(q[i],n=>{
-    if(field[n]>=0||terrain.mask[n])return;
+    if(field[n]>=0||wet(n))return;
     const p=cellCenter(n);if(obstacles.some(b=>spans(b,p.x,p.z,.15)))return;
     field[n]=field[q[i]]+1;q[tail++]=n;
    });
-   if(routeFields.size>=24)routeFields.delete(routeFields.keys().next().value);
-   routeFields.set(key,field);
+   if(fields.size>=24)fields.delete(fields.keys().next().value);
+   fields.set(key,field);
   }
-  const clear=(p,q)=>!terrain.lineWet(p,q)&&!obstacles.some(b=>buildingIntersects(p,q,b));
+  const clear=(p,q)=>!terrain.lineWet(p,q,survey?.known)&&!obstacles.some(b=>buildingIntersects(p,q,b));
   let best=null,i=here;
   if(field[here]<0){
    let score=Infinity;
@@ -681,12 +694,12 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
   return dist(a,center)>.013&&clear(a,center)?center:null;
  }
  const buildingCorners=b=>[[-1,-1],[1,-1],[-1,1],[1,1]].map(([x,z])=>({x:b.x+x*(b.rx+.28),z:b.z+z*(b.rz+.26)}));
- function solidWaypoint(a,to,obstacles){
-  const clear=(p,q)=>!obstacles.some(b=>buildingIntersects(p,q,b))&&!terrain?.lineWet(p,q);
-  const walkable=p=>inBounds(p,.12)&&!terrain?.posBlocked(p.x,p.z)&&
+ function solidWaypoint(a,to,obstacles,survey=null){
+  const clear=(p,q)=>!obstacles.some(b=>buildingIntersects(p,q,b))&&!terrain?.lineWet(p,q,survey?.known);
+  const walkable=p=>inBounds(p,.12)&&(!survey||survey.known(p.x,p.z)?!terrain?.posBlocked(p.x,p.z):true)&&
    !obstacles.some(b=>Math.abs(p.x-b.x)<b.rx+.21&&Math.abs(p.z-b.z)<b.rz+.19);
   let route=solidRoutes.get(a);
-  if(route?.epoch===routeEpoch&&dist(route.goal,to)<.04){
+  if(route?.epoch===routeEpoch&&route.survey===Boolean(survey)&&dist(route.goal,to)<.04){
    while(route.points.length&&dist(a,route.points[0])<=.012)route.points.shift();
    if(route.points.length&&clear(a,route.points[0]))return route.points[0];
   }
@@ -709,24 +722,50 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
   if(parents[1]<0){solidRoutes.delete(a);return null;}
   const points=[];
   for(let p=parents[1];p>0;p=parents[p])points.unshift(nodes[p]);
-  route={epoch:routeEpoch,goal:{x:to.x,z:to.z},points};
+  route={epoch:routeEpoch,survey:Boolean(survey),goal:{x:to.x,z:to.z},points};
   solidRoutes.set(a,route);
   return points[0]??null;
  }
- function move(a,to,sp,dt,stop=.075){
-  let detour=false;
-  if(terrain&&!types[a.type]?.fly&&terrain.lineWet(a,to)){
+ const surveys=new WeakMap();
+ function traverseOrder(a,to,sp,dt,stop){
+  if(!to.survey)return move(a,to,sp,dt,stop);
+  let info=surveys.get(a);
+  if(!info||info.goal!==to){
+   info={goal:to,progressX:a.x,progressZ:a.z,progressAt:g.time};
+   surveys.set(a,info);
+  }
+  if(!info.known||g.time>=info.refresh||info.epoch!==routeEpoch){
+   const view=g.sightSources();
+   info.known=(x,z)=>g.isExplored(x,z)||g.isVisible(x,z,view);
+   info.fields=new Map();info.refresh=g.time+.42;info.epoch=routeEpoch;
+  }
+  if(Math.hypot(a.x-info.progressX,a.z-info.progressZ)>.55){
+   info.progressAt=g.time;info.progressX=a.x;info.progressZ=a.z;
+  }
+  info.blocked=false;
+  const reached=move(a,to,sp,dt,stop,info);
+  if(!reached&&!info.blocked&&g.time-info.progressAt<3)return false;
+  // A stopped villager remains parked at this dry point, including after save.
+  if(info.blocked||!reached){to.x=a.x;to.z=a.z;}
+  delete to.survey;surveys.delete(a);
+  return true;
+ }
+ function move(a,to,sp,dt,stop=.075,survey=null){
+  let detour=false,deadEnd=false;
+  if(terrain&&!types[a.type]?.fly&&terrain.lineWet(a,to,survey?.known)){
    if(dist(a,to)<=stop)return true;
-   const waypoint=waterWaypoint(a,to);
-   if(!waypoint)return false;
-   to=waypoint;stop=0;detour=true;
+   const goalInWater=survey&&survey.known(to.x,to.z)&&terrain.wetAt(to.x,to.z);
+   const waypoint=goalInWater?null:waterWaypoint(a,to,survey);
+   if(waypoint){to=waypoint;stop=0;detour=true;}
+   else if(!survey)return false;
+   else deadEnd=true; // Approach the obstruction instead of giving the answer at the tap.
   }else if(!types[a.type]?.fly){
    // Find a continuous route around HQ when there is no shoreline detour.
    const obstacles=solidSites().filter(b=>!toBuilding(b,to));
    for(const b of obstacles){
     if(!buildingIntersects(a,to,b))continue;
     const corners=buildingCorners(b);
-    const hits=(p,q)=>obstacles.some(site=>buildingIntersects(p,q,site))||terrain?.lineWet(p,q);
+    const hits=(p,q)=>obstacles.some(site=>buildingIntersects(p,q,site))||terrain?.lineWet(p,q,survey?.known);
     let target=null,best=Infinity;
     for(const p of corners){
      if(hits(a,p))continue;
@@ -737,15 +776,26 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
      }
     }
     if(target){to=target;stop=0;detour=true;break;}
-    const waypoint=solidWaypoint(a,to,obstacles)??(terrain?waterWaypoint(a,to):null);
-    if(!waypoint)return false;
+    const waypoint=solidWaypoint(a,to,obstacles,survey)??(terrain?waterWaypoint(a,to,survey):null);
+    if(!waypoint){if(!survey)return false;deadEnd=true;break;}
     to=waypoint;stop=0;detour=true;break;
    }
   }
   const dx=to.x-a.x,dz=to.z-a.z,d=Math.hypot(dx,dz);
   if(d<=stop)return !detour;
-  const n=Math.min(d-stop,sp*dt);
-  if(n>0){a.x+=dx/d*n;a.z+=dz/d*n;a.heading=Math.atan2(-dx,dz);const last=a.walk??0;a.walk=last+n;a.walkAt=g.time;if(a.type in units&&Math.floor(last/.53)!==Math.floor(a.walk/.53))sound('step');}
+  let n=Math.min(d-stop,sp*dt);
+  if(survey&&n>0){
+   const cannotGo=f=>{
+    const p={x:a.x+dx/d*n*f,z:a.z+dz/d*n*f};
+    return Boolean(terrain?.lineWet(a,p))||(deadEnd&&solidSites().some(site=>buildingIntersects(a,p,site)));
+   };
+   if(cannotGo(1)){
+    let lo=0,hi=1;
+    for(let i=0;i<8;i++){const mid=(lo+hi)/2;if(cannotGo(mid))hi=mid;else lo=mid;}
+    n*=lo;survey.blocked=true;
+   }
+  }
+  if(n>1e-6){a.x+=dx/d*n;a.z+=dz/d*n;a.heading=Math.atan2(-dx,dz);const last=a.walk??0;a.walk=last+n;a.walkAt=g.time;if(a.type in units&&Math.floor(last/.53)!==Math.floor(a.walk/.53))sound('step');}
   return !detour&&d-stop<=sp*dt+.0001;
  }
  function workPositions(node,deposit,needed){
@@ -940,7 +990,7 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
      if(!tree&&a.resource==='farm'){a.resource='food';tree=closestResource(a,'food');}
      a.tree=tree?.id??null;a.work=0;
     }
-    if(a.moveOrder&&!move(a,a.moveOrder,s.speed,dt,.09))continue;
+    if(a.moveOrder&&!traverseOrder(a,a.moveOrder,s.speed,dt,.09))continue;
     const resourceKey=a.resource+':'+a.tree;
     const index=prior.get(resourceKey)??0;
     prior.set(resourceKey,index+1);
@@ -1000,7 +1050,7 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
    if(a.type==='builder'){
     a.building=false;
     if(a.reposition){
-     if(!move(a,a.hold,s.speed,dt,.09))continue;
+     if(!traverseOrder(a,a.hold,s.speed,dt,.09))continue;
      a.reposition=false;
     }
     const site=plans.find(w=>w.crew===a.id&&underConstruction(w));
@@ -1029,7 +1079,7 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
    a.cd-=dt;
    if(g.time-a.last<MOTION[a.type][0])continue;
    if(a.reposition){
-    if(!move(a,a.hold,s.speed,dt,.19))continue;
+    if(!traverseOrder(a,a.hold,s.speed,dt,.19))continue;
     a.reposition=false;
    }
    const spotted=e=>e.hp>0&&dist(a,e)<=s.sight&&(a.type!=='fighter'||!types[e.type].fly);
