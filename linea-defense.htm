@@ -68,7 +68,7 @@ header{height:56px;padding:8px 13px 6px;display:flex;align-items:center;justify-
 @media(max-height:650px){header{height:46px}.version{display:none}#stats{padding:4px 8px}}
 </style></head><body>
 <main id="app">
-<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 38</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button></div></header>
+<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 39</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button></div></header>
 <section id="stats" aria-label="資源と人口"><div id="wood" class="stat"><span>木材</span><div><b>26</b></div></div><div id="stone" class="stat"><span>石材</span><div><b>0</b></div></div><div id="food" class="stat"><span>食料</span><div><b>0</b></div></div><div id="popHUD" class="stat"><span>人口</span><div><b>0 / 10</b></div></div></section>
 <section id="field"><canvas id="floorView" aria-hidden="true"></canvas><canvas id="modelView" aria-hidden="true"></canvas><canvas id="board" aria-label="リネア村の戦場。本陣をタップしてユニットを生産"></canvas><div id="notice"></div><div id="fenceConfirm" aria-label="柵の設置" hidden><button id="cancelFence" type="button">やめる</button><button id="confirmFence" type="button">設置</button></div>
 <section id="basePanel" role="dialog" aria-label="本陣" hidden><div id="baseTop"><span>本陣</span><button id="baseClose" type="button" aria-label="閉じる">×</button></div><div id="train" aria-label="ユニットを生産"></div><div id="siteOptions" hidden><p id="siteStatus"></p><progress id="siteProgress" aria-label="建築の進み具合" max="1" hidden></progress><button id="pickHarvester" type="button" hidden>収穫する村人を選ぶ</button><div id="harvestWorkers" hidden></div><button id="demolishSite" type="button" hidden>取り壊す</button></div><div id="rallyOptions" hidden><button id="rallySet" type="button">集合地点を設定</button><button id="rallyClear" type="button" hidden>解除</button></div><div id="population" hidden></div><div id="queue"><span id="queueLabel"></span><progress id="production" aria-label="ユニットの生産ゲージ" value="0" max="1" hidden></progress></div><button id="specialist" type="button" hidden>大工にする（木 12）</button></section><button id="rallyBack" type="button" hidden>設定をやめる</button></section>
@@ -413,6 +413,22 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
   }
   return null;
  }
+ function releaseEmbeddedHumans(){
+  const solids=solidSites(),inside=p=>p&&solids.some(b=>spans(b,p.x,p.z,.018));
+  for(const a of g.units){
+   if(a.hp<=0)continue;
+   if(inside(a)){
+    const free=freePoint(a,g.units.filter(u=>u!==a))??freePoint(a,[]);
+    if(free){a.x=free.x;a.z=free.z;a.walkAt=-10;}
+   }
+   for(const k of ['hold','moveOrder']){
+    const goal=a[k];if(!goal||goal.survey||!inside(goal))continue;
+    const free=freePoint(goal,g.units.filter(u=>u!==a).map(u=>u.moveOrder??u.hold??u))??freePoint(goal,[]);
+    a[k]=free??{x:a.x,z:a.z};
+   }
+  }
+ }
+ let nextUnstick=0;
  const add=(type,from)=>{
   const s=units[type],k=g.units.filter(u=>u.type===type).length;
   const position=k%8*Math.PI/4,center={x:LBase.x,z:LBase.z},spacing=1+Math.floor(k/8)*.55;
@@ -966,6 +982,7 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
  }
  g.step=(dt)=>{
   if(g.phase!=='going'||g.pause)return;const exploreTick=Math.floor(g.time*12);g.time+=dt;
+  if(g.time>=nextUnstick){nextUnstick=g.time+.18;releaseEmbeddedHumans();}
   const queues=new Set();
   g.queue=g.queue.filter(q=>{
    const key=q.source??null,from=key===null?null:buildingFor(key);
@@ -1246,6 +1263,7 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
     const v=stock[i][j];if(!Number.isInteger(v)||v<0||v>p.stock)throw Error('save amount');p.left=v;
    });
   });
+  releaseEmbeddedHumans();
  }
  g.snapshot=()=>({version:SAVE_VERSION,mapSize:size,seed:mapSeed,flat,legacy,rng:rng.state(),lastId:id,
   entities:packGraph({...Object.fromEntries([...SAVE_SCALARS,...SAVE_LISTS].map(k=>[k,g[k]])),...(g.baseRally?{baseRally:g.baseRally}:{})}),
@@ -2424,8 +2442,13 @@ function mapTap(ev){
   else commandCue('work',target,cueTag(target.key?'site':'wall',target));
   select=null;sync();saveLocalMatch();return true;
  };
- if(!wall&&hitsHQ(xp,yp)){if(!workWith('base'))showBase();return;}
  if(wall){const f=isDevelop()&&wall!=='house'?Math.round:v=>Math.floor(v)+.5;wallDraft=x>=0&&x<MAP.w&&z>=0&&z<MAP.h?{x:f(x),z:f(z)}:null;sync();return;}
+ const list=game.units.filter(a=>a.hp>0).map(a=>{const [u,v]=P(a.x,a.z);return [a,Math.hypot(u-xp,v-vp.s*.48-yp)]}).sort((a,b)=>a[1]-b[1]);
+ const activeWorker=game.units.find(a=>a.id===select&&a.type==='worker'&&a.hp>0);
+ // A precise touch on a visible human wins over a larger building hit area.
+ // A near miss still goes to the building, preserving repair/rally commands.
+ if(list[0]?.[1]<Math.max(5,Math.min(11,vp.s*.35))){showUnit(list[0][0]);return;}
+ if(hitsHQ(xp,yp)){if(!workWith('base'))showBase();return;}
  const site=[...game.buildings].sort((a,b)=>P(b.x,b.z)[1]-P(a.x,a.z)[1]).find(s=>{
   if(s.hp<=0||!game.isExplored(s.x,s.z))return false;
   const height=underConstruction(s)?.29:DEVELOP[s.key].height;
@@ -2442,8 +2465,6 @@ function mapTap(ev){
   const [wx,wz]=unproject(xp,yp+h*CE*vp.s);return Math.abs(wx-w.x)<.43&&Math.abs(wz-w.z)<.43;
  }));
  if(fence){if(workWith(fence))return;select=null;showPanel(siteKey(fence),siteName(fence));return;}
- const list=game.units.map(a=>{const [u,v]=P(a.x,a.z);return [a,Math.hypot(u-xp,v-vp.s*.48-yp)]}).sort((a,b)=>a[1]-b[1]);
- const activeWorker=game.units.find(a=>a.id===select&&a.type==='worker'&&a.hp>0);
  // Touching the actor opens its menu; touching the ground keeps the move tool active.
  if(activeWorker&&list[0]?.[1]<Math.max(7,Math.min(14,vp.s*.40))){showUnit(list[0][0]);return;}
  const gather=activeWorker?game.resourceTarget(x,z):null;
