@@ -28,6 +28,10 @@ header{height:56px;padding:8px 13px 6px;display:flex;align-items:center;justify-
 #train button small{position:absolute;right:2px;top:2px;background:#142b20c0;color:#edf1d8;padding:1px 3px;border-radius:4px;font-size:7px}
 #specialist{display:block;margin:7px auto 0;width:100%;min-height:29px;font-size:10px;font-weight:800;background:#3447339c}
 #population{margin-top:6px;font-size:10px;text-align:center;font-weight:800;color:#f1e0b8}#population.full{color:#f5aa82}
+#siteOptions{min-width:112px;max-width:200px;text-align:center;font-weight:750;font-size:11px}
+#siteOptions p{margin:3px 0;color:#f1e0b8}#siteOptions progress{display:block;width:100%;height:6px;accent-color:#eac579}
+#siteOptions button{display:block;width:100%;min-height:34px;padding:4px 8px;margin-top:5px;background:#395645bf;font-size:11px}
+#harvestWorkers{max-height:115px;overflow:auto;touch-action:pan-y}
 #queue{margin-top:6px;font-weight:700;font-size:9px;color:#f1e0b8;text-align:center}#production{appearance:none;display:block;width:100%;height:4px;margin-top:4px;border:0;border-radius:4px;overflow:hidden;background:#27342e}
 #production::-webkit-progress-bar{border-radius:4px;background:#27342e}
 #production::-webkit-progress-value{border-radius:4px;background:#eac579}
@@ -51,10 +55,10 @@ header{height:56px;padding:8px 13px 6px;display:flex;align-items:center;justify-
 @media(max-height:650px){header{height:46px}.version{display:none}#stats{padding:4px 8px}}
 </style></head><body>
 <main id="app">
-<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 29</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button></div></header>
+<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 30</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button></div></header>
 <section id="stats" aria-label="資源"><div id="wood" class="stat"><span>木材</span><div><b>26</b></div></div><div id="stone" class="stat"><span>石材</span><div><b>0</b></div></div><div id="food" class="stat"><span>食料</span><div><b>0</b></div></div></section>
 <section id="field"><canvas id="floorView" aria-hidden="true"></canvas><canvas id="modelView" aria-hidden="true"></canvas><canvas id="board" aria-label="リネア村の戦場。本陣をタップしてユニットを生産"></canvas><div id="notice"></div><div id="fenceConfirm" aria-label="柵の設置" hidden><button id="cancelFence" type="button">やめる</button><button id="confirmFence" type="button">設置</button></div>
-<section id="basePanel" role="dialog" aria-label="本陣" hidden><div id="baseTop"><span>本陣</span><button id="baseClose" type="button" aria-label="閉じる">×</button></div><div id="train" aria-label="ユニットを生産"></div><div id="population" hidden></div><div id="queue"><span id="queueLabel"></span><progress id="production" aria-label="ユニットの生産ゲージ" value="0" max="1" hidden></progress></div><button id="specialist" type="button" hidden>大工にする（木 12）</button></section></section>
+<section id="basePanel" role="dialog" aria-label="本陣" hidden><div id="baseTop"><span>本陣</span><button id="baseClose" type="button" aria-label="閉じる">×</button></div><div id="train" aria-label="ユニットを生産"></div><div id="siteOptions" hidden><p id="siteStatus"></p><progress id="siteProgress" aria-label="建築の進み具合" max="1" hidden></progress><button id="pickHarvester" type="button" hidden>収穫する村人を選ぶ</button><div id="harvestWorkers" hidden></div></div><div id="population" hidden></div><div id="queue"><span id="queueLabel"></span><progress id="production" aria-label="ユニットの生産ゲージ" value="0" max="1" hidden></progress></div><button id="specialist" type="button" hidden>大工にする（木 12）</button></section></section>
 <section id="soundPanel" role="dialog" aria-label="音量" hidden>
 <div id="soundHead"><span>音量</span><button id="soundClose" type="button" aria-label="閉じる">×</button></div>
 <label for="bgmVolume"><span>BGM</span><input id="bgmVolume" type="range" min="0" max="100" value="55"><output for="bgmVolume"></output></label>
@@ -437,6 +441,12 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
   const a=villager(id);g.wood-=12;
   Object.assign(a,{type:'builder',hp:Math.ceil(a.hp/a.max*units.builder.hp),max:units.builder.hp,hold:{x:a.x,z:a.z},moveOrder:null,attackTarget:null,forage:null,last:-1,work:0});
   say('村人が大工になった。');sound('train');return true;
+ };
+ g.assignFarm=(workerId,farmId)=>{
+  const a=villager(workerId),f=farms().find(b=>b.id===farmId);
+  if(!a||!f||g.phase!=='going'||g.pause||g.buildings.some(b=>underConstruction(b)&&(b.crew??b.owner)===a.id))return false;
+  a.tree=f.id;a.resource='farm';a.work=0;a.forage=null;a.attackTarget=null;a.moveOrder=null;
+  say('村人を畑の収穫へ');sound('click');return true;
  };
  g.attackOrder=(workerId,enemyId)=>{
   if(g.phase!=='going'||g.pause)return false;
@@ -1425,19 +1435,36 @@ function syncFenceControls(){
  confirmFence.disabled=!canPlace();
  placeFencePanel();
 }
-function cancelPlacement(){wall=false;wallDraft=null;placingFrom=null;sync();}
+function cancelPlacement(){
+ const from=placingFrom,kind=wall;
+ wall=false;wallDraft=null;placingFrom=null;select=null;
+ if(DEVELOP[kind]){
+  const worker=game.units.find(a=>a.id===from&&a.hp>0);
+  if(worker){showUnit(worker);return;}
+ }
+ sync();
+}
 $('#cancelFence').addEventListener('click',cancelPlacement);
 confirmFence.addEventListener('click',()=>{
  if(!wall||!wallDraft)return;
  unlock();
  const {x,z}=wallDraft;
  const placed=isDevelop()?game.develop(placingFrom,wall,x,z):game.build(x,z,wall);
- if(placed)wallDraft=null; // Clear the used tile, not the selected construction tool.
+ if(placed){
+  wallDraft=null;
+  // Buildings are one-shot; keep the existing repeat-placement behavior for fences.
+  if(isDevelop()){wall=false;placingFrom=null;select=null;}
+ }
  sync();
  if(placed)saveLocalMatch();
 });
-function hideBase(){basePanel.hidden=true;panelFor=null;}
+const siteOptions=$('#siteOptions'),siteStatus=$('#siteStatus'),siteProgress=$('#siteProgress'),
+ pickHarvester=$('#pickHarvester'),harvestWorkers=$('#harvestWorkers');
+ let choosingFarmer=false,workerCardsKey='';
+ const selectedSite=()=>typeof panelFor==='number'?game.buildings.find(b=>b.id===panelFor&&b.hp>0):null;
+ function hideBase(){basePanel.hidden=true;panelFor=null;choosingFarmer=false;workerCardsKey='';harvestWorkers.replaceChildren();}
 function showPanel(kind,name){
+ if(kind!==panelFor){choosingFarmer=false;workerCardsKey='';harvestWorkers.replaceChildren();}
  panelFor=kind;basePanel.hidden=false;basePanel.setAttribute('aria-label',name);
  $('#baseTop span').textContent=name;sync();placeBasePanel();
 }
@@ -1447,7 +1474,7 @@ function placeBasePanel(){
  if(basePanel.hidden||!vp)return;
  const place=panelFor==='base'?LBase:typeof panelFor==='number'?game.buildings.find(b=>b.id===panelFor):game.units.find(a=>a.id===select);
  if(!place){hideBase();return;}
- const rise=panelFor==='base'?2.60:typeof panelFor==='number'?1.70:1.02;
+ const rise=panelFor==='base'?2.60:typeof panelFor==='number'?(underConstruction(place)?.45:DEVELOP[place.key].height+.10):1.02;
  const [x,y]=P(place.x,place.z),top=y-vp.s*rise-9;
  if(x<0||x>vp.w||y<0||top>vp.h){hideBase();return;}
  const w=basePanel.offsetWidth,h=basePanel.offsetHeight,m=8;
@@ -1459,7 +1486,7 @@ function placeBasePanel(){
  basePanel.style.setProperty('--tail',Math.round(Math.max(11,Math.min(w-11,x-left)))+'px');
 }
 new ResizeObserver(placeBasePanel).observe(basePanel);
-$('#baseClose').addEventListener('click',()=>{hideBase();sync();});
+ $('#baseClose').addEventListener('click',()=>{hideBase();select=null;sync();});
 function dialogOpen(title,body,options,id){
  hideBase();showAudio(false);if(wall){wall=false;wallDraft=null;fenceConfirm.hidden=true;}dialog=id;$('#dialogTitle').textContent=title;$('#dialogText').textContent=body;
  const a=$('#dialogActions');a.replaceChildren();
@@ -1493,10 +1520,37 @@ function result(){
 }
 $('#pause').addEventListener('click',()=>{if(waiting||game.phase!=='going')return;unlock();game.pause=true;saveLocalMatch();dialogOpen('一時停止','戦闘と採集の時間を止めています。',[['再開',()=>{game.pause=false;hide()}],['最初から',confirmReset]],'pause')});
 $('#help').addEventListener('click',()=>{if(waiting||game.phase!=='going')return;unlock();game.pause=true;
- dialogOpen('遊び方','本陣では村人を生産。村人をタップして畑・兵舎・家を指定。完成した家は人口上限を5増やします。畑は村人が収穫して本陣へ運び、兵舎では戦士と弓兵を生産できます。盤上でユニットを選び、地面をタップすると移動、村人を選んで木・岩・木の実をタップすると採集、敵をタップすると攻撃。攻撃ユニットは視界に入った敵を追い、見失うと持ち場に戻ります。戦士は前、弓兵は後ろ。村人を大工にすると、大工をタップして木柵・石柵を置けます。2本指でマップの移動・回転・拡大縮小ができます。',[['戻る',()=>{game.pause=false;hide()}]],'help')});
+ dialogOpen('遊び方','本陣では村人を生産。村人から建物を選び、地面をタップして「設置」で確定。完成した建物をタップすると使える操作が出ます。家は人口上限を5増やします。畑は村人が収穫して本陣へ運び、兵舎では戦士と弓兵を生産できます。盤上でユニットを選び、地面をタップすると移動、村人を選んで木・岩・木の実をタップすると採集、敵をタップすると攻撃。攻撃ユニットは視界に入った敵を追い、見失うと持ち場に戻ります。戦士は前、弓兵は後ろ。村人を大工にすると、大工をタップして木柵・石柵を置けます。2本指でマップの移動・回転・拡大縮小ができます。',[['戻る',()=>{game.pause=false;hide()}]],'help')});
+pickHarvester.addEventListener('click',()=>{choosingFarmer=!choosingFarmer;sync();placeBasePanel();});
+function syncSiteOptions(site){
+ const pending=site&&underConstruction(site),farm=site?.key==='farm'&&!pending,house=site?.key==='house'&&!pending;
+ siteOptions.hidden=!pending&&!farm&&!house;
+ siteProgress.hidden=!pending;if(pending)siteProgress.value=site.progress;
+ const caption=pending?'建築中 '+Math.floor(site.progress*100)+'%':farm?'残り食料 '+site.left:house?'人口上限 ＋'+DEVELOP.house.population+'（現在 '+game.populationLimit()+'）':'';
+ if(siteStatus.textContent!==caption)siteStatus.textContent=caption;
+ pickHarvester.hidden=!farm;pickHarvester.textContent=choosingFarmer?'村人選択を閉じる':'収穫する村人を選ぶ';
+ harvestWorkers.hidden=!farm||!choosingFarmer;
+ if(harvestWorkers.hidden)return;
+ const rows=game.units.filter(a=>a.type==='worker'&&a.hp>0).map((a,i)=>({
+  id:a.id,n:i+1,busy:game.buildings.some(b=>underConstruction(b)&&(b.crew??b.owner)===a.id),
+  assigned:a.resource==='farm'&&a.tree===site.id
+ }));
+ const key=JSON.stringify(rows);
+ if(workerCardsKey===key)return;workerCardsKey=key;harvestWorkers.replaceChildren();
+ if(!rows.length){const line=document.createElement('p');line.textContent='村人がいません';harvestWorkers.append(line);}
+ for(const row of rows){
+  const b=document.createElement('button');b.type='button';b.textContent='村人 '+row.n+(row.busy?'（建築中）':row.assigned?'（収穫中）':'');
+  b.disabled=row.busy||row.assigned;
+  b.addEventListener('click',()=>{unlock();if(game.assignFarm(row.id,site.id)){choosingFarmer=false;sync();saveLocalMatch();}});
+  harvestWorkers.append(b);
+ }
+}
 function sync(){
  $('#wood b').textContent=game.wood;$('#stone b').textContent=game.stone;$('#food b').textContent=game.food;
- const atBase=panelFor==='base',atBarracks=typeof panelFor==='number',atVillager=panelFor==='worker',atBuilder=panelFor==='builder';
+ const site=selectedSite();
+ if(typeof panelFor==='number'&&!site)hideBase();
+ const atBase=panelFor==='base',atBarracks=site?.key==='barracks'&&!underConstruction(site),atVillager=panelFor==='worker',atBuilder=panelFor==='builder';
+ syncSiteOptions(site);
  const source=atBarracks?panelFor:null;
  for(const id of roles){
   const n=game.units.filter(a=>a.type===id).length,{b,price,n:count}=costCtr[id],cost=game.trainingCost(id);
@@ -1926,7 +1980,7 @@ function mapTap(ev){
  if(waiting||game.pause||game.phase!=='going')return;unlock();
  const b=board.getBoundingClientRect(),xp=ev.clientX-b.left,yp=ev.clientY-b.top,[x,z]=unproject(xp,yp);
  if(!soundPanel.hidden){showAudio(false);return;}
- if(!basePanel.hidden){const menu=panelFor;hideBase();sync();if(menu!=='worker'&&menu!=='builder')return;}
+ if(!basePanel.hidden){hideBase();sync();}
  if(!wall&&game.units.some(a=>a.id===select&&a.type==='worker')){
   let foe=null,closest=Infinity;
   const view=game.sightSources();
@@ -1941,12 +1995,25 @@ function mapTap(ev){
  }
  if(!wall&&hitsHQ(xp,yp)){showBase();return;}
  if(wall){const f=isDevelop()&&wall!=='house'?Math.round:v=>Math.floor(v)+.5;wallDraft=x>=0&&x<MAP.w&&z>=0&&z<MAP.h?{x:f(x),z:f(z)}:null;sync();return;}
- const barracks=[...game.buildings].reverse().find(s=>s.key==='barracks'&&s.hp>0&&!underConstruction(s)&&[0,.45,.95,1.35].some(h=>{
-  const [wx,wz]=unproject(xp,yp+h*CE*vp.s);return Math.abs(wx-s.x)<.96&&Math.abs(wz-s.z)<.85;
- }));
- if(barracks){select=null;showPanel(barracks.id,'兵舎');return;}
+ const site=[...game.buildings].sort((a,b)=>P(b.x,b.z)[1]-P(a.x,a.z)[1]).find(s=>{
+  if(s.hp<=0||!game.isExplored(s.x,s.z))return false;
+  const height=underConstruction(s)?.29:DEVELOP[s.key].height;
+  return [0,.30,.60,.90].some(scale=>{
+   const [wx,wz]=unproject(xp,yp+height*scale*CE*vp.s);return Math.abs(wx-s.x)<s.rx&&Math.abs(wz-s.z)<s.rz;
+  });
+ });
+ if(site){
+  if(site.key==='farm'&&select!=null&&game.assignFarm(select,site.id)){select=null;sync();saveLocalMatch();return;}
+  select=null;showPanel(site.id,DEVELOP[site.key].name);return;
+ }
  const list=game.units.map(a=>{const [u,v]=P(a.x,a.z);return [a,Math.hypot(u-xp,v-vp.s*.48-yp)]}).sort((a,b)=>a[1]-b[1]);
- if(select!=null&&game.order(select,x,z)){select=null;sync();saveLocalMatch();return}
+ const activeWorker=game.units.find(a=>a.id===select&&a.type==='worker'&&a.hp>0);
+ // Touching the actor opens its menu; touching the ground keeps the move tool active.
+ if(activeWorker&&list[0]?.[1]<Math.max(7,Math.min(14,vp.s*.40))){showUnit(list[0][0]);return;}
+ if(select!=null&&game.order(select,x,z)){
+  if(!activeWorker?.moveOrder)select=null;
+  sync();saveLocalMatch();return;
+ }
  if(select!=null&&game.isWater(x,z))return;
  if(list[0]?.[1]<17){showUnit(list[0][0]);return}
  select=null;sync();
