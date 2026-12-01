@@ -64,7 +64,7 @@ header{height:56px;padding:8px 13px 6px;display:flex;align-items:center;justify-
 @media(max-height:650px){header{height:46px}.version{display:none}#stats{padding:4px 8px}}
 </style></head><body>
 <main id="app">
-<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 32</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button></div></header>
+<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 33</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button></div></header>
 <section id="stats" aria-label="資源と人口"><div id="wood" class="stat"><span>木材</span><div><b>26</b></div></div><div id="stone" class="stat"><span>石材</span><div><b>0</b></div></div><div id="food" class="stat"><span>食料</span><div><b>0</b></div></div><div id="popHUD" class="stat"><span>人口</span><div><b>0 / 10</b></div></div></section>
 <section id="field"><canvas id="floorView" aria-hidden="true"></canvas><canvas id="modelView" aria-hidden="true"></canvas><canvas id="board" aria-label="リネア村の戦場。本陣をタップしてユニットを生産"></canvas><div id="notice"></div><div id="fenceConfirm" aria-label="柵の設置" hidden><button id="cancelFence" type="button">やめる</button><button id="confirmFence" type="button">設置</button></div>
 <section id="basePanel" role="dialog" aria-label="本陣" hidden><div id="baseTop"><span>本陣</span><button id="baseClose" type="button" aria-label="閉じる">×</button></div><div id="train" aria-label="ユニットを生産"></div><div id="siteOptions" hidden><p id="siteStatus"></p><progress id="siteProgress" aria-label="建築の進み具合" max="1" hidden></progress><button id="pickHarvester" type="button" hidden>収穫する村人を選ぶ</button><div id="harvestWorkers" hidden></div><button id="demolishSite" type="button" hidden>取り壊す</button></div><div id="population" hidden></div><div id="queue"><span id="queueLabel"></span><progress id="production" aria-label="ユニットの生産ゲージ" value="0" max="1" hidden></progress></div><button id="specialist" type="button" hidden>大工にする（木 12）</button></section></section>
@@ -536,16 +536,19 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
   worker.attackTarget=enemy;worker.moveOrder=null;worker.work=0;worker.forage=null;
   say('村人に攻撃を指示',2.5);sound('click');return true;
  };
+ g.resourceTarget=(x,z)=>{
+  const view=g.sightSources(),pos={x,z};
+  const t=(g.isVisible(x,z,view)||g.isExplored(x,z))?closestResource(pos,null,view):null;
+  return t&&dist(t,pos)<=1.15?t:null;
+ };
  g.order=(which,x,z)=>{
   if(g.phase!=='going'||x<.25||x>MAP.w-.25||z<.25||z>MAP.h-.25)return false;
   const list=g.units.filter(a=>a.type===which||a.id===which);
   if(!list.length)return false;
   if(solidAt(x,z)||g.isWater(x,z))return false;
   if(list[0].type==='worker'){
-   const view=g.sightSources(),pos={x,z};
-   const canSee=g.isVisible(x,z,view)||g.isExplored(x,z);
-   const t=canSee?closestResource(pos,null,view):null;
-   if(t&&dist(t,pos)<=1.15){
+   const pos={x,z},t=g.resourceTarget(x,z);
+   if(t){
     list.forEach(a=>{delete a.siteOrder;delete a.sitePost;a.tree=t.id;a.resource=t.resource;a.work=0;a.forage=null;a.attackTarget=null;a.moveOrder=null});
     say(t.resource==='farm'?'村人を畑の収穫へ':t.resource==='food'?'村人を木の実の採集へ':t.resource==='stone'?'村人を採石へ':'村人を伐採へ');
    }else{
@@ -1266,7 +1269,7 @@ function createVillageRenderer(canvas,packed){
  const vert=shader(gl.VERTEX_SHADER,`
  attribute vec3 aP;attribute vec3 aC;
  uniform vec4 uCamera;uniform vec3 uLens;uniform vec4 uFrame;uniform vec2 uViewport;
- uniform vec4 uPosition;uniform vec2 uAngle;uniform float uShade;uniform vec2 uMap;
+ uniform vec4 uPosition;uniform vec2 uAngle;uniform float uShade;uniform vec2 uMap;uniform vec4 uEdge;
  varying vec3 v;varying vec2 surface;
  void main(){
   vec3 p=aP*(uPosition.w/4096.0);
@@ -1275,8 +1278,8 @@ function createVillageRenderer(canvas,packed){
   float ax=uCamera.x*p.x-uCamera.y*p.z;
   float ay=uCamera.y*uCamera.z*p.x+uCamera.x*uCamera.z*p.z-uCamera.w*p.y;
   float d=uCamera.y*uCamera.w*p.x+uCamera.x*uCamera.w*p.z+uCamera.z*p.y;
-  gl_Position=vec4((uFrame.x+ax*uLens.x)*2.0/uViewport.x-1.,1.-(uFrame.y+ay*uLens.x)*2.0/uViewport.y,-d/96.,1.);
-  v=mix(vec3(.115,.155,.105),aC,uShade);
+  gl_Position=vec4((uFrame.x+ax*uLens.x)*2.0/uViewport.x-1.,1.-(uFrame.y+ay*uLens.x)*2.0/uViewport.y,-d/96.+uFrame.z,1.);
+  v=mix(mix(vec3(.115,.155,.105),aC,uShade),uEdge.rgb,uEdge.a);
   surface=(p.xz-vec2(uCamera.y,uCamera.x)*(uCamera.w*p.y/uCamera.z))/uMap;
  }`);
  const frag=shader(gl.FRAGMENT_SHADER,`
@@ -1298,6 +1301,7 @@ function createVillageRenderer(canvas,packed){
  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255]));
  gl.uniform1i(U('uVision'),0);const mapUniform=U('uMap');
  let seenRevision=-1;
+ let originX=0,originY=0;const edge=U('uEdge');
  const assets=new Map(),pool={ready:false,count:0,error:null,context:gl,
   open(vp,c,s,se,ce,mask,revision){
    gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -1308,14 +1312,23 @@ function createVillageRenderer(canvas,packed){
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,mask);
     seenRevision=revision;
    }
-   gl.uniform4f(cp,c,s,se,ce);gl.uniform4f(frame,vp.x,vp.y,0,0);
+   gl.uniform4f(cp,c,s,se,ce);originX=vp.x;originY=vp.y;gl.uniform4f(frame,originX,originY,0,0);
    gl.uniform3f(lens,vp.s,0,0);gl.uniform2f(v,vp.w,vp.h);
   },
-  draw(id,x,z,k,y=0,a=0,light=1,clipToVision=false){
+  draw(id,x,z,k,y=0,a=0,light=1,clipToVision=false,outline=null){
    const q=assets.get(id);if(!q)return false;
    gl.bindBuffer(gl.ARRAY_BUFFER,q[0]);gl.vertexAttribPointer(pos,3,gl.SHORT,false,10,0);
    gl.vertexAttribPointer(col,3,gl.UNSIGNED_BYTE,true,10,6);
-   gl.uniform4f(world,x,y,z,k);gl.uniform1f(shade,light);gl.uniform1i(crop,clipToVision?1:0);gl.uniform2f(turn,Math.cos(a),Math.sin(a));gl.drawArrays(gl.TRIANGLES,0,q[1]);return true;
+   gl.uniform4f(world,x,y,z,k);gl.uniform1f(shade,light);gl.uniform1i(crop,clipToVision?1:0);gl.uniform2f(turn,Math.cos(a),Math.sin(a));
+   if(outline){
+    gl.uniform4fv(edge,outline);
+    for(const [dx,dy] of outlineOffsets){
+     gl.uniform4f(frame,originX+1.45*dx,originY+1.45*dy,.0007,0);
+     gl.drawArrays(gl.TRIANGLES,0,q[1]);
+    }
+    gl.uniform4f(frame,originX,originY,0,0);gl.uniform4f(edge,0,0,0,0);
+   }
+   gl.drawArrays(gl.TRIANGLES,0,q[1]);return true;
   }
  };
  (async()=>{
@@ -1351,7 +1364,8 @@ function createVillageRenderer(canvas,packed){
  })();
  return pool;
 }
-</script><script>const $=s=>document.querySelector(s),board=$('#board'),g=board.getContext('2d'),field=$('#field');
+</script><script>const outlineOffsets=[[1,0],[-1,0],[0,1],[0,-1],[.71,.71],[.71,-.71],[-.71,.71],[-.71,-.71]];
+const $=s=>document.querySelector(s),board=$('#board'),g=board.getContext('2d'),field=$('#field');
 const floorView=$('#floorView'),modelView=$('#modelView'),floorG=floorView.getContext('2d',{alpha:false});
 let live3d=null;
 try{live3d=createVillageRenderer(modelView,LIVE_MESH);}catch(e){console.warn(e);}
@@ -1378,7 +1392,22 @@ function saveLocalMatch(){
  }catch(_){/* If storage is unavailable, keep the active match playable. */}
 }
 let game=resumeData?.match??makeGame(),actx=null,bus=null,bgBus=null,bgSource=null,bgDecoding=null,airBus=null,airSource=null,airDecoding=null,select=null,wall=false,wallDraft=null,waiting=true,dialog='',vp,stamp=performance.now(),hudAt=-9;
-let introArtDirty=true,introWebGL;
+let introArtDirty=true,introWebGL,lastCue=null;
+const reducedCue=matchMedia('(prefers-reduced-motion: reduce)');
+const cueTag=(kind,a)=>kind==='resource'?'resource:'+a.resource+':'+a.id:kind==='foe'?'foe:'+a.id:
+ kind==='wall'?'wall:'+a.x+':'+a.z:kind==='base'?'base':'site:'+a.id;
+function commandCue(kind,pos,tag=null){lastCue={kind,x:pos.x,z:pos.z,tag,at:performance.now()};}
+function outlineFor(tag){
+ if(!lastCue||lastCue.tag!==tag)return null;
+ const age=performance.now()-lastCue.at;
+ if(age>950)return null;
+ return lastCue.kind==='attack'?[1,.66,.40,1]:[.85,1,.67,1];
+}
+function cuePulse(eligible){
+ if(!eligible)return 0;
+ return reducedCue.matches?.16:.13+.07*Math.sin(performance.now()*.0041);
+}
+function outlineCSS(v){return 'rgb('+v.slice(0,3).map(n=>Math.round(n*255)).join(',')+')';}
 for(const [id,v] of Object.entries(ASSET)){
  let image;
  art[id]={v:v.slice(0,4),get im(){
@@ -1591,7 +1620,7 @@ function welcome(){
  dialogOpen('リネア防衛隊','村人は木材・石材・木の実を採って本陣へ運びます。資源は採り尽くすと消えます。本陣をタップして、最初の村人を無料で生産しましょう。村人を選んで畑・兵舎・家を建てましょう。家が完成すると人口上限が5増えます。村人と戦士は食料、弓兵は木材を使います。',[['防衛を始める',enter]],'intro');
 }
 function restart(){
- game=makeGame();setViewMap(game.map.w);game.call=fx;stamp=performance.now();hudAt=-9;lastAudio={};wall=false;select=null;waiting=false;wallDraft=null;
+ lastCue=null;game=makeGame();setViewMap(game.map.w);game.call=fx;stamp=performance.now();hudAt=-9;lastAudio={};wall=false;select=null;waiting=false;wallDraft=null;
  centerX=LBase.x;centerZ=LBase.z;yaw=INITIAL_YAW;zoom=2;hideBase();hide();cameraFrame();saveLocalMatch();
 }
 function confirmReset(){
@@ -1838,18 +1867,37 @@ function paintLand(){
   path(c,mapBounds());c.closePath();c.strokeStyle=i?'#647c575e':'#a1ad7a99';c.lineWidth=1;c.stroke();
  }
 }
-function stampArt(key,x,z,k=1,rise=0){
+const spriteOutlines=new Map();
+function stampArt(key,x,z,k=1,rise=0,boost=0,edge=null){
  const m=art[key];if(!m?.im.complete||!m.im.naturalWidth)return false;
  const [a,b,c,d]=m.v,[u,v]=P(x,z),s=vp.s*k;
- g.drawImage(m.im,u+a*s,v+b*s-rise*vp.s,c*s,d*s);return true;
+ const left=u+a*s,top=v+b*s-rise*vp.s;
+ if(edge){
+  const color=outlineCSS(edge),id=key+color;
+  let mask=spriteOutlines.get(id);
+  if(!mask){
+   mask=document.createElement('canvas');mask.width=m.im.naturalWidth;mask.height=m.im.naturalHeight;
+   const ctx=mask.getContext('2d');ctx.drawImage(m.im,0,0);ctx.globalCompositeOperation='source-in';
+   ctx.fillStyle=color;ctx.fillRect(0,0,mask.width,mask.height);
+   if(spriteOutlines.size>=28)spriteOutlines.delete(spriteOutlines.keys().next().value);
+   spriteOutlines.set(id,mask);
+  }
+  g.save();g.globalAlpha=1;
+  for(const [dx,dy] of outlineOffsets)g.drawImage(mask,left+dx*1.45,top+dy*1.45,c*s,d*s);
+  g.restore();
+ }
+ if(boost){g.save();g.filter='brightness('+Math.round(100*(1+boost))+'%)';}
+ g.drawImage(m.im,left,top,c*s,d*s);
+ if(boost)g.restore();
+ return true;
 }
-function paintLandmarkProp(a,berries,brightness){
+function paintLandmarkProp(a,berries,brightness,edge){
  const shapes=berries?BERRY_SHAPES:ROCK_SHAPES,variant=a.id%shapes.length;
- paintMesh(a,shapes[variant],(berries?'berry':'outcrop')+variant,a.id*2.39996+.20,brightness,true);
+ paintMesh(a,shapes[variant],(berries?'berry':'outcrop')+variant,a.id*2.39996+.20,brightness,true,edge);
 }
-function paintMesh(a,faces,key,angle,brightness,clip=false){
+function paintMesh(a,faces,key,angle,brightness,clip=false,edge=null){
  const k=a.k??1;
- if(live3d?.ready&&live3d.draw(key,a.x,a.z,k,0,angle,brightness,clip))return;
+ if(live3d?.ready&&live3d.draw(key,a.x,a.z,k,0,angle,brightness,clip,edge))return;
  const cos=Math.cos(angle),sin=Math.sin(angle);
  const project=([u,y,v])=>{
   const x=a.x+(u*cos-v*sin)*k,z=a.z+(u*sin+v*cos)*k,h=y*k,[px,py]=P(x,z);
@@ -1858,6 +1906,10 @@ function paintMesh(a,faces,key,angle,brightness,clip=false){
  const flat=faces.map(f=>{
   const p=f.p.map(project);return {p,c:f.c,depth:p.reduce((v,pt)=>v+pt[2],0)};
  }).sort((a,b)=>a.depth-b.depth);
+ if(edge){
+  g.save();g.strokeStyle=outlineCSS(edge);g.lineWidth=2.9;g.lineJoin='round';
+  g.beginPath();for(const {p} of flat){g.moveTo(p[0][0],p[0][1]);g.lineTo(p[1][0],p[1][1]);g.lineTo(p[2][0],p[2][1]);g.closePath();}g.stroke();g.restore();
+ }
  for(const {p,c} of flat){
   g.beginPath();g.moveTo(p[0][0],p[0][1]);g.lineTo(p[1][0],p[1][1]);g.lineTo(p[2][0],p[2][1]);g.closePath();
   g.fillStyle='rgb('+c.map((n,i)=>Math.round(n*brightness+[29,40,27][i]*(1-brightness))).join(',')+')';g.fill();
@@ -1934,19 +1986,19 @@ function sceneryClip(){
  }
  return propClip;
 }
-function drawConstruction(w){
+function drawConstruction(w,boost=0,edge=null){
  const p=w.progress, key=(w.material==='stone'?'stone':'wood')+'Site'+(p>=.46?'Frame':'Low');
  path(floorG,[[w.x-.47,w.z-.47],[w.x+.47,w.z-.47],[w.x+.47,w.z+.47],[w.x-.47,w.z+.47]]);
  floorG.closePath();floorG.fillStyle='#bfa86a27';floorG.fill();
  floorG.setLineDash([3,3]);floorG.lineWidth=1.25;floorG.strokeStyle='#f5ce8199';floorG.stroke();floorG.setLineDash([]);
- paintMesh(w,FENCE_MESH[key],key,(game.fenceDirections(w).includes(0)?0:Math.PI/2),1);
+ paintMesh(w,FENCE_MESH[key],key,(game.fenceDirections(w).includes(0)?0:Math.PI/2),1+boost,false,edge);
  health({...w,hp:p,max:1},.65+5/vp.s,26,'#ffd37d',2.8);
 }
-function drawFence(w){
+function drawFence(w,boost=0,edge=null){
  const key=(w.material==='stone'?'stone':'wood')+'Fence';
- paintMesh(w,FENCE_MESH[key+'Post'],key+'Post',0,1);
+ paintMesh(w,FENCE_MESH[key+'Post'],key+'Post',0,1+boost,false,edge);
  for(const side of game.fenceDirections(w)){
-  paintMesh(w,FENCE_MESH[key+'Arm'],key+'Arm',side*Math.PI/2,1);
+  paintMesh(w,FENCE_MESH[key+'Arm'],key+'Arm',side*Math.PI/2,1+boost,false,edge);
  }
 }
 function drawFencePreview(){
@@ -1967,6 +2019,19 @@ function drawSight(){
  floorG.lineWidth=1.05;floorG.strokeStyle='#e1f2bec0';floorG.stroke();
  floorG.restore();
 }
+function drawMoveCue(){
+ if(!lastCue||lastCue.tag)return;
+ const age=performance.now()-lastCue.at;
+ if(age>620)return;
+ const [x,y]=P(lastCue.x,lastCue.z),r=3.6+.9*Math.min(1,age/140);
+ g.save();g.globalAlpha=Math.min(1,(620-age)/260);g.lineWidth=1.65;g.lineJoin='round';
+ g.shadowColor='#142917';g.shadowBlur=2;
+ g.strokeStyle=lastCue.kind==='move'?'#e3f9bd':'#f3a590';
+ g.beginPath();
+ if(lastCue.kind==='move'){g.moveTo(x-r,y);g.lineTo(x,y-r*.73);g.lineTo(x+r,y);g.lineTo(x,y+r*.73);g.closePath();}
+ else{g.moveTo(x-r,y-r);g.lineTo(x+r,y+r);g.moveTo(x+r,y-r);g.lineTo(x-r,y+r);}
+ g.stroke();g.restore();
+}
 function render(){
  const {d,w,h,s}=vp;
  if(landDirty){paintLand();landDirty=false;}
@@ -1981,7 +2046,7 @@ function render(){
  const known=p=>visible(p)||game.isExplored(p.x,p.z);
  const scenic=[...LANDMARKS.map(p=>({...p,k:1})),...extra.map(p=>({...p,x:p.x+CORE,z:p.z+CORE})).filter(known),...[...game.trees,...game.rocks,...game.berries].filter(t=>t.left>0&&known(t)).map(o=>({...o,harvest:true}))];
  const inFrame=o=>{const [x,y]=P(o.x,o.z),m=12+3.6*s;return x>=-m&&x<=w+m&&y>=-m&&y<=h+m;};
- const workerTargets=new Set(game.units.filter(a=>a.type==='worker'&&a.attackTarget).map(a=>a.attackTarget.id));
+ const taskWorker=!wall&&game.units.some(a=>a.id===select&&a.type==='worker'&&a.hp>0);
  const list=[...scenic.filter(inFrame).map(o=>({...o,t:'scene'})),...game.units.filter(inFrame).map(o=>({...o,t:'unit'})),
   ...game.enemies.filter(o=>visible(o)&&inFrame(o)).map(o=>({...o,t:'foe'})),...game.walls.filter(inFrame).map(o=>({...o,t:'wall'})),
   ...game.buildings.filter(inFrame).map(o=>({...o,t:'development'}))];
@@ -1989,24 +2054,24 @@ function render(){
  for(const a of list){
   if(a.t==='scene'){
    const rock=a.harvest&&a.resource==='stone',tree=a.harvest&&a.resource==='wood',berries=a.resource==='food';
-   const base=a.key==='base',live=visible(a),brightness=live||base?1:.51;
+   const base=a.key==='base',live=visible(a),boost=cuePulse(taskWorker&&Boolean(a.harvest||base&&game.hp<game.maxHP));
+   const edge=a.harvest?outlineFor(cueTag('resource',a)):base?outlineFor('base'):null;
+   const brightness=(live||base?1:.51)+boost;
    const shade=(x,z,r,col)=>{if(base||game.exploredContains(x,z,r+.08))oval(x,z,r,col);};
    if(tree)shade(a.x+.15*a.k,a.z+.25*a.k,.57*a.k,'#14251735');
    shade(a.x,a.z,base?1.48:rock?.48:.34,'#14251855');
    if(!has3d&&!base){g.save();g.clip(sceneryClip());}
-   if(rock||berries)paintLandmarkProp(a,berries,brightness);
-   else if(has3d)live3d.draw(a.key,a.x,a.z,a.k??.67,0,tree?a.id*2.39996:0,brightness,!base);
-   else {g.globalAlpha=brightness;stampArt(a.key,a.x,a.z,a.k??.67);g.globalAlpha=1;}
+   if(rock||berries)paintLandmarkProp(a,berries,brightness,edge);
+   else if(has3d)live3d.draw(a.key,a.x,a.z,a.k??.67,0,tree?a.id*2.39996:0,brightness,!base,edge);
+   else {g.globalAlpha=live||base?1:.51;stampArt(a.key,a.x,a.z,a.k??.67,0,boost,edge);g.globalAlpha=1;}
    if(!has3d&&!base)g.restore();
-   if(a.harvest&&game.exploredContains(a.x,a.z,.46)&&(select==='worker'||game.units.some(u=>u.id===select&&u.type==='worker'))){
-    const [x,y]=P(a.x,a.z);g.strokeStyle=a.resource==='food'?'#efb1accc':a.resource==='stone'?'#d3e8f1cc':'#edd68dcc';g.lineWidth=1.4;g.beginPath();g.ellipse(x,y,s*.38,s*.20,0,0,Math.PI*2);g.stroke();
-   }
    continue;
   }
   if(a.t==='development'){
    const pending=underConstruction(a);
    const key=pending?(a.key==='house'?'houseSite':'developmentSite'):a.key==='farm'?(a.left<=30?'farmSparse':'farmReady'):a.key;
-   paintMesh(a,FENCE_MESH[key],key,0,visible(a)?1:.55);
+   const boost=cuePulse(taskWorker&&(pending||a.hp<a.max||a.key==='farm'&&a.left>0));
+   paintMesh(a,FENCE_MESH[key],key,0,(visible(a)?1:.55)+boost,false,outlineFor(cueTag('site',a)));
    if(pending)health({...a,hp:a.progress,max:1},.78+4/s,29,'#ffd37d',2.8);
    else{
     const up=DEVELOP[a.key].height;
@@ -2018,8 +2083,9 @@ function render(){
   }
   if(a.t==='wall'){
    oval(a.x,a.z,.52,'#16271b77');
-   if(underConstruction(a)){drawConstruction(a);continue;}
-   drawFence(a);
+   const boost=cuePulse(taskWorker&&(underConstruction(a)||a.hp<a.max)),edge=outlineFor(cueTag('wall',a));
+   if(underConstruction(a)){drawConstruction(a,boost,edge);continue;}
+   drawFence(a,boost,edge);
    if(a.hp<a.max)health(a,.88,18,a.material==='stone'?'#d4e4e6':'#e0c077');
    continue;
   }
@@ -2043,14 +2109,13 @@ function render(){
    const turn=(Math.round((a.heading??0)*2/Math.PI)%4+4)%4;
    const anim=bat?Math.floor(tick*11+a.id)%6:age>=0&&age<.91?(age<.16?1:age<.40?2:age<.65?3:age<.74?4:5):0;
    oval(a.x,a.z,a.type==='chief'?.60:.32,'#151a1687');
-   if(has3d)live3d.draw(a.type+'_m0'+anim,a.x,a.z,a.type==='chief'?1.27:1.13,rise,a.heading??0);else stampArt(a.type+'_m'+turn+anim,a.x,a.z,a.type==='chief'?1.27:1.13,rise);
+   const boost=cuePulse(taskWorker),edge=outlineFor(cueTag('foe',a));
+   if(has3d)live3d.draw(a.type+'_m0'+anim,a.x,a.z,a.type==='chief'?1.27:1.13,rise,a.heading??0,1+boost,false,edge);else stampArt(a.type+'_m'+turn+anim,a.x,a.z,a.type==='chief'?1.27:1.13,rise,boost,edge);
    health(a,a.type==='chief'?1.62:bat?1.51:1.02,a.type==='chief'?44:16,'#e57455');
-   if(workerTargets.has(a.id)){
-    const [x,y]=P(a.x,a.z);g.strokeStyle='#f7c176';g.lineWidth=1.25;
-    g.beginPath();g.ellipse(x,y,.52*s,.33*s,0,0,Math.PI*2);g.stroke();
-   }
+
   }
  }
+ drawMoveCue();
  const baseHealth=game.hp/game.maxHP;
  health({...LBase,hp:game.hp,max:game.maxHP},2.60+6/s,36,baseHealth<=.25?'#ef866c':baseHealth<=.55?'#ebc775':'#aed983',3);
  const buildProgress=game.production();
@@ -2098,10 +2163,12 @@ function mapTap(ev){
    const reach=Math.max(9,Math.min(20,vp.s*(e.type==='chief'?.87:.55)));
    if(distance<reach&&distance<closest){foe=e;closest=distance;}
   }
-  if(foe&&game.attackOrder(select,foe.id)){select=null;sync();saveLocalMatch();return;}
+  if(foe&&game.attackOrder(select,foe.id)){commandCue('attack',foe,cueTag('foe',foe));select=null;sync();saveLocalMatch();return;}
  }
  const workWith=target=>{
   if(select==null||!game.siteWork(select,target))return false;
+  if(target==='base')commandCue('work',LBase,'base');
+  else commandCue('work',target,cueTag(target.key?'site':'wall',target));
   select=null;sync();saveLocalMatch();return true;
  };
  if(!wall&&hitsHQ(xp,yp)){if(!workWith('base'))showBase();return;}
@@ -2115,7 +2182,7 @@ function mapTap(ev){
  });
  if(site){
   if(workWith(site))return;
-  if(site.key==='farm'&&select!=null&&game.assignFarm(select,site.id)){select=null;sync();saveLocalMatch();return;}
+  if(site.key==='farm'&&select!=null&&game.assignFarm(select,site.id)){commandCue('gather',site,cueTag('site',site));select=null;sync();saveLocalMatch();return;}
   select=null;showPanel(site.id,DEVELOP[site.key].name);return;
  }
  const fence=game.walls.find(w=>w.hp>0&&game.isExplored(w.x,w.z)&&[0,.35,.67].some(h=>{
@@ -2126,11 +2193,16 @@ function mapTap(ev){
  const activeWorker=game.units.find(a=>a.id===select&&a.type==='worker'&&a.hp>0);
  // Touching the actor opens its menu; touching the ground keeps the move tool active.
  if(activeWorker&&list[0]?.[1]<Math.max(7,Math.min(14,vp.s*.40))){showUnit(list[0][0]);return;}
- if(select!=null&&game.order(select,x,z)){
+ const gather=activeWorker?game.resourceTarget(x,z):null;
+ const actor=game.units.find(a=>a.id===select&&a.hp>0);
+ if(actor&&game.order(select,x,z)){
+  if(activeWorker&&!activeWorker.moveOrder&&gather){
+   commandCue('gather',gather,cueTag(gather.resource==='farm'?'site':'resource',gather));
+  }else commandCue('move',(activeWorker?actor.moveOrder:actor.hold)??{x,z});
   if(!activeWorker?.moveOrder)select=null;
   sync();saveLocalMatch();return;
  }
- if(select!=null&&game.isWater(x,z))return;
+ if(actor){commandCue('blocked',{x,z});return;}
  if(list[0]?.[1]<17){showUnit(list[0][0]);return}
  select=null;sync();
 }
