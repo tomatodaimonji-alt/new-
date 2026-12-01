@@ -64,7 +64,7 @@ header{height:56px;padding:8px 13px 6px;display:flex;align-items:center;justify-
 @media(max-height:650px){header{height:46px}.version{display:none}#stats{padding:4px 8px}}
 </style></head><body>
 <main id="app">
-<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 33</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button></div></header>
+<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 34</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button></div></header>
 <section id="stats" aria-label="資源と人口"><div id="wood" class="stat"><span>木材</span><div><b>26</b></div></div><div id="stone" class="stat"><span>石材</span><div><b>0</b></div></div><div id="food" class="stat"><span>食料</span><div><b>0</b></div></div><div id="popHUD" class="stat"><span>人口</span><div><b>0 / 10</b></div></div></section>
 <section id="field"><canvas id="floorView" aria-hidden="true"></canvas><canvas id="modelView" aria-hidden="true"></canvas><canvas id="board" aria-label="リネア村の戦場。本陣をタップしてユニットを生産"></canvas><div id="notice"></div><div id="fenceConfirm" aria-label="柵の設置" hidden><button id="cancelFence" type="button">やめる</button><button id="confirmFence" type="button">設置</button></div>
 <section id="basePanel" role="dialog" aria-label="本陣" hidden><div id="baseTop"><span>本陣</span><button id="baseClose" type="button" aria-label="閉じる">×</button></div><div id="train" aria-label="ユニットを生産"></div><div id="siteOptions" hidden><p id="siteStatus"></p><progress id="siteProgress" aria-label="建築の進み具合" max="1" hidden></progress><button id="pickHarvester" type="button" hidden>収穫する村人を選ぶ</button><div id="harvestWorkers" hidden></div><button id="demolishSite" type="button" hidden>取り壊す</button></div><div id="population" hidden></div><div id="queue"><span id="queueLabel"></span><progress id="production" aria-label="ユニットの生産ゲージ" value="0" max="1" hidden></progress></div><button id="specialist" type="button" hidden>大工にする（木 12）</button></section></section>
@@ -85,7 +85,7 @@ function simulationFor(size){
 }
 function createSimulation(size){
 const MAP=Object.freeze({w:size,h:size});
-const CORE=(MAP.w-24)/2, HQ_SIGHT=6, WALL_SIGHT=2.3;
+const CORE=(MAP.w-24)/2, HQ_SIGHT=6, WALL_SIGHT=2.3, HOUSE_SIGHT=2, FARM_SIGHT=1;
 const LBase={x:MAP.w/2,z:MAP.h/2};
 const LANDMARKS=[{...LBase,key:'base',label:'本陣',rx:1.39,rz:.99,sight:HQ_SIGHT}];
 const insideVillageBuilding=(x,z)=>LANDMARKS.some(p=>Math.abs(x-p.x)<p.rx+.15&&Math.abs(z-p.z)<p.rz+.12);
@@ -257,7 +257,8 @@ function terrainResources(terrain){
 const SAVE_VERSION=1;
 const SAVE_SCALARS=['time','wood','stone','food','firstRecruit','hasWorker','hp','maxHP','event','cleared','raid','phase','beyond','next','kills','notice','noticeUntil'];
 const SAVE_LISTS=['units','walls','buildings','enemies','fx','shots','queue','spawn'];
-const SIGHT_RADII=[HQ_SIGHT,WALL_SIGHT,...new Set(Object.values(units).map(x=>x.sight))];
+// Existing indices are saved on disk; new radii must always be appended.
+const SIGHT_RADII=[HQ_SIGHT,WALL_SIGHT,...new Set(Object.values(units).map(x=>x.sight)),HOUSE_SIGHT,FARM_SIGHT];
 function packVision(disks){
  const parts=[];let chunk='';
  for(const {x,z,r} of disks){
@@ -330,7 +331,7 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
   const result=[];
   if(g.hp>0)result.push({...LBase,r:HQ_SIGHT});
   for(const a of g.units)if(a.hp>0)result.push({x:a.x,z:a.z,r:units[a.type].sight});
-  for(const w of [...g.walls,...g.buildings])if(w.hp>0&&!underConstruction(w))result.push({x:w.x,z:w.z,r:WALL_SIGHT});
+  for(const w of [...g.walls,...g.buildings])if(w.hp>0&&!underConstruction(w))result.push({x:w.x,z:w.z,r:w.key==='house'?HOUSE_SIGHT:w.key==='farm'?FARM_SIGHT:WALL_SIGHT});
   return result;
  };
  g.isVisible=(x,z,view=g.sightSources())=>x>=0&&z>=0&&x<=MAP.w&&z<=MAP.h&&
@@ -423,16 +424,29 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
    &&allResources.every(r=>!r.left||dist(p,r)>.42))
    .sort((p,q)=>dist(a,p)-dist(a,q))[0];
  };
+ function footprint(edge,visit){
+  return [-edge,0,edge].every(dx=>[-edge,0,edge].every(dz=>visit(dx,dz)));
+ }
+ const placementEdge=key=>key==='wood'||key==='stone'?.46:DEVELOP[key]?.half??.94;
+ g.placementExplored=(key,x,z,view=g.sightSources())=>footprint(placementEdge(key),(dx,dz)=>
+   g.isExplored(x+dx,z+dz)||g.isVisible(x+dx,z+dz,view));
+ const enemyOccupies=(site,view=null)=>g.enemies.some(e=>e.hp>0&&(!view||g.isVisible(e.x,e.z,view))&&
+   (site.key?overlaps(site,{...e,rx:.30,rz:.30}):dist(e,site)<.74));
+ function startOrCancel(site){
+  if(site.progress>0||!enemyOccupies(site))return true;
+  if(g.demolish(site))say(buildingName(site)+'の予定地が敵にふさがれたため、工事を取り消しました。',5);
+  return false;
+ }
  g.canDevelop=(id,key,x,z)=>{
   const a=villager(id),def=DEVELOP[key],r=def?.half??.94,v={x,z,rx:r,rz:r,key};
-  const offset=def?.half ? .5 : 0, edge=def?.half ? r-.01 : .79;
+  const offset=def?.half ? .5 : 0;
   const onGrid=p=>Number.isInteger(p-offset)&&p>=r+.5&&p<=size-r-.5;
   if(!a||!Object.hasOwn(DEVELOP,key)||g.phase!=='going'||g.pause||g.wood<def.cost||
     !onGrid(x)||!onGrid(z)||
-    ![-edge,edge].every(dx=>[-edge,edge].every(dz=>g.isVisible(x+dx,z+dz)&&!g.isWater(x+dx,z+dz)))||
+    !g.placementExplored(key,x,z)||!footprint(r,(dx,dz)=>!g.isWater(x+dx,z+dz))||
     [...LANDMARKS,...g.buildings,...g.walls.map(w=>({...w,rx:.46,rz:.46}))].some(b=>overlaps(v,b))||
     allResources.some(r=>r.left&&overlaps(v,{...r,rx:.54,rz:.54}))||
-    g.enemies.some(e=>e.hp>0&&overlaps(v,{...e,rx:.30,rz:.30})))return false;
+    enemyOccupies(v,g.sightSources()))return false;
   return Boolean(workerPost(v,a));
  };
  g.develop=(workerId,key,x,z)=>{
@@ -497,6 +511,7 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
   if(a.carry)return false; // Deliver an existing load before going to the site.
   if(!a.sitePost||!standable(a.sitePost))a.sitePost=servicePost(site,a)??null;
   if(!a.sitePost||!move(a,a.sitePost,speed,dt,.10))return true;
+  if(pending&&!startOrCancel(site))return true;
   a.building=true;effectiveAt(a,site);
   if(g.time-a.last>.66){
    a.last=g.time;
@@ -577,9 +592,9 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
   if(material!=='wood'&&material!=='stone')return false;
   const point={x,z};
   return g.phase==='going'&&g.units.some(a=>a.type==='builder'&&a.hp>0)&&g[material]>=16&&
-   x>=.7&&x<=MAP.w-.7&&z>=1&&z<=MAP.h-.8&&g.isVisible(x,z)&&!g.isWater(x,z)&&!solidAt(x,z)&&!g.buildings.some(b=>Math.abs(x-b.x)<b.rx+.42&&Math.abs(z-b.z)<b.rz+.42)&&dist(point,LBase)>=1.55&&
+   x>=.7&&x<=MAP.w-.7&&z>=1&&z<=MAP.h-.8&&g.placementExplored(material,x,z)&&footprint(.46,(dx,dz)=>!g.isWater(x+dx,z+dz))&&!solidAt(x,z)&&!g.buildings.some(b=>Math.abs(x-b.x)<b.rx+.42&&Math.abs(z-b.z)<b.rz+.42)&&dist(point,LBase)>=1.55&&
    !g.walls.some(w=>w.hp>0&&dist(w,point)<.88)&&!resourceList().some(w=>w.left>0&&dist(w,point)<.98)&&
-   !g.enemies.some(e=>e.hp>0&&dist(e,point)<.74);
+   !enemyOccupies(point,g.sightSources());
  };
  g.fenceDirections=(wall,list=g.walls)=>{
   let sides=FENCE_AXES.flatMap(([x,z],i)=>list.some(w=>w!==wall&&w.hp>0&&!underConstruction(w)&&
@@ -944,6 +959,7 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
     const building=development.find(w=>w.crew===a.id&&underConstruction(w));
     if(building&&!a.moveOrder&&!a.carry){
      if(move(a,building.workAt,s.speed,dt,.10)){
+      if(!startOrCancel(building))continue;
       a.building=true;effectiveAt(a,building);
       if(g.time-a.last>.63){a.last=g.time;g.shots.push({kind:'construct',at:g.time+MOTION.worker[0],actor:a,site:building});}
       building.progress=Math.min(1,building.progress+dt/DEVELOP[building.key].time);
@@ -989,7 +1005,7 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
     }
     const site=plans.find(w=>w.crew===a.id&&underConstruction(w));
     if(site){
-     if(!move(a,site.workAt,s.speed,dt,.10))continue;
+     if(!move(a,site.workAt,s.speed,dt,.10)||!startOrCancel(site))continue;
      a.building=true;effectiveAt(a,site);
      if(g.time-a.last>.57){
       a.last=g.time;
@@ -1718,7 +1734,7 @@ function sync(){
  const id=typeof select==='number'?game.units.find(a=>a.id===select)?.type:select;
  if(isDevelop()&&id!=='worker'){wall=false;wallDraft=null;placingFrom=null;}
  syncFenceControls();
- const caption=wall?(wallDraft?(canPlace()?'ここに設置、または別のマスをタップ':'この場所には置けない'):(DEVELOP[wall]?.name??(wall==='stone'?'石柵':'木柵'))+'を置く場所をタップ'):id?(id==='worker'?'村人：地面で移動、資源で採集、敵で攻撃':units[id].name+'：移動先をタップ'):game.noticeUntil>game.time?game.notice:'';
+ const caption=wall?(wallDraft?(canPlace()?'ここに設置、または別のマスをタップ':(!game.placementExplored(wall,wallDraft.x,wallDraft.z)?'未探索の場所には置けない':'この場所には置けない')):(DEVELOP[wall]?.name??(wall==='stone'?'石柵':'木柵'))+'を置く場所をタップ'):id?(id==='worker'?'村人：地面で移動、資源で採集、敵で攻撃':units[id].name+'：移動先をタップ'):game.noticeUntil>game.time?game.notice:'';
  const note=$('#notice');
  if(note.dataset.text!==caption){note.dataset.text=caption;note.replaceChildren();if(caption){const s=document.createElement('span');s.textContent=caption;note.append(s)}}
  if(game.phase!=='going')result();
