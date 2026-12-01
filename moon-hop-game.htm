@@ -20,8 +20,6 @@
 .home-bubble[hidden],.home-talk[hidden],#distance[hidden]{display:none}
 .home-bubble{position:absolute;z-index:5;transform:translate(-50%,-100%);border:1px solid #f6e6bcbe;border-radius:13px;background:#2c3324bc;color:#fff5dc;padding:8px 16px;min-height:39px;min-width:58px;box-shadow:0 3px 9px #43321e50;font:700 14px system-ui,sans-serif;touch-action:manipulation}
 .home-bubble::after{content:"";position:absolute;width:8px;height:8px;left:calc(50% - 4px);bottom:-5px;background:#3b402edf;border-right:1px solid #f6e6bcbe;border-bottom:1px solid #f6e6bcbe;transform:rotate(45deg);pointer-events:none}
-#homeFade{position:absolute;inset:0;background:#161612;z-index:9;opacity:0;pointer-events:none}
-#homeFade.covering{pointer-events:auto}
 .home-talk{position:absolute;z-index:7;left:50%;bottom:calc(30% + max(12px,env(safe-area-inset-bottom)) + 8px);transform:translateX(-50%);width:min(490px,calc(100% - 26px));padding:12px 13px 10px;background:#332d25ed;border:1px solid #e6cba4ba;border-radius:14px;color:#fff5db;box-shadow:0 5px 14px #34241f58;font:400 14px/1.55 system-ui,sans-serif}
 .home-talk header{font-size:13px;color:#f4d3a0;font-weight:750}.home-talk p{margin:4px 0 8px;min-height:2.7em}
 .home-talk footer{display:flex;gap:8px;justify-content:flex-end}
@@ -35,7 +33,6 @@
 <button id="enterHome" class="home-bubble" hidden>入る</button>
 <button id="exitHome" class="home-bubble" hidden>出る</button>
 <button id="talkHome" class="home-bubble" hidden>話す</button>
-<div id="homeFade" aria-hidden="true"></div>
 <section id="homeTalk" class="home-talk" role="dialog" aria-modal="true" aria-label="家の案内人" hidden>
  <header>家の案内人</header><p id="homeLine" aria-live="polite"></p>
  <footer><button id="homeDismiss">閉じる</button><button id="homeNext">次へ</button></footer>
@@ -245,30 +242,30 @@ function bakedPose(sheet,facing,hop,walking,step,attack,impact,rigScale){
  return f;
 }
 let lastProjectedPose=null;
-function drawPaper(now,foot,height){
+function drawPaper(now,foot,height,transfer=null){
  paperPen.clearRect(0,0,w,h);
  const turn=clamp((now-turnAt)/PAPER_TURN),hop=clamp((now-hopAt)/MOVE_INTERVAL);
  paperFacing=turn<.5?fromDirection:direction;
  faceMirrored=paperFacing<0;
  const sheet=TO_RIGHT;if(!sheet.naturalWidth){lastProjectedPose=null;return;}
- const moving=hop<1;idlePose=Math.sin(now*.0036);
+ const moving=!!transfer||hop<1;idlePose=Math.sin(now*.0036);
  const bounceTilt=moving?0:(turn>=1?idlePose*.011:0);
  const impact=clamp((now-lastImpact)/105),kick=impact<1?Math.sin(Math.PI*impact)*height*.022:0;
  const phase=turn<.40?.45*Math.sin(turn/.40*Math.PI*.5):turn<.60?.45+(turn-.40)*.5:1-.45*Math.sin((1-turn)/.40*Math.PI*.5);
  const yaw=Math.PI*phase,side=direction*Math.sin(yaw);
  turnWidth=Math.abs(Math.cos(yaw));
- const stride=moving?clamp((inside?roomScroll-roomFrom:scroll-scroll0)*direction):0;
+ const stride=transfer?transfer.phase:moving?clamp((inside?roomScroll-roomFrom:scroll-scroll0)*direction):0;
  travelFraction=stride;
  limbSwing=moving?Math.sin(Math.PI*2*stride):0;gaitFrame=Math.round(4+4*limbSwing);
  const attack=now-lastWindup,hit=now-lastImpact;
  rigidMode=(attack>=0&&attack<80||hit>=0&&hit<175)?'punch':moving?'walk':'rest';
  const f=bakedPose(sheet,paperFacing,stride,moving,stepCount,attack,hit,actorTile()*760/height);
  const k=height/(760*POSE_SCALE);
- const x=moving
+ const x=moving&&!transfer
   ?avatarX()+direction*(f.track-stride)*actorTile()
   :avatarX()+kick*direction+(f.soleX-f.pose.width*.5)*k*Math.max(.022,turnWidth);
- plantWorld=moving?scroll+(x-avatarX())/tile():null;
- plantSide=moving?f.support:null;
+ plantWorld=moving&&!transfer?scroll+(x-avatarX())/tile():null;
+ plantSide=moving&&!transfer?f.support:null;
  const dx=-f.soleX*k,dy=-f.soleY*k,dw=f.pose.width*k,dh=f.pose.height*k;
  paperPen.save();paperPen.translate(x,foot);paperPen.rotate(bounceTilt+side*.032);
  const fade=turn<1?clamp((turnWidth-.075)/.125):1;
@@ -290,8 +287,10 @@ const metres=document.querySelector('#metres');
 const sceneUnit=()=>clamp(Math.min(h/402,w/364*1.12),.55,1.38);
 function tile(){return clamp(45.4*sceneUnit(),30,61)}
 const TRACK_START=0,TRACK_END=50;
-const actorTile=()=>inside?roomLayout().k*35:tile();
-const avatarX=()=>inside?roomLayout().left+roomLayout().k*90+roomScroll*actorTile():w*.5-tile();
+const trailAnchor=()=>w*.5-tile();
+const actorTile=()=>inside?roomLayout().k*23:tile();
+const roomX=(at=roomScroll)=>roomLayout().left+roomLayout().k*(186+at*23);
+const avatarX=()=>houseActor?.x??(inside?roomX():trailAnchor());
 function play(node){const p=node.play();if(p?.catch)p.catch(()=>{});return p;}
 const HIT_WINDUP=80,HIT_RECOVERY=32,MOVE_INTERVAL=172;
 const HOLD_DELAY=195,HOLD_REPEAT=245;
@@ -728,7 +727,7 @@ const meadow=(()=>{
  const profiles=[new Map(),new Map(),new Map()];
  function draw(foot,tileWidth){
   const loaded=ready(),u=sceneUnit(),move=scroll*tileWidth;
-  const key=[canvas.width,canvas.height,foot,move,art.concat(props,cottageParts,oakFiber,vividCloud,roadStock).map(i=>i.naturalWidth).join(',')].join(':');
+  const key=[canvas.width,canvas.height,foot,move,doorOpen,frontWallAlpha,art.concat(props,cottageParts,oakFiber,vividCloud,roadStock).map(i=>i.naturalWidth).join(',')].join(':');
   if(key!==prev){
    prev=key;redraws++;ground=move;seams=0;groundedProps=0;layerEdges=3;boardCuts=0;projectedFaces=0;foregroundCards=0;projectedObjects=0;frontPen.clearRect(0,0,w,h);layers=rates.map(r=>move*r);
    c.setTransform(sceneDpr,0,0,sceneDpr,0,0);
@@ -743,7 +742,7 @@ const meadow=(()=>{
    const camera=x=>x;
    const project=(x,height,z)=>{
     const k=6.8/(6.8+z*.84-height*.27);
-    return [w*.50+(avatarX()-w*.50+(x-scroll)*tileWidth)*k,
+    return [w*.50+(trailAnchor()-w*.50+(x-scroll)*tileWidth)*k,
             y-(z*.37+height*.92)*tileWidth*k,k];
    };
    /* Deep sheets overlap without being fused to the walkable ground. */
@@ -837,11 +836,18 @@ const meadow=(()=>{
    const HOME=3.15,left=1.65,right=4.65,front=1.76,back=3.48,baseY=.001,
          rimY=1.96,ridgeY=3.03;
    const [homeX]=project(HOME,baseY,front);
-   const [roofX,roofY]=project(HOME,ridgeY,front-.24);houseHint={x:roofX,y:roofY-8*u};homeVisible=homeX+120*u>0&&homeX-120*u<w;
+   const [roofX,roofY]=project(HOME,ridgeY,front-.24);houseHint={x:roofX,y:roofY-8*u};
+   const [frontLeft,frontFloor]=project(left,baseY,front);
+   const [frontRight]=project(right,baseY,front);
+   const [,lintelY]=project(HOME,rimY,front);
+   const [doorX,doorY]=project(HOME,baseY,front-.065);
+   const k=(frontRight-frontLeft)/360;
+   houseView={left:frontLeft,floor:frontFloor-6*k,k,ky:(frontFloor-lintelY)/278,doorX,doorY,lintelY};
+   homeVisible=homeX+120*u>0&&homeX-120*u<w;
    composeHome();
    houseSide='none';
    if(homeVisible&&composedHome){
-    const p=project,cam=scroll+(w*.5-avatarX())/tileWidth;
+    const p=project,cam=scroll+(w*.5-trailAnchor())/tileWidth;
     const sideName=cam<left?'left':cam>right?'right':'front';houseSide=sideName;
     // Sun projects the same geometry onto the cut-paper lawn. Each mask is
     // built as a union of wall/roof faces rather than a round proxy shadow.
@@ -877,7 +883,22 @@ const meadow=(()=>{
      poly('#8c5e40',fascia.map(v=>p(...v)));
     }
     const wallFace=[[left,rimY,front],[right,rimY,front],[right,baseY,front],[left,baseY,front]];
+    if(frontWallAlpha<.995)paintRoom(c,houseView);
+    c.save();c.globalAlpha=frontWallAlpha;
     skin(wallFace,wall,sheet,'#ead5ac');
+    item(win,left+.22,.87,front-.035,.55,.51);item(win,right-.81,.87,front-.035,.55,.51);
+    c.restore();
+    // The doorway is an actual opening with a swinging leaf hinged to the left.
+    const hinge=HOME-.51,doorBase=baseY+.03,doorZ=front-.047,doorTop=doorBase+1.70;
+    if(doorOpen>.01&&frontWallAlpha>.16){
+     c.save();c.globalAlpha=clamp((frontWallAlpha-.16)/.84);
+     poly('#735743',[[hinge,doorTop,doorZ],[hinge+1.02,doorTop,doorZ],[hinge+1.02,doorBase,doorZ],[hinge,doorBase,doorZ]].map(v=>p(...v)));
+     c.restore();
+    }
+    const a=doorOpen*1.34,edgeX=hinge+1.02*Math.cos(a),edgeZ=doorZ+.96*Math.sin(a);
+    c.save();c.globalAlpha=lerp(1,.76,doorOpen);
+    skin([[hinge,doorTop,doorZ],[edgeX,doorTop,edgeZ],[edgeX,doorBase,edgeZ],[hinge,doorBase,doorZ]],door,flat(door),'#a3724b');
+    c.restore();
     const side=cam<HOME?left-.16:right+.16;
     skin([[HOME,ridgeY,back+.16],[HOME,ridgeY,front-.2],[side,rimY+.01,front-.2],[side,rimY+.01,back+.16]],roof,rafters,'#9f6548');
     const RF=front-.24;
@@ -890,8 +911,6 @@ const meadow=(()=>{
     // Tiny thickness along each roof edge.
     poly('#e8aa76',[triangle[0],triangle[1],p(HOME,ridgeY-.043,RF-.015),p(left-.18,rimY-.055,RF-.015)]);
     poly('#966143',[triangle[0],triangle[2],p(right+.18,rimY-.082,RF),p(left-.18,rimY-.082,RF)]);
-    item(win,left+.22,.87,front-.035,.55,.51);item(win,right-.81,.87,front-.035,.55,.51);
-    item(door,HOME-.51,baseY+.03,front-.047,1.02,1.70);
     poly('#b89e70',[p(left-.10,baseY,front-.19),p(right+.1,baseY,front-.19),p(right+.1,baseY-.07,front-.39),p(left-.1,baseY-.07,front-.39)]);
    }
    function marker(m,dir){
@@ -1014,7 +1033,7 @@ function paintTornSlimes(now,base,T,scale){
  if(!tornSlimes.length)return;
  const unit=56*scale/224;
  for(const drop of tornSlimes){
-  const x=avatarX()+(drop.p-scroll)*T;
+  const x=trailAnchor()+(drop.p-scroll)*T;
   if(x<-90||x>w+90)continue;
   (drop.scraps??=slimeScraps(drop.seed)).forEach((f,i)=>{
    const t=clamp((now-drop.at)/f.fall),down=t**1.45,seal=clamp((t-.78)/.22);
@@ -1053,15 +1072,16 @@ function slime(x,y,s,shake,t,hp=5){
  pen.restore();
 }
 
-const enterHome=document.querySelector('#enterHome'),exitHome=document.querySelector('#exitHome'),talkHome=document.querySelector('#talkHome'),homeFade=document.querySelector('#homeFade'),homeTalk=document.querySelector('#homeTalk'),homeLine=document.querySelector('#homeLine'),homeNext=document.querySelector('#homeNext'),distanceBadge=document.querySelector('#distance');
+const enterHome=document.querySelector('#enterHome'),exitHome=document.querySelector('#exitHome'),talkHome=document.querySelector('#talkHome'),homeTalk=document.querySelector('#homeTalk'),homeLine=document.querySelector('#homeLine'),homeNext=document.querySelector('#homeNext'),distanceBadge=document.querySelector('#distance');
 const doorSound=document.querySelector('#doorSound');
 const tutorial=['道では、画面の右をタップすると右へ、左なら左へ一歩進めるよ。','スライムの手前で右を押すと攻撃。5回当てると倒せるよ。','長押しでも歩いたり攻撃したりできるけど、連打のほうが速いよ。'];
 let inside=false,houseTransition=null,houseHint=null,outsidePose=null,talkPage=-1;
-let roomPos=0,roomScroll=0,roomFrom=0,roomAt=-Infinity,roomArtKey='';
-const roomLayout=()=>{
- const k=Math.min((w-16)/360,h*.55/335,1.6);
- return {k,left:(w-360*k)/2,floor:Math.min(h*.60,h*.70-56)};
-};
+let roomPos=0,roomScroll=0,roomFrom=0,roomAt=-Infinity;
+let doorOpen=0,frontWallAlpha=1,houseActor=null,houseView=null,roomStamp=null,roomStampHasGrain=false;
+const HOUSE_DURATION=890;
+const roomLayout=()=>houseView??{k:.4,ky:.34,left:w*.5-72,floor:Math.min(h*.60,h*.70-56),doorX:w*.5,doorY:h*.58,lintelY:h*.44};
+const atDoor=()=>pos===3&&Math.abs(scroll-pos)<.01&&!pendingHit;
+const easeHouse=t=>{t=clamp(t);return t*t*(3-2*t);};
 function anchorHome(el,x,y,show){
  if(!show){if(!el.hidden)el.hidden=true;return;}
  el.style.left=Math.round(clamp(x,45,w-45))+'px';
@@ -1071,44 +1091,57 @@ function anchorHome(el,x,y,show){
 function placeHomeControls(){
  const ok=!houseTransition&&talkPage===-1;
  if(!inside){
-  anchorHome(enterHome,houseHint?.x,houseHint?.y,ok&&!!houseHint&&houseHint.x>=-28&&houseHint.x<=w+28&&Math.abs(pos-3.15)<=3.3);
+  anchorHome(enterHome,houseHint?.x,houseHint?.y,ok&&!!houseHint&&atDoor());
   exitHome.hidden=true;talkHome.hidden=true;return;
  }
  enterHome.hidden=true;
- const {k,left,floor}=roomLayout();
- anchorHome(exitHome,left+59*k,floor-175*k,ok);
- anchorHome(talkHome,left+312*k,floor-152*k,ok);
+ const {k,left,lintelY}=roomLayout();
+ anchorHome(exitHome,left+55*k,lintelY-13,ok);
+ anchorHome(talkHome,left+310*k,lintelY-13,ok);
 }
 function startHouseTransition(dest){
  if(houseTransition||pausedAt!==null||document.hidden||talkPage>=0||inside===dest)return;
- if(dest&&(enterHome.hidden||Math.abs(pos-3.15)>3.3))return;
+ if(dest&&(enterHome.hidden||!atDoor()))return;
  pointer=null;turnStep=null;primeAudio();
  doorSound.volume=.68;doorSound.currentTime=0;play(doorSound);
- houseTransition={at:gameTime(),dest,swapped:false};
- homeFade.style.opacity=0;homeFade.classList.add('covering');placeHomeControls();
+ if(dest){
+  outsidePose={direction,fromDirection};
+  roomPos=roomScroll=roomFrom=0;roomAt=-Infinity;
+  direction=fromDirection=1;turnAt=-Infinity;
+ }else{direction=fromDirection=-1;turnAt=-Infinity;}
+ houseTransition={at:gameTime(),dest,from:roomScroll};
+ lastImpact=lastWindup=bumpAt=-Infinity;
+ footAt=Infinity;placeHomeControls();
  scheduleFrame();
 }
 function advanceHouse(now){
  if(!houseTransition)return;
- const t=now-houseTransition.at;
- if(t>=226&&!houseTransition.swapped){
-  houseTransition.swapped=true;
-  if(houseTransition.dest){
-   outsidePose={direction,fromDirection};inside=true;
-   roomPos=roomScroll=roomFrom=0;roomAt=-Infinity;roomArtKey='';
-   direction=fromDirection=1;frontPen.clearRect(0,0,w,h);
-  }else{
-   inside=false;({direction,fromDirection}=outsidePose);
-   meadow.invalidate();
-  }
-  scroll0=scroll=pos;scrollAt=hopAt=turnAt=lastImpact=lastWindup=bumpAt=-Infinity;
-  readyAt=-Infinity;footAt=Infinity;
-  distanceBadge.hidden=inside;
-  document.querySelector('.stage').setAttribute('aria-label',inside?'紙の家の中':'紙の草原');
+ const {at,dest}=houseTransition,t=clamp((now-at)/HOUSE_DURATION);
+ const p=dest?t:1-t;
+ doorOpen=easeHouse((p-.08)/.46);
+ frontWallAlpha=lerp(1,.14,easeHouse((p-.37)/.54));
+ if(t>=1){
+  inside=dest;houseTransition=null;houseActor=null;
+  if(!inside)({direction,fromDirection}=outsidePose);
+  hopAt=turnAt=readyAt=-Infinity;
+  document.querySelector('.stage').setAttribute('aria-label',inside?'紙の草原、家の中':'紙の草原');
  }
- const fade=t<208?t/208:t<278?1:1-(t-278)/254;
- homeFade.style.opacity=clamp(fade);
- if(t>=532){houseTransition=null;homeFade.classList.remove('covering');}
+}
+function walkThroughDoor(now,outdoorFloor,outdoorHeight){
+ if(!houseTransition){houseActor=null;return;}
+ const {at,dest,from}=houseTransition,t=clamp((now-at)/HOUSE_DURATION);
+ const p=dest?t:1-t;
+ const {k,floor,doorX,doorY}=roomLayout();
+ const roomFoot=floor-2*k,roomHeight=155*k;
+ // First approach the outside of the threshold, then move in depth into
+ // the same house. The exit traces the same path back to the trail.
+ const approach=easeHouse(p/.61),enter=easeHouse((p-.61)/.39);
+ const startY=outdoorFloor-.14;
+ const stopX=roomX(dest?0:from);
+ houseActor={x:lerp(lerp(trailAnchor(),doorX,approach),stopX,enter),
+  y:lerp(lerp(startY,doorY+3*k,approach),roomFoot,enter),
+  height:lerp(outdoorHeight,roomHeight,easeHouse(p/.77)),
+  phase:(t*(1.6+t*.4))%1};
 }
 enterHome.addEventListener('click',()=>startHouseTransition(true));
 exitHome.addEventListener('click',()=>startHouseTransition(false));
@@ -1128,17 +1161,15 @@ homeNext.addEventListener('click',()=>{
 });
 document.querySelector('#homeDismiss').addEventListener('click',()=>setTalk(-1));
 window.addEventListener('keydown',e=>{if(e.key==='Escape'&&talkPage>=0)setTalk(-1);});
-function paintRoom(){
- const {k,left,floor}=roomLayout();
- const key=[canvas.width,canvas.height,floor,k,oakFiber.naturalWidth].join(':');
- if(roomArtKey===key)return;
- roomArtKey=key;
- const c=scenePen;
- c.save();c.setTransform(sceneDpr,0,0,sceneDpr,0,0);
- const surround=c.createLinearGradient(0,0,0,h);
- surround.addColorStop(0,'#ad8968');surround.addColorStop(.62,'#7c604c');surround.addColorStop(1,'#584737');
- c.fillStyle=surround;c.fillRect(0,0,w,h);
- c.translate(left,floor);c.scale(k,k);
+function paintRoom(out,layout){
+ const hasGrain=!!oakFiber.naturalWidth;
+ if(roomStamp&&roomStampHasGrain===hasGrain){
+  out.drawImage(roomStamp,layout.left,layout.floor-303*layout.ky,360*layout.k,346*layout.ky);
+  return;
+ }
+ roomStampHasGrain=hasGrain;
+ roomStamp=document.createElement('canvas');roomStamp.width=720;roomStamp.height=692;
+ const c=roomStamp.getContext('2d');c.setTransform(2,0,0,2,0,606);
  const fiber=oakFiber.naturalWidth?c.createPattern(oakFiber,'repeat'):null;
  if(fiber)fiber.setTransform(new DOMMatrix().scale(.57));
  const sheet=(shape,color,depth=0,texture=.62)=>{
@@ -1205,15 +1236,16 @@ function paintRoom(){
  sheet('M265 -236 L306 -237 L306 -196 L265 -197 Z','#987357',3);
  sheet('M270 -232 L302 -231 L301 -201 H270 Z','#f1dbb3',1);
  sheet('M276 -211 L284 -219 L290 -216 L296 -223 L298 -207 L275 -206 Z','#82906b',0,.4);
- c.restore();
+ out.drawImage(roomStamp,layout.left,layout.floor-303*layout.ky,360*layout.k,346*layout.ky);
 }
 function paintRoomGuide(now){
+ if(frontWallAlpha>.83)return;
  const {k,left,floor}=roomLayout();
- const x=left+311*k,y=floor-1*k, bob=Math.sin(now*.003)*.9;
- pen.save();pen.translate(x,y);pen.scale(k,k);
+ const x=left+310*k,y=floor-1*k, bob=Math.sin(now*.003)*.7;
+ pen.save();pen.translate(x,y);pen.scale(k*.76,k*.76);pen.globalAlpha=clamp((.83-frontWallAlpha)/.55);
  const patch=(shape,color,edge='#3e3629',line=1.4)=>{
   const p=new Path2D(shape);pen.fillStyle=color;pen.fill(p);
-  if(oakFiber.naturalWidth){pen.save();pen.clip(p);pen.globalCompositeOperation='soft-light';pen.globalAlpha=.7;pen.fillStyle=guideGrain??(guideGrain=pen.createPattern(oakFiber,'repeat'));pen.fillRect(-36,-150,72,156);pen.restore();}
+  if(oakFiber.naturalWidth){pen.save();pen.clip(p);pen.globalCompositeOperation='soft-light';pen.globalAlpha*=.7;pen.fillStyle=guideGrain??(guideGrain=pen.createPattern(oakFiber,'repeat'));pen.fillRect(-36,-150,72,156);pen.restore();}
   if(edge){pen.lineJoin='round';pen.lineWidth=line;pen.strokeStyle=edge;pen.stroke(p);}
  };
  ellipse(1,0,21,4,'#49302438');
@@ -1240,23 +1272,19 @@ function render(realNow){
  resolveContact(now);
  advanceHouse(now);
  advanceInput(now);
- if(inside){
-  roomScroll=lerp(roomFrom,roomPos,clamp((now-roomAt)/MOVE_INTERVAL));
-  pen.clearRect(0,0,w,h);
-  paintRoom();
-  const {k,floor}=roomLayout();
-  floorLine=floor-.14;drawPaper(now,floorLine,129*k);castPlayer();paintRoomGuide(now);
-  placeHomeControls();scheduleFrame();return;
- }
+ if(inside&&!houseTransition)roomScroll=lerp(roomFrom,roomPos,clamp((now-roomAt)/MOVE_INTERVAL));
  const u=clamp((now-scrollAt)/MOVE_INTERVAL);scroll=lerp(scroll0,pos,u);
  pen.clearRect(0,0,w,h);
- const T=tile(),cx=avatarX(),s=sceneUnit(),floor=Math.min(h*.60,h*.70-56);
+ const T=tile(),cx=trailAnchor(),s=sceneUnit(),floor=Math.min(h*.60,h*.70-56);
  meadow.draw(floor,T);
+ const outdoorHeight=Math.min(h*.54,133*s);
+ walkThroughDoor(now,floor,outdoorHeight);
  placeHomeControls();
  paintTornSlimes(now,floor+2,T,s);
- // Shadows belong on the ground, behind the enemy sprites.
- const height=Math.min(h*.54,133*s);
- floorLine=floor-.14;drawPaper(now,floorLine,height);castPlayer();
+ const room=roomLayout();
+ floorLine=houseActor?.y??(inside?room.floor-2*room.k:floor-.14);
+ drawPaper(now,floorLine,houseActor?.height??(inside?155*room.k:outdoorHeight),houseActor);
+ castPlayer();paintRoomGuide(now);
  const bounce=clamp((now-hopAt)/MOVE_INTERVAL),motion=clamp((now-bumpAt)/180);
  for(let i=Math.max(0,targetId-1);i<=targetId+Math.ceil(w/(T*11))+2;i++){
   if(i<targetId||i>=enemyPositions.length||kills.has(i))continue;
@@ -1276,7 +1304,7 @@ function render(realNow){
  }
  pen.globalAlpha=1;scheduleFrame();
 }
-Object.defineProperty(window,'hoshiHopSnapshot',{value:()=>({pos,inside,roomPos,roomScroll,houseTransition:!!houseTransition,distanceM:pos,courseEnd:TRACK_END,moveInterval:MOVE_INTERVAL,targetId,targetHP,tapCount,stepCount,avatarX:avatarX(),tile:tile(),width:w,paperSlime:!!slimeSheet.width,slimeFace:"original",neckStockReady:!!(skinStock.naturalWidth&&seamLeft.naturalWidth&&seamRight.naturalWidth),paperShadows:true,suspended:pausedAt!==null,bgmPaused:bgm.paused,sfxPaused:sfx.paused,activeVoices:voices.size,visualScroll:scroll,paperFacing,paperReady:paperReady(),meadow:meadow.snapshot(),idlePose,turnWidth,gaitReady:gaitReady(),gaitFrame,limbSwing,rigidMode,fixedError,soleTarget,floorLine,faceMirrored,plantWorld,plantSide,travelFraction,cachedPoses:poseFrames.size,poseCacheCounts:{...poseCacheCounts},queued:(turnStep!==null||pendingHit)?1:0,lastWindup,lastImpact,lastSfx,soundCount,stepSoundCount,lastStepSfx,hopAt,audioDecoded:!!impactBuffer,soilDecoded:stepBuffers.filter(Boolean).length,footAt,foleyRoute,renderer:'canvas-2d',glError:0})});
+Object.defineProperty(window,'hoshiHopSnapshot',{value:()=>({pos,inside,roomPos,roomScroll,doorOpen,frontWallAlpha,homeDoorProgress:houseTransition?clamp((gameTime()-houseTransition.at)/HOUSE_DURATION):0,houseTransition:!!houseTransition,distanceM:pos,courseEnd:TRACK_END,moveInterval:MOVE_INTERVAL,targetId,targetHP,tapCount,stepCount,avatarX:avatarX(),tile:tile(),width:w,paperSlime:!!slimeSheet.width,slimeFace:"original",neckStockReady:!!(skinStock.naturalWidth&&seamLeft.naturalWidth&&seamRight.naturalWidth),paperShadows:true,suspended:pausedAt!==null,bgmPaused:bgm.paused,sfxPaused:sfx.paused,activeVoices:voices.size,visualScroll:scroll,paperFacing,paperReady:paperReady(),meadow:meadow.snapshot(),idlePose,turnWidth,gaitReady:gaitReady(),gaitFrame,limbSwing,rigidMode,fixedError,soleTarget,floorLine,faceMirrored,plantWorld,plantSide,travelFraction,cachedPoses:poseFrames.size,poseCacheCounts:{...poseCacheCounts},queued:(turnStep!==null||pendingHit)?1:0,lastWindup,lastImpact,lastSfx,soundCount,stepSoundCount,lastStepSfx,hopAt,audioDecoded:!!impactBuffer,soilDecoded:stepBuffers.filter(Boolean).length,footAt,foleyRoute,renderer:'canvas-2d',glError:0})});
 resize();lifecycle();startBgm();scheduleFrame();
 })();
 </script></body></html>
