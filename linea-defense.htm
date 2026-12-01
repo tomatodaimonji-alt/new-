@@ -68,7 +68,7 @@ header{height:56px;padding:8px 13px 6px;display:flex;align-items:center;justify-
 @media(max-height:650px){header{height:46px}.version{display:none}#stats{padding:4px 8px}}
 </style></head><body>
 <main id="app">
-<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 39</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button></div></header>
+<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 40</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button></div></header>
 <section id="stats" aria-label="資源と人口"><div id="wood" class="stat"><span>木材</span><div><b>26</b></div></div><div id="stone" class="stat"><span>石材</span><div><b>0</b></div></div><div id="food" class="stat"><span>食料</span><div><b>0</b></div></div><div id="popHUD" class="stat"><span>人口</span><div><b>0 / 10</b></div></div></section>
 <section id="field"><canvas id="floorView" aria-hidden="true"></canvas><canvas id="modelView" aria-hidden="true"></canvas><canvas id="board" aria-label="リネア村の戦場。本陣をタップしてユニットを生産"></canvas><div id="notice"></div><div id="fenceConfirm" aria-label="柵の設置" hidden><button id="cancelFence" type="button">やめる</button><button id="confirmFence" type="button">設置</button></div>
 <section id="basePanel" role="dialog" aria-label="本陣" hidden><div id="baseTop"><span>本陣</span><button id="baseClose" type="button" aria-label="閉じる">×</button></div><div id="train" aria-label="ユニットを生産"></div><div id="siteOptions" hidden><p id="siteStatus"></p><progress id="siteProgress" aria-label="建築の進み具合" max="1" hidden></progress><button id="pickHarvester" type="button" hidden>収穫する村人を選ぶ</button><div id="harvestWorkers" hidden></div><button id="demolishSite" type="button" hidden>取り壊す</button></div><div id="rallyOptions" hidden><button id="rallySet" type="button">集合地点を設定</button><button id="rallyClear" type="button" hidden>解除</button></div><div id="population" hidden></div><div id="queue"><span id="queueLabel"></span><progress id="production" aria-label="ユニットの生産ゲージ" value="0" max="1" hidden></progress></div><button id="specialist" type="button" hidden>大工にする（木 12）</button></section><button id="rallyBack" type="button" hidden>設定をやめる</button></section>
@@ -1063,6 +1063,10 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
    }
   }
   const development=[...g.buildings,...g.walls.filter(w=>w.villager)].filter(underConstruction),busy=new Set();
+  // Building order and ownership already persist in the autosave.
+  const nextHouse=new Map();
+  for(const site of development)if(site.key==='house'&&site.owner!=null&&!nextHouse.has(site.owner))
+   nextHouse.set(site.owner,site);
   for(const site of development){
    if(!villager(site.crew)||!site.workAt||!standable(site.workAt)){delete site.crew;delete site.workAt;}
    else busy.add(site.crew);
@@ -1070,6 +1074,7 @@ function makeGame(seed=null,{flat=false,legacy=false,save=null}={}){
   for(const site of development){
    if(site.crew!==undefined||workers.some(a=>a.siteOrder===site))continue;
    const own=villager(site.owner);
+   if(site.key==='house'&&own&&nextHouse.get(own.id)!==site)continue;
    const candidates=own?[own]:[...workers].sort((a,b)=>dist(a,site)-dist(b,site));
    for(const a of candidates){
     if(busy.has(a.id)||a.moveOrder||a.attackTarget||a.siteOrder)continue;
@@ -1743,8 +1748,8 @@ confirmFence.addEventListener('click',()=>{
  const placed=isWorkerFence()?game.buildFenceLine(placingFrom,draftTiles()):isDevelop()?game.develop(placingFrom,wall,x,z):game.build(x,z,wall);
  if(placed){
   wallDraft=null;
-  // Buildings are one-shot; keep the existing repeat-placement behavior for fences.
-  if(isDevelop()){wall=false;placingFrom=null;select=null;}
+  // Keep the worker and placement mode when placing a series of houses or fences.
+  if(isDevelop()&&wall!=='house'){wall=false;placingFrom=null;select=null;}
  }
  sync();
  if(placed)saveLocalMatch();
@@ -1814,7 +1819,7 @@ function result(){
 }
 $('#pause').addEventListener('click',()=>{if(waiting||game.phase!=='going')return;unlock();game.pause=true;saveLocalMatch();dialogOpen('一時停止','戦闘と採集の時間を止めています。',[['再開',()=>{game.pause=false;hide()}],['最初から',confirmReset]],'pause')});
 $('#help').addEventListener('click',()=>{if(waiting||game.phase!=='going')return;unlock();game.pause=true;
- dialogOpen('遊び方','本陣では村人を生産。村人から建物を選び、地面をタップして「設置」で確定。建物をタップすると使える操作が出ます。村人を選んで未完成の建物を押すと建築を再開し、傷ついた建物を押すと修理します。家は人口上限を5増やします。畑は村人が収穫して本陣へ運び、兵舎では戦士と弓兵を生産できます。本陣と兵舎の集合地点を設定すると、新しく出たユニットがそこへ向かいます。盤上でユニットを選び、地面をタップすると移動、村人を選んで木・岩・木の実をタップすると採集、敵をタップすると攻撃。攻撃ユニットは視界に入った敵を追い、見失うと持ち場に戻ります。戦士は前、弓兵は後ろ。村人の木柵は地面をなぞって仮置きし、「設置」で確定。石柵は大工が建てます。2本指でマップの移動・回転・拡大縮小ができます。',[['戻る',()=>{game.pause=false;hide()}]],'help')});
+ dialogOpen('遊び方','本陣では村人を生産。村人から建物を選び、地面をタップして「設置」で確定。建物をタップすると使える操作が出ます。村人を選んで未完成の建物を押すと建築を再開し、傷ついた建物を押すと修理します。家は続けて配置でき、村人が置いた順に建てます。完成した家は人口上限を5増やします。畑は村人が収穫して本陣へ運び、兵舎では戦士と弓兵を生産できます。本陣と兵舎の集合地点を設定すると、新しく出たユニットがそこへ向かいます。盤上でユニットを選び、地面をタップすると移動、村人を選んで木・岩・木の実をタップすると採集、敵をタップすると攻撃。攻撃ユニットは視界に入った敵を追い、見失うと持ち場に戻ります。戦士は前、弓兵は後ろ。村人の木柵は地面をなぞって仮置きし、「設置」で確定。石柵は大工が建てます。2本指でマップの移動・回転・拡大縮小ができます。',[['戻る',()=>{game.pause=false;hide()}]],'help')});
 pickHarvester.addEventListener('click',()=>{choosingFarmer=!choosingFarmer;sync();placeBasePanel();});
 const demolishButton=$('#demolishSite');
 demolishButton.addEventListener('click',()=>{
@@ -1930,7 +1935,10 @@ function sync(){
   (canPlace()?'木柵 '+draftTiles().length+'マスを設置、または地面をなぞり直す':
    game.wood<draftTiles().length*WOOD_FENCE_COST?'木材が足りない':draftTiles().some(p=>!game.placementExplored('wood',p.x,p.z))?'未探索の場所には置けない':'置けないマスがある'):
   '地面をタップ、または1本指でなぞって木柵を並べる'):null;
- const caption=fenceHint??(rallySource!==null?(rallySource==='base'?'集合先の地面か、採集する資源をタップ':'集合地点の地面をタップ'):wall?(wallDraft?(canPlace()?'ここに設置、または別のマスをタップ':(!game.placementExplored(wall,wallDraft.x,wallDraft.z)?'未探索の場所には置けない':'この場所には置けない')):(DEVELOP[wall]?.name??(wall==='stone'?'石柵':'木柵'))+'を置く場所をタップ'):id?(id==='worker'?'村人：地面で移動、資源で採集、敵で攻撃':units[id].name+'：移動先をタップ'):game.noticeUntil>game.time?game.notice:'');
+ const houseHint=wall==='house'?(wallDraft?
+  (canPlace()?'ここに設置。続けて別の場所にも家を置けます':game.wood<DEVELOP.house.cost?'木材が足りない':!game.placementExplored('house',wallDraft.x,wallDraft.z)?'未探索の場所には置けない':'この場所には置けない'):
+  '家を置く場所をタップ。村人が置いた順に建てます'):null;
+ const caption=fenceHint??houseHint??(rallySource!==null?(rallySource==='base'?'集合先の地面か、採集する資源をタップ':'集合地点の地面をタップ'):wall?(wallDraft?(canPlace()?'ここに設置、または別のマスをタップ':(!game.placementExplored(wall,wallDraft.x,wallDraft.z)?'未探索の場所には置けない':'この場所には置けない')):(DEVELOP[wall]?.name??(wall==='stone'?'石柵':'木柵'))+'を置く場所をタップ'):id?(id==='worker'?'村人：地面で移動、資源で採集、敵で攻撃':units[id].name+'：移動先をタップ'):game.noticeUntil>game.time?game.notice:'');
  const note=$('#notice');
  if(note.dataset.text!==caption){note.dataset.text=caption;note.replaceChildren();if(caption){const s=document.createElement('span');s.textContent=caption;note.append(s)}}
  if(game.phase!=='going')result();
