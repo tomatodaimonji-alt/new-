@@ -34,8 +34,8 @@
 <button id="enterHome" class="home-bubble" hidden>入る</button>
 <button id="exitHome" class="home-bubble" hidden>出る</button>
 <button id="talkHome" class="home-bubble" hidden>話す</button>
-<section id="homeTalk" class="home-talk" role="dialog" aria-modal="true" aria-label="おやつ中のおじさん" hidden>
- <header>おやつ中のおじさん</header><p id="homeLine" aria-live="polite"></p>
+<section id="homeTalk" class="home-talk" role="dialog" aria-modal="true" aria-label="弟" hidden>
+ <header>弟</header><p id="homeLine" aria-live="polite"></p>
  <footer><button id="homeDismiss">閉じる</button><button id="homeNext">次へ</button></footer>
 </section>
 <p id="distance" class="distance-badge" aria-label="現在地と終点"><span id="metres">0</span> m <span class="max">/ 50 m</span></p>
@@ -728,7 +728,7 @@ const meadow=(()=>{
  const profiles=[new Map(),new Map(),new Map()];
  function draw(foot,tileWidth){
   const loaded=ready(),u=sceneUnit(),move=scroll*tileWidth;
-  const key=[canvas.width,canvas.height,foot,move,doorOpen,frontWallAlpha,art.concat(props,cottageParts,oakFiber,vividCloud,roadStock).map(i=>i.naturalWidth).join(',')].join(':');
+  const key=[canvas.width,canvas.height,foot,move,doorOpen,doorLeafAlpha,frontWallAlpha,art.concat(props,cottageParts,oakFiber,vividCloud,roadStock).map(i=>i.naturalWidth).join(',')].join(':');
   if(key!==prev){
    prev=key;redraws++;ground=move;seams=0;groundedProps=0;layerEdges=3;boardCuts=0;projectedFaces=0;foregroundCards=0;projectedObjects=0;frontPen.clearRect(0,0,w,h);layers=rates.map(r=>move*r);
    c.setTransform(sceneDpr,0,0,sceneDpr,0,0);
@@ -884,7 +884,7 @@ const meadow=(()=>{
      poly('#8c5e40',fascia.map(v=>p(...v)));
     }
     const wallFace=[[left,rimY,front],[right,rimY,front],[right,baseY,front],[left,baseY,front]];
-    if(frontWallAlpha<.995)paintRoom(c,houseView);
+    if(frontWallAlpha<.995){paintRoom(c,houseView);drawIndoorProps(c,houseView);}
     c.save();c.globalAlpha=frontWallAlpha;
     skin(wallFace,wall,sheet,'#ead5ac');
     item(win,left+.22,.87,front-.035,.55,.51);item(win,right-.81,.87,front-.035,.55,.51);
@@ -897,9 +897,11 @@ const meadow=(()=>{
      c.restore();
     }
     const a=doorOpen*1.34,edgeX=hinge+1.02*Math.cos(a),edgeZ=doorZ+.96*Math.sin(a);
-    c.save();c.globalAlpha=lerp(1,.76,doorOpen);
-    skin([[hinge,doorTop,doorZ],[edgeX,doorTop,edgeZ],[edgeX,doorBase,edgeZ],[hinge,doorBase,doorZ]],door,flat(door),'#a3724b');
-    c.restore();
+    if(doorLeafAlpha>0){
+     c.save();c.globalAlpha=doorLeafAlpha;
+     skin([[hinge,doorTop,doorZ],[edgeX,doorTop,edgeZ],[edgeX,doorBase,edgeZ],[hinge,doorBase,doorZ]],door,flat(door),'#a3724b');
+     c.restore();
+    }
     const side=cam<HOME?left-.16:right+.16;
     skin([[HOME,ridgeY,back+.16],[HOME,ridgeY,front-.2],[side,rimY+.01,front-.2],[side,rimY+.01,back+.16]],roof,rafters,'#9f6548');
     const RF=front-.24;
@@ -1127,10 +1129,10 @@ function slime(x,y,s,shake,t,hp=5){
 
 const enterHome=document.querySelector('#enterHome'),exitHome=document.querySelector('#exitHome'),talkHome=document.querySelector('#talkHome'),homeTalk=document.querySelector('#homeTalk'),homeLine=document.querySelector('#homeLine'),homeNext=document.querySelector('#homeNext'),distanceBadge=document.querySelector('#distance');
 const doorSound=document.querySelector('#doorSound');
-const tutorial=['お、来たか。道では右をタップすると右へ、左なら左へ一歩進めるぞ。','スライムの手前で右を押すと攻撃。5回当てると倒せるよ。','長押しでも歩いたり攻撃したりできるけど、連打のほうが速いよ。'];
+const tutorial=['おかえり。道では右をタップすると右へ、左なら左へ一歩進めるよ。','スライムの手前で右を押すと攻撃。5回当てると倒せるよ。','長押しでも歩いたり攻撃したりできるけど、連打のほうが速いよ。'];
 let inside=false,houseTransition=null,houseHint=null,outsidePose=null,talkPage=-1;
 let roomPos=0,roomScroll=0,roomFrom=0,roomAt=-Infinity;
-let doorOpen=0,frontWallAlpha=1,houseActor=null,houseView=null,roomStamp=null,roomStampHasGrain=false;
+let doorOpen=0,doorLeafAlpha=1,frontWallAlpha=1,houseActor=null,houseView=null,roomStamp=null,roomStampHasGrain=false;
 let homeCamera={zoom:1,x:0,y:0},homeCamKey='';
 const screenHomeX=x=>x*homeCamera.zoom+homeCamera.x;
 const screenHomeY=y=>y*homeCamera.zoom+homeCamera.y;
@@ -1192,6 +1194,7 @@ function advanceHouse(now){
  const {at,dest}=houseTransition,t=clamp((now-at)/HOUSE_DURATION);
  const p=dest?t:1-t;
  doorOpen=easeHouse((p-.08)/.46);
+ doorLeafAlpha=1-easeHouse((p-.565)/.205);
  frontWallAlpha=1-easeHouse((p-.37)/.54);
  if(t>=1){
   inside=dest;houseTransition=null;houseActor=null;
@@ -1276,8 +1279,10 @@ function paintRoom(out,layout){
  sheet('M67 -229 L227 -233 Q229 -190 229 -136 L65 -133 Z','#9a6e4e',4);
  sheet('M72 -225 L223 -227 L225 -140 L70 -138 Z','#d4b086',2,.8);
  c.save();c.globalCompositeOperation='destination-out';c.fillStyle='#fff';
- c.fill(new Path2D('M77 -220 L147 -221 L146 -145 L76 -145 Z M154 -221 L218 -223 L220 -145 L153 -145 Z'));
+ c.fill(new Path2D('M77 -220 L147 -221 L146 -187 L76 -186 Z M154 -221 L218 -223 L219 -188 L154 -187 Z M76 -180 L146 -181 L146 -145 L76 -145 Z M153 -181 L219 -182 L220 -145 L153 -145 Z'));
  c.restore();
+ sheet('M147 -222 L154 -223 L153 -144 L146 -144 Z M75 -187 L220 -189 L220 -182 L75 -180 Z','#d6b58b',0,.78);
+ rule('M149 -220 L148 -146 M78 -186 L217 -188','#eacf9f',.85);
  sheet('M63 -141 L225 -143 L235 -135 L226 -130 L62 -130 Z','#e6cb9d',3,.85);
  // Layered sheets of floor catches the window light.
  sheet('M17 -23 L344 -25 L358 43 L4 43 Z','#b98761',3,.87);
@@ -1289,77 +1294,102 @@ function paintRoom(out,layout){
  sheet('M36 5 Q146 -1 221 4 L236 30 Q140 43 29 33 Z','#7c7868',3);
  sheet('M39 6 Q145 0 216 5 L228 28 Q144 39 34 31 Z','#a6a488',0,.92);
  rule('M43 10 Q150 4 217 9 L222 25 Q136 34 40 27 Z','#d6c7a2',1.4);
- c.save();c.translate(-36,0);
- // Table assembled from its legs, edge, and separate top sheet.
- sheet('M216 -36 L325 -43 L341 -17 Q287 -8 216 -18 Z','#53433151',0,0);
- sheet('M225 -72 L237 -71 L232 -20 L222 -19 Z M309 -74 L319 -73 L325 -25 L315 -23 Z','#816049',2);
- sheet('M211 -64 L225 -65 L219 -15 L208 -14 Z M319 -66 L331 -68 L335 -18 L326 -16 Z','#9a6c50',2);
- sheet('M206 -84 L316 -89 L337 -70 L218 -65 Z','#c2915f',3,.85);
- sheet('M218 -67 L337 -72 L336 -62 L219 -58 Z','#916749',2);
- rule('M211 -81 L315 -85 L329 -73','#eac898',1.1);
- // Cookies on a plate and a torn-open snack packet are individual cutouts.
- sheet('M224 -77 Q237 -87 258 -82 Q270 -77 263 -71 Q242 -65 224 -71 Z','#d1c8a7',1.6);
- sheet('M228 -78 Q233 -82 239 -79 Q241 -73 234 -73 L229 -74 Z M239 -76 Q243 -81 251 -78 L253 -73 Q247 -70 241 -72 Z M250 -80 Q257 -84 261 -80 L261 -76 Q255 -74 251 -76 Z','#bf8e56',1.2);
- sheet('M231 -77 h2 v1 h-2 Z M245 -75 h2 v1 h-2 Z M255 -79 h2 v1 h-2 Z','#755140',0,0);
- sheet('M275 -84 L273 -104 L291 -109 L295 -105 L301 -108 L305 -88 L297 -82 Z','#b97148',1.8);
- sheet('M275 -103 L290 -107 L295 -103 L300 -106 L300 -102 L277 -98 Z','#efc386',.9);
- sheet('M280 -96 L299 -99 L301 -90 L283 -88 Z','#e2b470',0);
- rule('M285 -93 L296 -95','#a1563b',1.25);
- sheet('M270 -80 l4 -2 l3 2 l-3 2 Z M280 -78 l4 -2 l2 2 l-4 2 Z','#c7a16d');
- c.restore();
  stamp();
 }
-let snackDad=null,dadAssets='';
-function drawSnackDad(now){
- if(frontWallAlpha>.84)return;
- const {k,left,floor,ky}=roomLayout();
- const key=[seamRight.naturalWidth,skinStock.naturalWidth,oakFiber.naturalWidth].join(':');
- if(!snackDad||dadAssets!==key){
-  dadAssets=key;snackDad=document.createElement('canvas');snackDad.width=360;snackDad.height=388;
-  const d=snackDad.getContext('2d');d.setTransform(2,0,0,2,176,378);
-  d.lineCap='round';d.lineJoin='round';
-  const stock=oakFiber.naturalWidth?d.createPattern(oakFiber,'repeat'):null;
-  if(stock)stock.setTransform(new DOMMatrix().scale(.55));
-  const skin=skinStock.naturalWidth?d.createPattern(skinStock,'repeat'):'#e4ae87';
-  if(typeof skin!=='string')skin.setTransform(new DOMMatrix().scale(.29));
-  const cut=(shape,color,thickness=1.35,grain=.46)=>{
-   const path=new Path2D(shape);
-   d.save();d.translate(1.12,1.75);d.fillStyle='#71462d75';d.fill(path);d.restore();
-   d.fillStyle=color;d.fill(path);
-   if(stock&&grain){d.save();d.clip(path);d.globalCompositeOperation='soft-light';d.globalAlpha=grain;
-    d.fillStyle=stock;d.fillRect(-100,-201,200,217);d.restore();}
-   if(thickness){d.strokeStyle='#31251c';d.lineWidth=thickness;d.stroke(path);}
-  };
-  const line=(shape,ink,width=1.15)=>{d.lineWidth=width;d.strokeStyle=ink;d.stroke(new Path2D(shape));};
-  // Bare feet, stout legs, dark shorts and the round belly are separate paper pieces.
-  cut('M-30 -42 Q-39 -29 -36 -14 L-42 -7 Q-45 -1 -36 0 L-17 -1 L-16 -9 L-14 -29 L-3 -39 Z',skin);
-  cut('M10 -41 L16 -14 L13 -7 Q13 -3 18 -1 L39 -1 Q44 -6 36 -10 L34 -31 Z',skin);
-  const cloth=d.createLinearGradient(0,-64,0,-23);cloth.addColorStop(0,'#38596c');cloth.addColorStop(1,'#273d4f');
-  cut('M-37 -56 Q9 -62 38 -55 L39 -38 L35 -27 L14 -25 L1 -38 L-7 -24 L-34 -26 L-42 -38 Z',cloth);
-  line('M-37 -43 Q-16 -38 1 -41 M2 -40 L13 -28 M27 -50 l2 11','#718996');
-  cut('M28 -109 Q48 -105 51 -84 L56 -59 Q56 -49 50 -47 L43 -51 L40 -71 L22 -87 Z',skin);
-  cut('M-19 -128 L9 -126 L17 -118 Q35 -121 44 -105 Q59 -89 53 -68 Q47 -47 20 -45 Q-13 -41 -38 -59 Q-56 -73 -45 -92 Q-36 -110 -22 -114 Z',skin,1.65,.62);
-  line('M-23 -114 Q-13 -110 -3 -112 M25 -69 q4 4 0 7 M-28 -63 Q-11 -50 9 -52','#8c654c');
-  line('M-29 -92 Q-40 -85 -38 -80','#f2cf9b',1.8);
-  // Same hand-drawn face as the player, turned toward him.
-  if(seamRight.naturalWidth){
-   d.save();d.translate(-2,-177);d.scale(-1,1);
-   d.drawImage(seamRight,0,0,194,222,-25,0,58,62.5);d.restore();
-  }
-  // Left arm lifts the drink. Cut edge on the cup is light beige, not glare.
-  cut('M-31 -108 Q-42 -111 -46 -100 L-52 -90 L-61 -101 Q-66 -106 -73 -101 Q-77 -96 -71 -90 L-63 -79 Q-56 -71 -48 -76 Q-38 -81 -29 -94 Z',skin,1.45);
-  cut('M-77 -119 L-56 -119 L-59 -95 Q-63 -92 -74 -96 Z','#623c2c',1.05);
-  cut('M-75 -110 L-57 -111 L-58 -103 L-74 -102 Z','#ac5546',.7);
-  cut('M-77 -120 Q-67 -124 -55 -120 L-55 -117 L-77 -116 Z','#edd6a4',.8);
-  line('M-65 -121 L-62 -133 L-56 -133','#9c574a',2.15);
-  cut('M-74 -101 Q-69 -104 -65 -101 L-64 -97 L-70 -94 L-75 -96 Z',skin,.85);
+// Each furnishing is an independent cut-paper card with its own ground anchor.
+// Moving a furnishing changes only its instance; the room shell has no furniture baked in.
+const indoorProps=[
+ {id:'table',x:244,y:-15,w:140,h:84,shadow:[49,9,3]},
+ {id:'snacks',x:212,y:-75,w:52,h:22,shadow:[20,2.5,1]},
+ {id:'juice',x:266,y:-79,w:25,h:46,shadow:[9,2.7,1.2]}
+];
+const propFactories={
+ // Kept as an optional freestanding prop, not placed in this room.
+ sofa:(paper,ink)=>{
+  paper('M-55 -20 H-46 L-48 -2 L-56 -1 Z M47 -18 H56 L58 -2 L49 -1 Z','#80654c',1.3);
+  paper('M-57 -47 Q-55 -69 -46 -69 L45 -71 Q57 -70 57 -55 L61 -17 L-61 -15 Z','#718772',2.3,.76);
+  paper('M-49 -46 L-51 -61 Q-49 -66 -44 -66 L-5 -66 L-4 -37 Z M1 -65 L43 -67 Q49 -65 49 -58 L50 -37 L1 -36 Z','#94a78a',1.35,.78);
+  paper('M-55 -41 L49 -43 L61 -34 L56 -22 L-55 -20 Z','#aeb79b',1.55);
+  paper('M-62 -43 Q-55 -48 -50 -42 L-50 -23 L-57 -18 L-63 -24 Z M51 -44 Q58 -49 63 -44 L64 -24 L57 -18 L51 -23 Z','#8da487',1.6);
+  ink('M1 -42 L3 -31','#687f6c',1);
+ },
+ table:(paper,ink)=>{
+  paper('M-53 -62 L-39 -63 L-41 -14 L-47 -6 L-54 -8 Z M39 -64 L49 -64 L54 -16 L48 -8 L43 -12 Z','#926643',1.8);
+  paper('M-49 -50 L-37 -54 L-42 -1 L-52 0 Z M50 -53 L60 -55 L65 -2 L55 -1 Z','#af794d',2);
+  paper('M-61 -72 L44 -76 L64 -57 L-50 -53 Z','#b57f50',3);
+  paper('M-59 -73 L42 -77 L63 -58 L-50 -54 Z','#cf9e69',1.5,.86);
+  paper('M-50 -54 L63 -58 L62 -48 L-50 -44 Z','#915f40',2.1);
+  ink('M-44 -56 L58 -60 M-39 -52 L52 -56','#e5bd89',1.3);
+ },
+ snacks:(paper,ink)=>{
+  paper('M-24 -6 Q-17 -16 3 -17 Q22 -18 24 -9 Q25 -2 6 0 Q-19 1 -24 -6 Z','#a89878',1.8);
+  paper('M-22 -7 Q-11 -17 9 -16 Q25 -16 23 -8 Q22 -1 5 -2 Q-14 0 -22 -7 Z','#eee1b9',1.1,.72);
+  paper('M-16 -11 Q-12 -17 -7 -14 Q0 -10 -6 -8 Q-13 -5 -16 -11 Z','#c78c4d',1.4);
+  paper('M-4 -8 Q-3 -15 4 -15 Q12 -13 10 -8 Q8 -4 1 -4 Z','#ad7644',1.4);
+  paper('M8 -12 L12 -17 Q19 -17 21 -13 Q22 -8 17 -7 Q10 -7 8 -12 Z','#d3a05a',1.4);
+  ink('M-11 -12 l1 1 M-7 -10 l1 -1 M1 -11 l1 1 M5 -9 l1 1 M15 -13 l1 1 M18 -11 l1 1','#81553b',1.4);
+ },
+ juice:(paper,ink)=>{
+  paper('M-3 -29 L-1 -39 L5 -40 L5 -38 L1 -37 L-1 -28 Z','#9e574a',.85);
+  paper('M-9 -28 L9 -28 L6 -2 Q0 1 -6 -2 Z','#8e5637',1.3);
+  paper('M-8 -22 L8 -23 L7 -12 L-7 -11 Z','#b9624a',1,.77);
+  ink('M-5 -17 Q-1 -15 2 -17 L5 -17','#f1cf9a',1.55);
+  paper('M-10 -28 Q0 -31 10 -28 L10 -25 L-10 -25 Z','#eed9a6',.85,.83);
+  ink('M-6 -24 L-5 -9','#f4d39a8c',.8);
  }
- const x=left+298*k,y=floor-20*ky;
- pen.save();pen.globalAlpha=clamp((.84-frontWallAlpha)/.46);
- ellipse(x,y+1,40*k,6*ky,'#503b314e');
- const bob=.5*Math.sin(now*.0035)*k;
- pen.drawImage(snackDad,x-88*k,y-189*ky+bob,180*k,194*ky);
- pen.restore();
+};
+function bakeIndoorProp(prop,hasGrain){
+ const card=document.createElement('canvas');card.width=prop.w*3;card.height=prop.h*3;
+ const c=card.getContext('2d');c.setTransform(3,0,0,3,card.width*.5,card.height-6);
+ const grain=hasGrain?c.createPattern(oakFiber,'repeat'):null;
+ if(grain)grain.setTransform(new DOMMatrix().scale(.49));
+ const paper=(shape,base,thickness=1,rough=.7)=>{
+  const face=new Path2D(shape);
+  c.save();c.translate(thickness*.64,thickness*.88);c.fillStyle='#5d422d77';c.fill(face);c.restore();
+  c.save();c.translate(0,thickness*.41);c.fillStyle='#e2c594';c.fill(face);c.restore();
+  c.fillStyle=base;c.fill(face);
+  if(grain){
+   c.save();c.clip(face);c.globalAlpha=rough;c.globalCompositeOperation='soft-light';c.fillStyle=grain;
+   c.fillRect(-prop.w,-prop.h-5,prop.w*2,prop.h+17);c.restore();
+  }
+ };
+ const ink=(shape,color,width)=>{
+  c.save();c.strokeStyle=color;c.lineWidth=width;c.lineCap='round';c.stroke(new Path2D(shape));c.restore();
+ };
+ propFactories[prop.id](paper,ink);
+ prop.card=card;prop.hasGrain=hasGrain;
+}
+function drawIndoorProps(out,layout){
+ const hasGrain=!!oakFiber.naturalWidth;
+ for(const prop of indoorProps){
+  if(!prop.card||prop.hasGrain!==hasGrain)bakeIndoorProp(prop,hasGrain);
+  const x=layout.left+prop.x*layout.k,y=layout.floor+prop.y*layout.ky;
+  const [sx,sy,offset]=prop.shadow;
+  out.save();out.fillStyle='#52382456';out.beginPath();
+  out.ellipse(x+offset*layout.k,y+.8*layout.ky,sx*layout.k,sy*layout.ky,-.04,0,TAU);
+  out.fill();out.restore();
+  out.drawImage(prop.card,x-prop.w*layout.k*.5,y-(prop.h-2)*layout.ky,prop.w*layout.k,prop.h*layout.ky);
+ }
+}
+let brotherView=null;
+function drawBrother(playerHeight){
+ brotherView=null;
+ if(frontWallAlpha>.84||!TO_RIGHT.naturalWidth)return;
+ const {left,k,floor,ky}=roomLayout();
+ // Use the player's exact rig and surface. Only the scene scale is halved.
+ const height=playerHeight*.5,f=bakedPose(TO_RIGHT,-1,0,false,0,-1,-1,actorTile()*760/playerHeight);
+ const sc=height/(760*POSE_SCALE*homeCamera.zoom);
+ const x=left+315*k,y=floor-2*ky;
+ const dx=-f.soleX*sc,dy=-f.soleY*sc,dw=f.pose.width*sc,dh=f.pose.height*sc;
+ const alpha=clamp((.84-frontWallAlpha)/.54);
+ pen.save();pen.translate(x,y);
+ pen.globalAlpha=alpha*.23;pen.transform(1,0,-.42,.20,0,0);
+ pen.drawImage(actorShadowMask(f.pose),dx,dy,dw,dh);pen.restore();
+ // Like the player, draw the face at native screen resolution, not on the zoomed backdrop.
+ const zoom=homeCamera.zoom;
+ paperPen.save();paperPen.globalAlpha=alpha;paperPen.translate(screenHomeX(x),screenHomeY(y));
+ paperPen.drawImage(f.pose,dx*zoom,dy*zoom,dw*zoom,dh*zoom);paperPen.restore();
+ brotherView={height,playerHeight};
 }
 
 function render(realNow){
@@ -1387,7 +1417,7 @@ function render(realNow){
  const room=roomLayout();
  floorLine=houseActor?.y??(inside?screenHomeY(room.floor-2*room.k):floor-.14);
  drawPaper(now,floorLine,outdoorHeight,houseActor);
- castPlayer();drawSnackDad(now);
+ castPlayer();drawBrother(outdoorHeight);
  const bounce=clamp((now-hopAt)/MOVE_INTERVAL),motion=clamp((now-bumpAt)/180);
  pen.save();pen.globalAlpha=trailActors;
  for(let i=Math.max(0,targetId-1);trailActors>0&&i<=targetId+Math.ceil(w/(T*11))+2;i++){
