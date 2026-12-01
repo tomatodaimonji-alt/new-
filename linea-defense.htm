@@ -64,7 +64,7 @@ header{height:56px;padding:8px 13px 6px;display:flex;align-items:center;justify-
 @media(max-height:650px){header{height:46px}.version{display:none}#stats{padding:4px 8px}}
 </style></head><body>
 <main id="app">
-<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 35</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button></div></header>
+<header><div><div class="title">リネア防衛隊</div><div class="version">LINEA DEFENSE  /  試作 36</div></div><div class="topbuttons"><button class="mini" id="mute" aria-label="音量" aria-expanded="false" aria-controls="soundPanel">♪</button><button class="mini" id="help" aria-label="遊び方">?</button><button class="mini" id="pause" aria-label="一時停止">Ⅱ</button></div></header>
 <section id="stats" aria-label="資源と人口"><div id="wood" class="stat"><span>木材</span><div><b>26</b></div></div><div id="stone" class="stat"><span>石材</span><div><b>0</b></div></div><div id="food" class="stat"><span>食料</span><div><b>0</b></div></div><div id="popHUD" class="stat"><span>人口</span><div><b>0 / 10</b></div></div></section>
 <section id="field"><canvas id="floorView" aria-hidden="true"></canvas><canvas id="modelView" aria-hidden="true"></canvas><canvas id="board" aria-label="リネア村の戦場。本陣をタップしてユニットを生産"></canvas><div id="notice"></div><div id="fenceConfirm" aria-label="柵の設置" hidden><button id="cancelFence" type="button">やめる</button><button id="confirmFence" type="button">設置</button></div>
 <section id="basePanel" role="dialog" aria-label="本陣" hidden><div id="baseTop"><span>本陣</span><button id="baseClose" type="button" aria-label="閉じる">×</button></div><div id="train" aria-label="ユニットを生産"></div><div id="siteOptions" hidden><p id="siteStatus"></p><progress id="siteProgress" aria-label="建築の進み具合" max="1" hidden></progress><button id="pickHarvester" type="button" hidden>収穫する村人を選ぶ</button><div id="harvestWorkers" hidden></div><button id="demolishSite" type="button" hidden>取り壊す</button></div><div id="population" hidden></div><div id="queue"><span id="queueLabel"></span><progress id="production" aria-label="ユニットの生産ゲージ" value="0" max="1" hidden></progress></div><button id="specialist" type="button" hidden>大工にする（木 12）</button></section></section>
@@ -1888,6 +1888,42 @@ function bakeWater(ctx,terrain){
  }
  ctx.restore();
 }
+function bakeMeadow(ctx){
+ const shadows=['#263c2144','#3046244c','#40502744'];
+ const leaves=['#73894b9a','#91a45c92','#a2ad6594','#536d409c','#bac17a85'];
+ // Repeatable scatter, with broad quiet areas between denser grassy patches.
+ for(let z=0;z<MAP.h;z++)for(let x=0;x<MAP.w;x++){
+  const u=x-CORE,v=z-CORE;
+  const density=.52+.19*Math.sin(u*.39+v*.23)+.17*Math.cos(v*.66-u*.20);
+  const tone=rand(u+.17,v-.29);
+  // Small flat flecks soften the checker without drawing more tile lines.
+  if(tone>.22){
+   const dx=x+.15+rand(u+11,v)*.68,dz=z+.15+rand(u,v-7)*.68;
+   ctx.fillStyle=tone>.71?'#b9ba7918':'#3b552a25';
+   ctx.beginPath();ctx.ellipse(dx,dz,.17+tone*.10,.085+tone*.04,tone*2.1,0,Math.PI*2);ctx.fill();
+  }
+  for(let i=0;i<2;i++){
+   const roll=rand(u+29.2+i*6.6,v+.83);
+   if(roll>density*(i===0?1:.44))continue;
+   const px=x+.10+.79*rand(u+9.1+i*3.3,v-2.6),pz=z+.13+.73*rand(u-3.2,v-7.4+i*4.7);
+   const lean=(rand(u+17.4,v+i*8)-.5)*.14;
+   const girth=.73+rand(u+21.4,v+i)*.65;
+   const blades=roll<.18?5:roll<.42?4:3;
+   // Root shade and tapering blades. Paint in ground space once per terrain.
+   ctx.fillStyle=shadows[(roll*17|0)%shadows.length];ctx.beginPath();
+   ctx.ellipse(px+.025,pz+.013,.14*girth,.063*girth,.12,0,Math.PI*2);ctx.fill();
+   for(let j=0;j<blades;j++){
+    const q=(j+.5)/blades-.5,seq=rand(u+j*.81+i,v-15.21);
+    const foot=px+q*.155*girth,h=(.17+.17*seq-.09*Math.abs(q))*girth;
+    const tip=foot+q*.34*girth+lean,spread=(.031+seq*.024)*girth;
+    ctx.fillStyle=leaves[(Math.floor(roll*19)+j)%leaves.length];ctx.beginPath();
+    ctx.moveTo(foot-spread,pz+.032);ctx.quadraticCurveTo(foot+q*.05,pz-h*.70,tip,pz-h);
+    ctx.quadraticCurveTo(tip+(foot-tip)*.32+spread,pz-h*.55,foot+spread,pz+.015);
+    ctx.closePath();ctx.fill();
+   }
+  }
+ }
+}
 function bakeGround(){
  const makeLayer=()=>{
   const c=document.createElement('canvas');c.width=MAP.w*WORLD_DENSITY;c.height=MAP.h*WORLD_DENSITY;
@@ -1898,10 +1934,11 @@ function bakeGround(){
   const v=rand(x-CORE,z-CORE),n=rand(x-CORE-6,z-CORE+5);
   const bias=4.5*Math.sin(x*.23+z*.14)+4.0*Math.cos(z*.27-x*.32);
   const edge=Math.max(0,4.2-Math.min(x,MAP.w-1-x,z,MAP.h-1-z));
-  const color=[85+bias+v*7-edge*2,110+bias+v*8-edge*2,68+bias+n*6-edge];
+  const color=[85+bias+v*5-edge*2,110+bias+v*6-edge*2,68+bias+n*4-edge];
   nl.fillStyle='rgb('+color.map(Math.round).join(',')+')';nl.fillRect(x,z,1,1);
   const f=Math.floor(v*3);dl.fillStyle='rgb('+(47+f*2)+','+(68+f*2)+','+(47+f)+')';dl.fillRect(x,z,1,1);
  }
+ bakeMeadow(nl);
  const yard=[[9.8,11.0],[10.8,9.85],[13.4,9.9],[14.3,11.27],[14.07,13.58],[13.2,14],[10.05,13.85],[9.55,12.75]];
  softPatch(nl,villagePath(yard),'#b9a37470');
  const foot=villagePath([[8.7,11.97],[9.42,12.12],[10.80,12.05],[12,12]]);
@@ -1909,13 +1946,12 @@ function bakeGround(){
  for(const [size,c] of [[1.30,'#8f865c65'],[.90,'#a99a6e'],[.68,'#bcaa7a']]){
   cutPath(nl,foot);nl.lineWidth=size;nl.strokeStyle=c;nl.stroke();
  }
- for(let i=0;i<3230;i++){
-  const r=rand(i*.31,23),x=rand(i*.31+12,9)*MAP.w,z=rand(88-i*.19,54)*MAP.h;
-  if(Math.hypot(x-LBase.x,z-LBase.z)<1.25){
-   nl.fillStyle=r>.5?'#e0d09a95':'#84765777';nl.fillRect(x,z,.11+r*.04,.10);continue;
-  }
-  nl.fillStyle=r<.25?'#33533970':r>.84?'#c6c48088':'#99ae6855';
-  nl.beginPath();nl.moveTo(x-.07,z);nl.lineTo(x+.075,z+.055);nl.lineTo(x+(r-.5)*.11,z-.14-r*.05);nl.fill();
+ // A few warm pebbles close to the front door keep the packed-dirt yard distinct.
+ for(let i=0;i<72;i++){
+  const r=rand(i*.37,23),dx=(rand(i*.43+22,9)-.5)*3.3,dz=(rand(i*.61,54)-.5)*2.3;
+  if(Math.hypot(dx*.9,dz)>1.22)continue;
+  nl.fillStyle=r>.5?'#e0d09a70':'#84765755';
+  nl.beginPath();nl.ellipse(LBase.x+dx,LBase.z+dz,.027+r*.046,.026+r*.015,r*2,0,Math.PI*2);nl.fill();
  }
  bakeWater(nl,game.terrain);
  return [normal.c,dark.c];
