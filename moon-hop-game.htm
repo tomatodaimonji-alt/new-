@@ -268,6 +268,7 @@ const TRACK_START=0,TRACK_END=50;
 const avatarX=()=>w*.5-tile();
 function play(node){const p=node.play();if(p?.catch)p.catch(()=>{});return p;}
 const HIT_WINDUP=80,HIT_RECOVERY=32,MOVE_INTERVAL=172;
+const HOLD_DELAY=220,HOLD_REPEAT=290;
 // Freeze the simulation clock as well as scheduling, so animations and
 // delayed hits continue from where they stopped rather than catching up.
 let pageAway=false,focusAway=false,frozen=false,pausedAt=null,timeOffset=0,raf=0;
@@ -354,13 +355,17 @@ function playImpact(now){
 function flushFoot(now){if(now>=footAt){footAt=Infinity;playStep(now);}}
 function startStepOrWindup(now){
  flushFoot(now);
- if(!queuedTaps.length||pendingHit||now<readyAt)return;
- const dir=queuedTaps.shift();
+ if(pendingHit||now<readyAt)return;
+ // Only deliberate taps are buffered. A hold never leaves queued moves on release.
+ const held=!queuedTaps.length&&pointer&&now>=pointer.next;
+ if(!queuedTaps.length&&!held)return;
+ const dir=held?pointer.dir:queuedTaps.shift();
  if(dir!==direction){
   fromDirection=direction;direction=dir;turnAt=now;
   // Finish turning before the grounded gait starts in the new direction.
-  if(pos+dir>=TRACK_START&&pos+dir<=TRACK_END){queuedTaps.unshift(dir);readyAt=now+PAPER_TURN;return;}
+  if(pos+dir>=TRACK_START&&pos+dir<=TRACK_END){if(!held)queuedTaps.unshift(dir);readyAt=now+PAPER_TURN;return;}
  }
+ if(held)pointer.next=now+HOLD_REPEAT;
  const enemy=enemyAt(targetId);
  if(dir>0&&enemy-pos<=1){pendingHit={id:targetId,x:enemy,time:now+HIT_WINDUP};lastWindup=now}
  else{
@@ -398,15 +403,24 @@ let pointer=null;
 for(const surface of document.querySelectorAll('.stage,.pads')){
  surface.addEventListener('pointerdown',e=>{
   const control=e.target.closest('[data-direction]');
-  if(!control||!e.isPrimary||e.button!==0)return;
-  pointer={id:e.pointerId,x:e.clientX,y:e.clientY,time:performance.now(),dir:Number(control.dataset.direction),surface};
+  if(!control||!e.isPrimary||e.button!==0||pausedAt!==null||document.hidden)return;
+  const since=gameTime();
+  pointer={id:e.pointerId,x:e.clientX,y:e.clientY,since,next:since+HOLD_DELAY,dir:Number(control.dataset.direction),surface};
+  primeAudio();
  });
+ const samePointer=e=>pointer?.id===e.pointerId&&pointer.surface===surface;
+ const tooFar=e=>Math.hypot(pointer.x-e.clientX,pointer.y-e.clientY)>30;
+ surface.addEventListener('pointermove',e=>{if(samePointer(e)&&tooFar(e))pointer=null;});
  surface.addEventListener('pointerup',e=>{
-  if(pointer?.id!==e.pointerId||pointer.surface!==surface)return;
-  const {x,y,time,dir}=pointer;pointer=null;
-  if(Math.hypot(x-e.clientX,y-e.clientY)<=30&&performance.now()-time<1200)act(dir);
+  if(!samePointer(e))return;
+  const {since,dir}=pointer,valid=!tooFar(e),now=gameTime();
+  pointer=null;
+  if(!valid)return;
+  if(now-since<HOLD_DELAY)act(dir,now);
+  else primeAudio();
  });
- for(const k of ['pointercancel','pointerleave'])surface.addEventListener(k,e=>{if(pointer?.id===e.pointerId&&pointer.surface===surface)pointer=null});
+ for(const k of ['pointercancel','pointerleave','lostpointercapture'])surface.addEventListener(k,e=>{if(samePointer(e))pointer=null;});
+ surface.addEventListener('contextmenu',e=>{if(e.target.closest('[data-direction]'))e.preventDefault();});
 }
 window.addEventListener('keydown',e=>{
  if(e.target.closest?.('[data-direction]')&&[' ','Enter'].includes(e.key))return;
@@ -929,7 +943,7 @@ function slime(x,y,s,shake,t,hp=5){
 function render(realNow){
  raf=0;if(pausedAt!==null||document.hidden){lifecycle();return;}
  const now=gameTime(realNow);
- const active=queuedTaps.length||pendingHit||now-hopAt<MOVE_INTERVAL||now-turnAt<PAPER_TURN||now-lastImpact<480;
+ const active=queuedTaps.length||pendingHit||(pointer&&now>=pointer.next)||now-hopAt<MOVE_INTERVAL||now-turnAt<PAPER_TURN||now-lastImpact<480;
  if(!active && now-actorPaintAt<32){scheduleFrame();return;}
  actorPaintAt=now;
  resolveContact(now);
