@@ -997,54 +997,103 @@ function actorShadowMask(sheet){
  d.globalCompositeOperation='source-in';d.fillStyle='#504935';d.fillRect(0,0,m.width,m.height);
  maskByActor.set(sheet,m);return m;
 }
+let tearSource=null;
 function slimeScraps(seed){
- // Each defeat makes two fresh jagged cuts. Their gaps cannot cross, so all
- // three pieces still join up to the original painted sprite at frame zero.
- const r=i=>hash(seed*.713+i*13.19);
- const seam=(base,offset)=>Array.from({length:10},(_,i)=>{
-  const f=i/9;
-  const drift=(r(offset+17)-.5)*43*(f-.5);
-  const tear=(i%2?1:-1)*(2.5+r(offset+i)*9);
-  return [Math.round(base+drift+tear),Math.round(f*160)];
+ const W=slimeSheet.width,H=slimeSheet.height;
+ if(!tearSource)tearSource=slimeSheet.getContext('2d').getImageData(0,0,W,H).data;
+ const pix=tearSource,r=i=>hash(seed*.713+i*13.19),count=3+Math.floor(r(3)*3);
+ const sample=[];
+ for(let y=9;y<H-5;y+=5)for(let x=9;x<W-5;x+=5)if(pix[(y*W+x)*4+3]>225)sample.push([x,y]);
+ const makeSites=attempt=>{
+  const sites=[];
+  for(let i=0;i<count;i++){
+   let best=null,bestFit=-Infinity;
+   for(let c=0;c<9;c++){
+    const a=i*73+attempt*521+c*7,point=sample[Math.floor(r(a+16)*sample.length)];
+    const space=sites.length?Math.min(...sites.map(([x,y])=>(x-point[0])**2+(y-point[1])**2)):2500;
+    const fit=space*(.52+r(a+17)*.95);
+    if(fit>bestFit){best=point;bestFit=fit;}
+   }
+   sites.push(best);
+  }
+  return sites;
+ };
+ const labels=new Int8Array(W*H);
+ const warpX=new Float32Array(W*H),warpY=new Float32Array(W*H);
+ const p=r(620)*TAU,q=r(621)*TAU;
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  const j=y*W+x;
+  if(!pix[j*4+3])continue;
+  warpX[j]=x+7*Math.sin(y*.24+p)+3.3*Math.sin(y*.81+x*.21+q);
+  warpY[j]=y+6*Math.sin(x*.19+q)+3*Math.sin(x*.67-y*.14+p);
+ }
+ let rects;
+ // Partition the painted silhouette rather than generating unrelated triangles.
+ // The same label owns each pixel, so adjacent fibrous cuts actually fit back together.
+ for(let attempt=0;attempt<14;attempt++){
+  const sites=makeSites(attempt);
+  rects=sites.map(()=>({a:W,b:-1,top:H,bottom:-1,area:0}));
+  labels.fill(-1);
+  for(let j=0;j<labels.length;j++){
+   if(!pix[j*4+3])continue;
+   let best=Infinity,which=0;
+   for(let i=0;i<sites.length;i++){
+    const [x,y]=sites[i],d=(x-warpX[j])**2+(y-warpY[j])**2;
+    if(d<best){best=d;which=i;}
+   }
+   labels[j]=which;
+   const f=rects[which],x=j%W,y=Math.floor(j/W);
+   f.a=Math.min(f.a,x);f.b=Math.max(f.b,x);f.top=Math.min(f.top,y);f.bottom=Math.max(f.bottom,y);
+   if(pix[j*4+3]>110)f.area++;
+  }
+  const sizes=rects.map(f=>f.area);
+  if(Math.min(...sizes)>680&&Math.max(...sizes)>1.09*Math.min(...sizes))break;
+ }
+ const mode=Math.floor(r(801)*4);
+ const scatter=rects.map((f,i)=>{
+  const ww=f.b-f.a+1,hh=f.bottom-f.top+1;
+  const img=document.createElement('canvas');img.width=ww;img.height=hh;
+  const d=img.getContext('2d'),st=d.createImageData(ww,hh);
+  for(let y=f.top;y<=f.bottom;y++)for(let x=f.a;x<=f.b;x++){
+   const j=y*W+x;
+   if(labels[j]!==i)continue;
+   const a=j*4,b=((y-f.top)*ww+x-f.a)*4;
+   const cut=[x>0?j-1:-1,x<W-1?j+1:-1,y>0?j-W:-1,y<H-1?j+W:-1].some(k=>k>=0&&labels[k]>=0&&labels[k]!==i);
+   const mix=cut?.62:0;
+   st.data[b]=lerp(pix[a],235,mix);st.data[b+1]=lerp(pix[a+1],220,mix);
+   st.data[b+2]=lerp(pix[a+2],184,mix);st.data[b+3]=pix[a+3];
+  }
+  d.putImageData(st,0,0);
+  const lane=mode===0?-.79+r(808+i)*.43:mode===1?.35+r(808+i)*.48:
+   mode===2?(i%2?1:-1)*(.49+r(808+i)*.35):(r(808+i)-.5)*1.64;
+  const spread=mode===3?1.11:.82;
+  const dx=(i/(count-1)*2-1)*spread+(r(829+i)-.5)*.30;
+  return {...f,img,shadow:actorShadowMask(img),z:lane,dx,angle:(r(860+i)-.5)*.44,fall:420+r(880+i)*238};
  });
- const seamA=seam(69+r(1)*22,30),seamB=seam(137+r(2)*28,70);
- const reverse=p=>p.slice().reverse();
- const bounds=shape=>[Math.min(...shape.map(v=>v[0])),Math.max(...shape.map(v=>v[0]))];
- const specShapes=[[[0,0],...seamA,[0,160]],[...seamA,...reverse(seamB)],[...seamB,[224,160],[224,0]]];
- const specs=specShapes.map((shape,i)=>{
-  const [a,b]=bounds(shape);
-  return {a,b,shape,cuts:i===0?[seamA]:i===1?[seamA,seamB]:[seamB],
-   dx:(i-1)*(.26+r(92+i)*.27)+(r(97+i)-.5)*.17,
-   depth:2+r(101+i)*9.5,angle:(r(106+i)-.5)*.33,fall:430+r(110+i)*230};
- });
- return specs.map(f=>{
-  const img=document.createElement('canvas');img.width=f.b-f.a;img.height=160;
-  const d=img.getContext('2d');d.translate(-f.a,0);
-  const trace=p=>p.forEach(([x,y],i)=>i?d.lineTo(x,y):d.moveTo(x,y));
-  d.save();d.beginPath();trace(f.shape);d.closePath();d.clip();
-  d.drawImage(slimeSheet,0,0);d.globalCompositeOperation='source-atop';
-  d.lineWidth=3.9;d.strokeStyle='#e6d8b8';d.lineJoin='bevel';
-  for(const seam of f.cuts){d.beginPath();trace(seam);d.stroke();}
-  d.restore();
-  return {...f,img,shadow:actorShadowMask(img)};
- });
+ // Randomly mirror the landing rank without forcing each cut to fan in birth order.
+ if(r(910)>.5)scatter.forEach(f=>{f.dx=-f.dx;});
+ return scatter.sort((a,b)=>b.z-a.z);
 }
 function paintTornSlimes(now,base,T,scale){
  if(!tornSlimes.length)return;
  const unit=56*scale/224;
  for(const drop of tornSlimes){
   const x=trailAnchor()+(drop.p-scroll)*T;
-  if(x<-90||x>w+90)continue;
+  if(x<-110||x>w+110)continue;
   (drop.scraps??=slimeScraps(drop.seed)).forEach((f,i)=>{
-   const t=clamp((now-drop.at)/f.fall),down=t**1.45,seal=clamp((t-.78)/.22);
-   const glide=blendStep(t),flat=lerp(1,.22,blendStep(seal));
-   const offset=((f.a+f.b)*.5-112)*unit;
-   const cx=x+offset+f.dx*T*glide,ground=base+f.depth*scale;
-   const cy=lerp(base-84*unit,ground,down)-Math.sin(t*TAU*1.5)*4.2*scale*(1-t);
+   const t=clamp((now-drop.at)/f.fall),down=t**1.45,seal=clamp((t-.76)/.24);
+   const glide=blendStep(t),flat=lerp(1,.23,blendStep(seal));
+   const originX=x+((f.a+f.b)*.5-112)*unit;
+   const originY=base+((f.top+f.bottom)*.5-slimeSheet.height)*unit;
+   const k=6.8/(6.8+f.z*.84);
+   const landX=w*.5+(trailAnchor()-w*.5+(drop.p+f.dx-scroll)*T)*k;
+   const ground=base-2-f.z*.37*T*k;
+   const cx=lerp(originX,landX,glide);
+   const cy=lerp(originY,ground,down)-Math.sin(t*TAU*(1.2+i*.11))*4.1*scale*(1-t);
    const turn=f.angle*glide+Math.sin(t*TAU*(1.2+i*.11))*Math.sin(t*Math.PI)*.32;
-   const wide=f.img.width*unit,high=f.img.height*unit;
-   pen.save();pen.translate(cx,ground+.7*scale);pen.scale(1,.22);pen.rotate(f.angle);
-   pen.globalAlpha=lerp(.055,.27,down);pen.drawImage(f.shadow,-wide*.5,-high*.5,wide,high);pen.restore();
+   const landScale=lerp(1,k,glide),wide=f.img.width*unit*landScale,high=f.img.height*unit*landScale;
+   pen.save();pen.translate(cx,ground+.7*scale);pen.scale(1,.23);pen.rotate(f.angle);
+   pen.globalAlpha=lerp(.044,.25,down);pen.drawImage(f.shadow,-wide*.5,-high*.5,wide,high);pen.restore();
    pen.save();pen.translate(cx,cy);pen.scale(1,flat);pen.rotate(turn);
    pen.drawImage(f.img,-wide*.5,-high*.5,wide,high);pen.restore();
   });
