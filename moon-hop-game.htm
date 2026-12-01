@@ -301,7 +301,7 @@ window.addEventListener('pageshow',()=>{pageAway=false;frozen=false;focusAway=fa
 window.addEventListener('blur',()=>{focusAway=true;lifecycle()});
 window.addEventListener('focus',()=>{focusAway=false;lifecycle()});
 
-const queuedTaps=[];let pendingHit=null,readyAt=-Infinity,lastWindup=-Infinity,lastImpact=-Infinity,lastSfx=-Infinity,soundCount=0,hitTarget=-1;
+let turnStep=null,pendingHit=null,readyAt=-Infinity,lastWindup=-Infinity,lastImpact=-Infinity,lastSfx=-Infinity,soundCount=0,hitTarget=-1;
 let impactContext=null,impactBuffer=null,stepBuffers=[],stepSoundCount=0,lastStepSfx=-Infinity;
 let footAt=Infinity,foleyRoute='';
 const stepPlayers=[document.getElementById('soil0'),document.getElementById('soil1')];
@@ -353,17 +353,19 @@ function playImpact(now){
 }
 
 function flushFoot(now){if(now>=footAt){footAt=Infinity;playStep(now);}}
-function startStepOrWindup(now){
+function advanceInput(now){
  flushFoot(now);
  if(pendingHit||now<readyAt)return;
- // Only deliberate taps are buffered. A hold never leaves queued moves on release.
- const held=!queuedTaps.length&&pointer&&now>=pointer.next;
- if(!queuedTaps.length&&!held)return;
- const dir=held?pointer.dir:queuedTaps.shift();
+ if(turnStep!==null){
+  const dir=turnStep;turnStep=null;startStepOrWindup(now,dir);return;
+ }
+ if(pointer&&now>=pointer.next)startStepOrWindup(now,pointer.dir,true);
+}
+function startStepOrWindup(now,dir,held=false){
  if(dir!==direction){
   fromDirection=direction;direction=dir;turnAt=now;
   // Finish turning before the grounded gait starts in the new direction.
-  if(pos+dir>=TRACK_START&&pos+dir<=TRACK_END){if(!held)queuedTaps.unshift(dir);readyAt=now+PAPER_TURN;return;}
+  if(pos+dir>=TRACK_START&&pos+dir<=TRACK_END){if(!held)turnStep=dir;readyAt=now+PAPER_TURN;return;}
  }
  if(held)pointer.next=now+HOLD_REPEAT;
  const enemy=enemyAt(targetId);
@@ -396,8 +398,9 @@ function act(dir,now=gameTime()){
  if(pausedAt!==null||document.hidden)return;
  primeAudio();
  tapCount++;
- // Preserve rapid taps in order, as before the movement cap.
- if(queuedTaps.length<24)queuedTaps.push(dir);startStepOrWindup(now);
+ // Reject early taps instead of running them after the current action.
+ if(pendingHit||turnStep!==null||now<readyAt)return;
+ startStepOrWindup(now,dir);
 }
 let pointer=null;
 for(const surface of document.querySelectorAll('.stage,.pads')){
@@ -943,11 +946,11 @@ function slime(x,y,s,shake,t,hp=5){
 function render(realNow){
  raf=0;if(pausedAt!==null||document.hidden){lifecycle();return;}
  const now=gameTime(realNow);
- const active=queuedTaps.length||pendingHit||(pointer&&now>=pointer.next)||now-hopAt<MOVE_INTERVAL||now-turnAt<PAPER_TURN||now-lastImpact<480;
+ const active=turnStep!==null||pendingHit||(pointer&&now>=pointer.next)||now-hopAt<MOVE_INTERVAL||now-turnAt<PAPER_TURN||now-lastImpact<480;
  if(!active && now-actorPaintAt<32){scheduleFrame();return;}
  actorPaintAt=now;
  resolveContact(now);
- startStepOrWindup(now);
+ advanceInput(now);
  const u=clamp((now-scrollAt)/MOVE_INTERVAL);scroll=lerp(scroll0,pos,u);
  pen.clearRect(0,0,w,h);
  const T=tile(),cx=avatarX(),s=sceneUnit(),floor=Math.min(h*.60,h*.70-56);
@@ -975,7 +978,7 @@ function render(realNow){
  }
  pen.globalAlpha=1;scheduleFrame();
 }
-Object.defineProperty(window,'hoshiHopSnapshot',{value:()=>({pos,distanceM:pos,courseEnd:TRACK_END,moveInterval:MOVE_INTERVAL,targetId,targetHP,tapCount,stepCount,avatarX:avatarX(),tile:tile(),width:w,paperSlime:!!slimeSheet.width,slimeFace:"original",neckStockReady:!!(skinStock.naturalWidth&&seamLeft.naturalWidth&&seamRight.naturalWidth),paperShadows:true,suspended:pausedAt!==null,bgmPaused:bgm.paused,sfxPaused:sfx.paused,activeVoices:voices.size,visualScroll:scroll,paperFacing,paperReady:paperReady(),meadow:meadow.snapshot(),idlePose,turnWidth,gaitReady:gaitReady(),gaitFrame,limbSwing,rigidMode,fixedError,soleTarget,floorLine,faceMirrored,plantWorld,plantSide,travelFraction,cachedPoses:poseFrames.size,poseCacheCounts:{...poseCacheCounts},queued:queuedTaps.length+(pendingHit?1:0),lastWindup,lastImpact,lastSfx,soundCount,stepSoundCount,lastStepSfx,hopAt,audioDecoded:!!impactBuffer,soilDecoded:stepBuffers.filter(Boolean).length,footAt,foleyRoute,renderer:'canvas-2d',glError:0})});
+Object.defineProperty(window,'hoshiHopSnapshot',{value:()=>({pos,distanceM:pos,courseEnd:TRACK_END,moveInterval:MOVE_INTERVAL,targetId,targetHP,tapCount,stepCount,avatarX:avatarX(),tile:tile(),width:w,paperSlime:!!slimeSheet.width,slimeFace:"original",neckStockReady:!!(skinStock.naturalWidth&&seamLeft.naturalWidth&&seamRight.naturalWidth),paperShadows:true,suspended:pausedAt!==null,bgmPaused:bgm.paused,sfxPaused:sfx.paused,activeVoices:voices.size,visualScroll:scroll,paperFacing,paperReady:paperReady(),meadow:meadow.snapshot(),idlePose,turnWidth,gaitReady:gaitReady(),gaitFrame,limbSwing,rigidMode,fixedError,soleTarget,floorLine,faceMirrored,plantWorld,plantSide,travelFraction,cachedPoses:poseFrames.size,poseCacheCounts:{...poseCacheCounts},queued:(turnStep!==null||pendingHit)?1:0,lastWindup,lastImpact,lastSfx,soundCount,stepSoundCount,lastStepSfx,hopAt,audioDecoded:!!impactBuffer,soilDecoded:stepBuffers.filter(Boolean).length,footAt,foleyRoute,renderer:'canvas-2d',glError:0})});
 resize();lifecycle();startBgm();scheduleFrame();
 })();
 </script></body></html>
