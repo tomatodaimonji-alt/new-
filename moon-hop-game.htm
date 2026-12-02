@@ -54,7 +54,13 @@
 .death-shade{position:absolute;inset:0;z-index:12;background:#11120e;opacity:0;pointer-events:none}
 .status .player-stats{margin:0;display:grid;grid-template-columns:minmax(0,1fr);gap:0;font-size:clamp(11px,3.15vw,15px);line-height:1.3}
 .status .player-stats div{padding:3px 0;min-width:0;width:100%}
-.status .player-stats .health{white-space:nowrap}
+.status-name-line{display:flex;align-items:baseline;justify-content:space-between;gap:4px}
+.status-name-line h1{min-width:0;overflow-wrap:anywhere}
+.status-level{flex:none;color:#fff0bc;white-space:nowrap;font:800 clamp(10px,2.85vw,14px)/1.15 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.status .player-stats div[hidden]{display:none}
+.status .player-stats .health,.status .player-stats dd{white-space:nowrap}
+.status .player-stats dt{min-width:0}
+@media(max-height:570px){.status .player-stats div{padding:1px 0}.status .player-stats{line-height:1.2}}
 .status .player-stats dd{margin-left:2px}
 .status-meter{width:100%;height:5px;flex-shrink:0;border-radius:4px;background:#b6afa049;overflow:hidden}
 .status-meter i{display:block;width:100%;height:100%;border-radius:inherit;background:#a4cf93}
@@ -87,8 +93,6 @@
 .home-action-row .home-bubble::after{display:none}
 .stage [data-direction],.pads [data-direction]{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .room-ui{max-height:calc(70% - max(12px,env(safe-area-inset-top)) - 64px)}
-.skill-stats{font-size:clamp(9px,2.65vw,12px);margin:1px 0;color:#ffe6aa}
-#skillStats[hidden]{display:none}
 #canvas,#actors,#foreground{transform-origin:0 0}
 .growth-progress{margin:0;color:#fff0bc;font:700 clamp(9px,2.65vw,12px)/1.2 system-ui,sans-serif;font-variant-numeric:tabular-nums}
 .level-up-fx{position:absolute;inset:0;z-index:8;pointer-events:none;overflow:hidden}
@@ -151,9 +155,9 @@
 <p id="distance" class="trail-distance" aria-label="現在の距離"><span id="metres">0</span> m</p>
 <div class="pads">
  <section class="panel status" id="playerStatus" aria-label="プレイヤーステータス">
-  <header><p class="status-tag">ステータス</p><h1>プレイヤー</h1></header>
+  <header><p class="status-tag">ステータス</p><div class="status-name-line"><h1>プレイヤー</h1><span class="status-level">Lv. <span id="coinBoost">1</span></span></div></header>
   <div class="status-meter" aria-hidden="true"><i id="hpFill"></i></div>
-  <dl class="player-stats"><div class="health"><dt>HP</dt><dd id="playerHP">50 / 50</dd></div><div><dt>攻撃</dt><dd id="playerAttack">1</dd></div></dl><p id="skillStats" class="skill-stats" hidden></p><p class="fight-count">撃破 <span id="defeated">0</span> ・ 歩数 <span id="steps">0</span></p><p class="growth-progress">Lv. <span id="coinBoost">1</span> ・ EXP <span id="playerXP">0 / 6</span></p><button class="panel-tap" aria-label="左へ移動・攻撃" data-direction="-1"></button>
+  <dl class="player-stats"><div class="health"><dt>HP</dt><dd id="playerHP">50 / 50</dd></div><div><dt>攻撃</dt><dd id="playerAttack">1</dd></div><div id="critStat" hidden><dt>クリティカル率</dt><dd></dd></div><div id="hasteStat" hidden><dt>攻撃速度</dt><dd></dd></div><div id="moveStat" hidden><dt>移動速度</dt><dd></dd></div></dl><p class="fight-count">撃破 <span id="defeated">0</span> ・ 歩数 <span id="steps">0</span></p><p class="growth-progress">EXP <span id="playerXP">0 / 6</span></p><button class="panel-tap" aria-label="左へ移動・攻撃" data-direction="-1"></button>
  </section>
  <section class="panel" id="reserve"><button class="panel-tap" aria-label="右へ移動・攻撃" data-direction="1"></button>
   <div class="skill-kit"><h2>スキル</h2><div class="skill-slots"><button type="button" class="skill-slot" id="skillSlot1" disabled>1　未セット</button><button type="button" class="skill-slot" id="skillSlot2" disabled>2　未セット</button></div></div></section>
@@ -407,6 +411,11 @@ function showBossChestHud(){
  bossChestCount.hidden=count===0;
  bossChestCount.textContent='×'+count;
 }
+function showOptionalStat(id,value){
+ const row=document.querySelector('#'+id);
+ row.hidden=value==null;
+ row.querySelector('dd').textContent=value??'';
+}
 function refreshStats(){
  const displayMax=maxHP-unseenHP,displayHP=clamp(hp-unseenHP,0,displayMax);
  hpText.textContent=displayHP+' / '+displayMax;attackText.textContent=roundHit(attack-unseenAttack);
@@ -414,10 +423,10 @@ function refreshStats(){
  coinText.textContent=String(profile.wallet);
  defeats.textContent=defeated;
  levelText.textContent=profile.runLevel+1;xpText.textContent=profile.levelXP+' / '+xpNeeded(profile.runLevel);
- const stats=document.querySelector('#skillStats'),labels=[];
- if(profile.critRank)labels.push('会心 '+profile.critRank*5+'%');
- if(profile.hasteRank)labels.push('攻速 ＋'+profile.hasteRank*8+'%');
- stats.textContent=labels.join(' ・ ');stats.hidden=!labels.length;
+ showOptionalStat('critStat',profile.critRank?profile.critRank*5+'%':null);
+ showOptionalStat('hasteStat',profile.hasteRank?'＋'+profile.hasteRank*8+'%':null);
+ // Movement speed has no learnable modifier yet, so its row stays hidden.
+ showOptionalStat('moveStat',null);
 }
 function updateBuild(healAll=false,gainedAt=null){
  const previous=maxHP,previousAttack=attack;maxHP=maxHealth();attack=attackPower();
