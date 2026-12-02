@@ -478,8 +478,8 @@ function bakedPose(sheet,facing,hop,walking,step,attack,impact,rigScale){
 let lastProjectedPose=null;
 function playerFlash(hit,now){
  const age=now-hit;
- if(age>=0&&age<85)return .76*(1-age/110);
- if(age>=112&&age<202)return .52*(1-(age-112)/96);
+ if(age>=0&&age<85)return .36*(1-age/110);
+ if(age>=112&&age<202)return .22*(1-(age-112)/96);
  return 0;
 }
 const tintCache=new WeakMap();
@@ -488,7 +488,7 @@ function paperHitMask(sheet){
  if(!mask){
   mask=document.createElement('canvas');mask.width=sheet.width;mask.height=sheet.height;
   const c=mask.getContext('2d');c.drawImage(sheet,0,0);
-  c.globalCompositeOperation='source-in';c.fillStyle='#e92f32';c.fillRect(0,0,mask.width,mask.height);
+  c.globalCompositeOperation='source-in';c.fillStyle='#e85e55';c.fillRect(0,0,mask.width,mask.height);
   tintCache.set(sheet,mask);
  }
  return mask;
@@ -769,7 +769,11 @@ function projectTrail(x,y,z,floor,T,center){
 
 const trailAnchor=()=>w*.5-trailLook*tile();
 const actorTile=()=>inside?roomLayout().k*23*homeCamera.zoom:tile();
-const roomX=(at=roomScroll)=>roomLayout().left+roomLayout().k*(158+at*23);
+function roomFloorPoint(at=roomScroll){
+ const layout=roomLayout();
+ return layout.floorPoint?.(at)??[layout.left+layout.k*(158+at*23),layout.floor-2*layout.k];
+}
+const roomX=()=>roomFloorPoint()[0];
 const avatarX=()=>houseActor?.x??(inside?screenHomeX(roomX()):trailAnchor());
 function play(node){const p=node.play();if(p?.catch)p.catch(()=>{});return p;}
 const HIT_WINDUP=80,HIT_RECOVERY=140,MOVE_INTERVAL=172;
@@ -993,7 +997,7 @@ const meadow=(()=>{
 
  canvas.after(paperGrain);
  const rates=[.24,.40,.68];
- let prev=null,layers=[0,0,0],ground=0,redraws=0,shadowCards=0,seams=0,groundedProps=0,homeVisible=false,layerEdges=0,litCards=0,boardCuts=0,projectedFaces=0,perspectiveRatio=1,foregroundCards=0,houseSide="none",projectedObjects=0,landmarkSigns=0;
+ let prev=null,layers=[0,0,0],ground=0,redraws=0,shadowCards=0,seams=0,groundedProps=0,homeVisible=false,layerEdges=0,litCards=0,boardCuts=0,projectedFaces=0,perspectiveRatio=1,foregroundCards=0,houseSide="none",projectedObjects=0,landmarkSigns=0,roomParts=[],groundedHouse=false;
  const ready=()=>oakFiber.naturalWidth>0&&cottageReady()&&[...art,...props,vividCloud,roadStock].every(i=>i.complete&&i.naturalWidth>0);
  function fill(col,fn){c.fillStyle=col;c.beginPath();fn();c.fill()}
  function oval(x,y,rx,ry,col){fill(col,()=>c.ellipse(x,y,rx,ry,0,0,Math.PI*2))}
@@ -1240,7 +1244,7 @@ const meadow=(()=>{
   const loaded=ready(),u=sceneUnit(),move=(cameraWorld-1)*tileWidth;
   const key=[canvas.width,canvas.height,foot,move,profile.lodgedAt,houseTransition?.stop,doorOpen,doorLeafAlpha,frontWallAlpha,art.concat(props,cottageParts,oakFiber,vividCloud,roadStock).map(i=>i.naturalWidth).join(',')].join(':');
   if(key!==prev){
-   prev=key;redraws++;ground=move;seams=0;groundedProps=0;layerEdges=3;boardCuts=0;projectedFaces=0;foregroundCards=0;projectedObjects=0;landmarkSigns=0;frontPen.clearRect(0,0,w,h);layers=rates.map(r=>move*r);
+   prev=key;redraws++;ground=move;seams=0;groundedProps=0;layerEdges=3;boardCuts=0;projectedFaces=0;foregroundCards=0;projectedObjects=0;landmarkSigns=0;roomParts=[];groundedHouse=false;frontPen.clearRect(0,0,w,h);layers=rates.map(r=>move*r);
    c.setTransform(sceneDpr,0,0,sceneDpr,0,0);
    const ambient=c.createLinearGradient(0,0,w*.83,Math.max(1,h*.69));
    ambient.addColorStop(0,'#c5e6d4');ambient.addColorStop(.62,'#9bd2c5');ambient.addColorStop(1,'#79b9ad');
@@ -1315,7 +1319,6 @@ const meadow=(()=>{
    board(lo,hi,qStop,qFar,soil,soil,green);
    const edgeProfile=x=>4.8+.08*Math.sin(x*3.1);
    board(lo,hi,x=>edgeProfile(x)-.19,edgeProfile,soil,soil,'#627e4560');
-   trees(2,y-30*u,u);
    boardCuts++;
    const A=TRACK_START-.57,B=TRACK_END+.57,a=Math.max(A,lo),b=Math.min(B,hi);
    const sun=c.createLinearGradient(0,y-48*u,0,y+46*u);
@@ -1341,7 +1344,7 @@ const meadow=(()=>{
     // No downstroke: the road and lawn are at the same level.
    }
    const building=profile.lodgedAt??houseTransition?.stop??nearestBuilding(cameraWorld),market=building!==0;
-    const HOME=market?building:3.15,left=HOME-1.5,right=HOME+1.5,front=1.76,back=3.48,baseY=.001,
+    const HOME=market?building:3.15,left=HOME-1.5,right=HOME+1.5,front=1.76,back=3.48,baseY=.045,
          rimY=1.96,ridgeY=3.03;
    const [homeX]=project(HOME,baseY,front);
    const doorBase=baseY+.03,doorZ=front-.047,doorTop=doorBase+1.70;
@@ -1350,9 +1353,75 @@ const meadow=(()=>{
    const [,lintelY]=project(HOME,rimY,front);
    const [doorX,doorY]=project(HOME,baseY,front-.065);
    const k=(frontRight-frontLeft)/360;
-   houseView={left:frontLeft,floor:frontFloor-6*k,k,ky:(frontFloor-lintelY)/278,doorX,doorY,lintelY};
+   const X0=left+.115,X1=right-.115,Z0=front+.045,Z1=back-.09,Y0=baseY+.038,Y1=rimY-.09;
+   const rectXY=(a,b,c,d,z)=>[[a,d,z],[b,d,z],[b,c,z],[a,c,z]];
+   const rectXZ=(a,b,c,d,y)=>[[a,y,d],[b,y,d],[b,y,c],[a,y,c]];
+   const rectYZ=(a,b,c,d,x)=>[[x,d,b],[x,d,a],[x,c,a],[x,c,b]];
+   const window={l:X0+.32,r:HOME+.15,f:Y0+.71,t:Y0+1.46};
+   const roomMesh={
+    backWall:[
+     rectXY(X0,window.l,Y0,Y1,Z1),rectXY(window.r,X1,Y0,Y1,Z1),
+     rectXY(window.l,window.r,Y0,window.f,Z1),rectXY(window.l,window.r,window.t,Y1,Z1)],
+    leftWall:rectYZ(Z0,Z1,Y0,Y1,X0),rightWall:rectYZ(Z0,Z1,Y0,Y1,X1),
+    floor:rectXZ(X0,X1,Z0,Z1,Y0),ceiling:rectXZ(X0,X1,Z0,Z1,Y1),
+    roof:{
+     left:[[HOME,ridgeY,back+.16],[HOME,ridgeY,front-.2],[left-.16,rimY+.01,front-.2],[left-.16,rimY+.01,back+.16]],
+     right:[[HOME,ridgeY,back+.16],[HOME,ridgeY,front-.2],[right+.16,rimY+.01,front-.2],[right+.16,rimY+.01,back+.16]]
+    }
+   };
+   houseView={left:frontLeft,floor:frontFloor-6*k,k,ky:(frontFloor-lintelY)/278,doorX,doorY,lintelY,
+    floorPoint:at=>project(clamp(HOME-.19+at*.19,X0+.19,X1-.19),Y0,Z0+(Z1-Z0)*.40),
+    roomHost:project(X1-.34,Y0,Z0+(Z1-Z0)*.65)};
+   function paintRoomMesh(){
+    const card=(face,color,grain=.38)=>{poly(color,face.map(v=>project(...v)));if(grain)paperTexture(grain);};
+    const seam=(a,b,color,width=.55)=>{
+     const p=project(...a),q=project(...b);c.save();c.lineWidth=width*u;c.strokeStyle=color;
+     c.beginPath();c.moveTo(p[0],p[1]);c.lineTo(q[0],q[1]);c.stroke();c.restore();
+    };
+    roomParts=['backWall','leftWall','rightWall','floor','ceiling','roof'];
+    const woodZ=Z1-.016;
+    for(const face of roomMesh.backWall)card(face,'#e1c49d',.6);
+    card(rectXY(X0,X1,Y0,Y0+.40,woodZ),'#b49b7c',.41);
+    for(let i=1;i<10;i++){
+     const x=X0+(X1-X0)*i/10;seam([x,Y0,woodZ-.005],[x,Y0+.40,woodZ-.005],'#725a435c');
+    }
+    card(rectXY(X0,X1,Y0+.40,Y0+.455,woodZ-.016),'#caa97d',.54);
+    card(roomMesh.leftWall,'#c7a77d',.45);
+    card(roomMesh.rightWall,'#ad8a67',.52);
+    card(rectYZ(Z0,Z1,Y0,Y0+.40,X0+.005),'#ab9073',.43);
+    card(rectYZ(Z0,Z1,Y0,Y0+.40,X1-.005),'#977c64',.43);
+    card(roomMesh.floor,'#ab7c54',.5);
+    const count=8;
+    for(let i=0;i<count;i++){
+     const a=X0+(X1-X0)*i/count,b=X0+(X1-X0)*(i+1)/count;
+     card(rectXZ(a+.009,b-.009,Z0,Z1,Y0+.002),['#c3976b','#cea376','#bd8f65','#d0a478'][i%4],.5);
+    }
+    card(rectXY(X0,X1,Y0-.065,Y0+.008,Z0),'#9b704e',.55);
+    card(roomMesh.ceiling,'#c4a280',.65);
+    for(let i=1;i<6;i++){
+     const x=X0+(X1-X0)*i/6;seam([x,Y1-.006,Z0],[x,Y1-.006,Z1],'#76553869');
+    }
+    card(rectXY(X0,X1,Y1-.057,Y1+.008,Z0),'#b28c65',.48);
+    // Four trim bars around the wall opening: no opaque glazing.
+    const {l,r,f,t}=window,m=(l+r)/2,n=(f+t)/2,z=Z1-.045;
+    for(const [a,b,d,e] of [[l-.055,l+.043,f-.06,t+.06],[r-.041,r+.058,f-.06,t+.06],
+      [l,r,f-.055,f+.035],[l,r,t-.041,t+.055],[m-.024,m+.026,f,t],[l,r,n-.024,n+.025]])
+     card(rectXY(a,b,d,e,z),'#d2ad7e',.54);
+    card(rectXZ(l-.085,r+.085,Z1-.19,Z1-.01,f-.024),'#e0bf8f',.55);
+    card(rectXY(l-.085,r+.085,f-.058,f-.023,Z1-.19),'#b98c5f',.48);
+   }
    homeVisible=homeX+120*u>0&&homeX-120*u<w;
    const outdoorWeight=clamp((frontWallAlpha-.22)/.78);
+   // Move nearby tree trunks from the parallax layer onto the same lawn
+   // coordinates as the building; allow the complete footprint to stay clear.
+   for(let j=Math.floor(lo/4.2)-1;j<=Math.ceil(hi/4.2)+1;j++){
+    const r=hash(j*23+1597),v=hash(j*57+1210),x=j*4.2+.93+(v-.5)*1.74,z=3.12+hash(j*17+251)*1.15;
+    if(x>=left-.61&&x<=right+.61&&z<=back+.72)continue;
+    const [tx,ty,tk]=project(x,0,z);
+    if(tx<-105||tx>w+105)continue;
+    const type=r<.60?1:r<.81?0:r<.93?2:3;
+    silhouette(art[type],tx,ty,(90+r*29)*u*tk*(type===3?.89:1),2);
+   }
    const signs=[{m:TRACK_START,x:TRACK_START-.57,z:1.38},{m:TRACK_END,x:TRACK_END+.57,z:1.38}];
    // Sort scenery cards behind the building. Footprint clearances use world coordinates.
    const grass=[];
@@ -1415,7 +1484,7 @@ const meadow=(()=>{
     const sideName=cam<left?'left':cam>right?'right':'front';houseSide=sideName;
     // Sun projects the same geometry onto the cut-paper lawn. Each mask is
     // built as a union of wall/roof faces rather than a round proxy shadow.
-    const cast=(x,h,z)=>p(x+(h-baseY)*.57,baseY-.012,z-(h-baseY)*.62);
+    const cast=(x,h,z)=>p(x+h*.57,0,z-h*.62);
     const shade=hull([
      cast(left,baseY,front),cast(right,baseY,front),cast(left,baseY,back),cast(right,baseY,back),
      cast(left-.19,rimY,front-.18),cast(right+.19,rimY,front-.18),
@@ -1423,6 +1492,18 @@ const meadow=(()=>{
      cast(HOME,ridgeY,front-.18),cast(HOME,ridgeY,back+.18)]);
     c.save();c.shadowBlur=4.2*u;c.shadowColor='#46543a48';
     poly('#46543a3d',shade);c.restore();
+    const paper=(points,color,grain)=>{poly(color,points.map(v=>p(...v)));if(grain)paperTexture(grain);};
+    const lx=left-.10,rx=right+.10,fz=front-.105,bz=back+.105;
+    paper(rectXZ(lx-.08,rx+.08,fz-.10,bz+.06,0),'#43462b42',0);
+    // Closed plinth: bottom on the lawn plane, top shared by exterior walls.
+    const walls=[[rectXY(lx,rx,0,baseY,fz),'#9d774f'],
+     [rectYZ(fz,bz,0,baseY,lx),'#8d6b49'],[rectYZ(fz,bz,0,baseY,rx),'#795b40']];
+    for(const [face,col] of walls)paper(face,col,.45);
+    paper(rectXZ(lx,rx,fz,bz,baseY),'#c3a178',.52);
+    const landingY=baseY*.50,landingZ=fz-.26;
+    paper(rectXY(HOME-.62,HOME+.62,0,landingY,landingZ),'#a4825a',.49);
+    paper(rectXZ(HOME-.62,HOME+.62,landingZ,fz+.035,landingY),'#d1b489',.56);
+    groundedHouse=true;
     function skin(points,img,source,light){
      const q=points.map(pp=>p(...pp));poly(light,q);
      if(!img?.naturalWidth||source[2]<=0||source[3]<=0)return;
@@ -1447,7 +1528,7 @@ const meadow=(()=>{
      poly('#8c5e40',fascia.map(v=>p(...v)));
     }
     const wallFace=[[left,rimY,front],[right,rimY,front],[right,baseY,front],[left,baseY,front]];
-    if(frontWallAlpha<.995){paintRoom(c,houseView);drawIndoorProps(c,houseView);}
+    if(frontWallAlpha<.995)paintRoomMesh();
     c.save();c.globalAlpha=frontWallAlpha;
     skin(wallFace,wall,sheet,'#ead5ac');
     item(win,left+.22,.87,front-.035,.55,.51);item(win,right-.81,.87,front-.035,.55,.51);
@@ -1465,8 +1546,7 @@ const meadow=(()=>{
      skin([[hinge,doorTop,doorZ],[edgeX,doorTop,edgeZ],[edgeX,doorBase,edgeZ],[hinge,doorBase,doorZ]],door,flat(door),'#a3724b');
      c.restore();
     }
-    const side=cam<HOME?left-.16:right+.16;
-    skin([[HOME,ridgeY,back+.16],[HOME,ridgeY,front-.2],[side,rimY+.01,front-.2],[side,rimY+.01,back+.16]],roof,rafters,'#9f6548');
+    skin(cam<HOME?roomMesh.roof.left:roomMesh.roof.right,roof,rafters,'#9f6548');
     const RF=front-.24;
     const triangle=[p(left-.18,rimY,RF),p(HOME,ridgeY,RF),p(right+.18,rimY,RF)];
     c.save();
@@ -1477,7 +1557,6 @@ const meadow=(()=>{
     // Tiny thickness along each roof edge.
     poly('#e8aa76',[triangle[0],triangle[1],p(HOME,ridgeY-.043,RF-.015),p(left-.18,rimY-.055,RF-.015)]);
     poly('#966143',[triangle[0],triangle[2],p(right+.18,rimY-.082,RF),p(left-.18,rimY-.082,RF)]);
-    poly('#b89e70',[p(left-.10,baseY,front-.19),p(right+.1,baseY,front-.19),p(right+.1,baseY-.07,front-.39),p(left-.1,baseY-.07,front-.39)]);
      if(market&&frontWallAlpha>.1){
       const board=[[HOME-.75,2.26,RF-.03],[HOME+.78,2.24,RF-.03],[HOME+.76,1.91,RF-.03],[HOME-.72,1.90,RF-.03]].map(v=>p(...v));
       poly('#324f46',board);const [sx,sy]=p(HOME,2.065,RF-.035);
@@ -1492,7 +1571,7 @@ const meadow=(()=>{
 
   }
  }
- return {draw,invalidate:()=>{prev=null;},snapshot:()=>({ready:ready(),trees:art.length,decor:3,layers:layers.slice(),ground,redraws,shadowCards,seams,groundedProps,layerEdges,homeVisible,houseSide,houseAt:3.15,houseParts:cottageParts.length,houseReady:composedHome,doorRatio:79/133,boardCuts,roadDepth:0,backdropSheets:3,worldStable:true,sceneRatio:sceneDpr,propCards:props?.length??0,litCards,assetProps:props.length,sceneOutline:0,projectedFaces,perspectiveRatio,foregroundCards,projectedObjects,landmarkSigns})};
+ return {draw,invalidate:()=>{prev=null;},snapshot:()=>({ready:ready(),trees:art.length,decor:3,layers:layers.slice(),ground,redraws,shadowCards,seams,groundedProps,layerEdges,homeVisible,houseSide,houseAt:3.15,houseParts:cottageParts.length,houseReady:composedHome,doorRatio:79/133,boardCuts,roadDepth:0,backdropSheets:3,worldStable:true,sceneRatio:sceneDpr,propCards:props?.length??0,litCards,assetProps:props.length,sceneOutline:0,projectedFaces,perspectiveRatio,foregroundCards,projectedObjects,landmarkSigns,groundedHouse,roomParts:roomParts.slice()})};
 })();
 
 // The face is penned like the player: low uneven brows, offset eyes, one
@@ -1727,7 +1806,7 @@ function playTalkCue(){
 let deathBuffer=null,deathCueCount=0,lastDeathCue=-Infinity;
 let inside=profile.lodgedAt!==null,houseTransition=null,talkPage=-1;
 let roomPos=0,roomScroll=0,roomFrom=0,roomAt=-Infinity;
-let doorOpen=inside?1:0,doorLeafAlpha=inside?0:1,frontWallAlpha=inside?0:1,houseActor=null,houseView=null,roomStamp=null,roomStampHasGrain=false;
+let doorOpen=inside?1:0,doorLeafAlpha=inside?0:1,frontWallAlpha=inside?0:1,houseActor=null,houseView=null;
 let homeCamera={zoom:1,x:0,y:0},homeCamKey='';
 const screenHomeX=x=>x*homeCamera.zoom+homeCamera.x;
 const screenHomeY=y=>y*homeCamera.zoom+homeCamera.y;
@@ -1825,13 +1904,12 @@ function walkThroughDoor(now,outdoorFloor,outdoorHeight){
  if(!houseTransition){houseActor=null;return;}
  const {at,dest,from}=houseTransition,t=clamp((now-at)/HOUSE_DURATION);
  const p=dest?t:1-t;
- const {k,floor,doorX,doorY}=roomLayout();
- const roomFoot=floor-2*k;
+ const {k,doorX,doorY}=roomLayout();
  // First approach the outside of the threshold, then move in depth into
  // the same house. The exit traces the same path back to the trail.
  const approach=easeHouse(p/.61),enter=easeHouse((p-.61)/.39);
  const startY=outdoorFloor-.14;
- const stopX=roomX(dest?0:from);
+ const [stopX,roomFoot]=roomFloorPoint(dest?0:from);
  houseActor={x:screenHomeX(lerp(lerp(trailAnchor(),doorX,approach),stopX,enter)),
   y:screenHomeY(lerp(lerp(startY,doorY+3*k,approach),roomFoot,enter)),
   height:outdoorHeight,
@@ -1885,140 +1963,6 @@ for(const [id,button] of Object.entries(skillButtons))button.addEventListener('c
 });
 shopClose.addEventListener('click',()=>{playTalkCue();setTalk(false);talkHome.focus({preventScroll:true});});
 window.addEventListener('keydown',e=>{if(e.key==='Escape'&&talkPage>=0)setTalk(false);});
-function paintRoom(out,layout){
- const hasGrain=!!oakFiber.naturalWidth;
- const stamp=()=>out.drawImage(roomStamp,layout.left,layout.floor-303*layout.ky,360*layout.k,346*layout.ky);
- if(roomStamp&&roomStampHasGrain===hasGrain){stamp();return;}
- roomStampHasGrain=hasGrain;
- roomStamp=document.createElement('canvas');roomStamp.width=720;roomStamp.height=692;
- const c=roomStamp.getContext('2d');c.setTransform(2,0,0,2,0,606);
- const fiber=hasGrain?c.createPattern(oakFiber,'repeat'):null;
- if(fiber)fiber.setTransform(new DOMMatrix().scale(.52));
- const sheet=(shape,color,depth=0,texture=.64)=>{
-  const p=new Path2D(shape);
-  if(depth){
-   c.save();c.translate(.68*depth,depth);c.fillStyle='#4b33294b';c.fill(p);c.restore();
-   c.save();c.translate(.12*depth,.39*depth);c.fillStyle='#f4dfb2aa';c.fill(p);c.restore();
-  }
-  c.fillStyle=color;c.fill(p);
-  if(fiber&&texture){
-   c.save();c.clip(p);c.globalCompositeOperation='soft-light';c.globalAlpha=texture;
-   c.fillStyle=fiber;c.fillRect(-15,-312,395,371);c.restore();
-  }
- };
- const rule=(shape,ink,wide=1)=>{
-  c.save();c.strokeStyle=ink;c.lineWidth=wide;c.lineCap='round';c.lineJoin='round';c.stroke(new Path2D(shape));c.restore();
- };
- const paper=c.createLinearGradient(12,-283,318,-26);
- paper.addColorStop(0,'#f5e8c5');paper.addColorStop(.55,'#e7cfaa');paper.addColorStop(1,'#c9a886');
- sheet('M4 -279 L14 -298 Q104 -300 183 -297 L346 -299 L357 -277 L355 34 L5 38 Z','#806348',4);
- sheet('M19 -277 L342 -279 L346 -26 L16 -24 Z',paper,2,.87);
- // Bottom row is a frieze of overlapping pieces, not a printed pattern.
- sheet('M24 -93 Q191 -91 337 -94 L346 -24 L16 -23 Z','#b6a084',1,.72);
- for(let j=0;j<10;j++){
-  const x=27+j*31;
-  sheet('M'+x+' -91 L'+(x+29)+' -91 L'+(x+29)+' -27 L'+x+' -26 Z',j%2?'#b5a28a':'#c0ae92',1,.63);
- }
- sheet('M23 -97 Q179 -94 338 -98 L340 -90 Q199 -86 22 -88 Z','#d9bd8d',2,.8);
- sheet('M18 -280 L341 -281 L330 -267 L30 -267 Z','#cfa77e',2);
- sheet('M17 -280 L30 -268 L30 -22 L15 -22 Z','#b89c79',2);
- sheet('M342 -280 L329 -267 L329 -21 L346 -23 Z','#9e775b',2);
- // Frame only. Punch real holes in the card so the world behind shows up.
- sheet('M67 -229 L227 -233 Q229 -190 229 -136 L65 -133 Z','#9a6e4e',4);
- sheet('M72 -225 L223 -227 L225 -140 L70 -138 Z','#d4b086',2,.8);
- c.save();c.globalCompositeOperation='destination-out';c.fillStyle='#fff';
- c.fill(new Path2D('M77 -220 L147 -221 L146 -187 L76 -186 Z M154 -221 L218 -223 L219 -188 L154 -187 Z M76 -180 L146 -181 L146 -145 L76 -145 Z M153 -181 L219 -182 L220 -145 L153 -145 Z'));
- c.restore();
- sheet('M147 -222 L154 -223 L153 -144 L146 -144 Z M75 -187 L220 -189 L220 -182 L75 -180 Z','#d6b58b',0,.78);
- rule('M149 -220 L148 -146 M78 -186 L217 -188','#eacf9f',.85);
- sheet('M63 -141 L225 -143 L235 -135 L226 -130 L62 -130 Z','#e6cb9d',3,.85);
- // Layered sheets of floor catches the window light.
- sheet('M17 -23 L344 -25 L358 43 L4 43 Z','#b98761',3,.87);
- for(let j=0;j<8;j++){
-  const x=17+j*41;
-  sheet('M'+x+' -24 L'+(x+40)+' -24 L'+(x+39+(j-3)*3)+' 42 L'+(x+(j-3)*3)+' 42 Z',j%2?'#bb8d6b':'#c89b74',1,.82);
- }
- sheet('M80 -21 L176 -21 L211 31 L104 34 Z','#fae9b648',0,0);
- sheet('M36 5 Q146 -1 221 4 L236 30 Q140 43 29 33 Z','#7c7868',3);
- sheet('M39 6 Q145 0 216 5 L228 28 Q144 39 34 31 Z','#a6a488',0,.92);
- rule('M43 10 Q150 4 217 9 L222 25 Q136 34 40 27 Z','#d6c7a2',1.4);
- stamp();
-}
-// Each furnishing is an independent cut-paper card with its own ground anchor.
-// Moving a furnishing changes only its instance; the room shell has no furniture baked in.
-const indoorProps=[
- {id:'table',x:244,y:-15,w:140,h:84,shadow:[49,9,3]},
- {id:'snacks',x:212,y:-75,w:52,h:22,shadow:[20,2.5,1]},
- {id:'juice',x:266,y:-79,w:25,h:46,shadow:[9,2.7,1.2]}
-];
-const propFactories={
- // Kept as an optional freestanding prop, not placed in this room.
- sofa:(paper,ink)=>{
-  paper('M-55 -20 H-46 L-48 -2 L-56 -1 Z M47 -18 H56 L58 -2 L49 -1 Z','#80654c',1.3);
-  paper('M-57 -47 Q-55 -69 -46 -69 L45 -71 Q57 -70 57 -55 L61 -17 L-61 -15 Z','#718772',2.3,.76);
-  paper('M-49 -46 L-51 -61 Q-49 -66 -44 -66 L-5 -66 L-4 -37 Z M1 -65 L43 -67 Q49 -65 49 -58 L50 -37 L1 -36 Z','#94a78a',1.35,.78);
-  paper('M-55 -41 L49 -43 L61 -34 L56 -22 L-55 -20 Z','#aeb79b',1.55);
-  paper('M-62 -43 Q-55 -48 -50 -42 L-50 -23 L-57 -18 L-63 -24 Z M51 -44 Q58 -49 63 -44 L64 -24 L57 -18 L51 -23 Z','#8da487',1.6);
-  ink('M1 -42 L3 -31','#687f6c',1);
- },
- table:(paper,ink)=>{
-  paper('M-53 -62 L-39 -63 L-41 -14 L-47 -6 L-54 -8 Z M39 -64 L49 -64 L54 -16 L48 -8 L43 -12 Z','#926643',1.8);
-  paper('M-49 -50 L-37 -54 L-42 -1 L-52 0 Z M50 -53 L60 -55 L65 -2 L55 -1 Z','#af794d',2);
-  paper('M-61 -72 L44 -76 L64 -57 L-50 -53 Z','#b57f50',3);
-  paper('M-59 -73 L42 -77 L63 -58 L-50 -54 Z','#cf9e69',1.5,.86);
-  paper('M-50 -54 L63 -58 L62 -48 L-50 -44 Z','#915f40',2.1);
-  ink('M-44 -56 L58 -60 M-39 -52 L52 -56','#e5bd89',1.3);
- },
- snacks:(paper,ink)=>{
-  paper('M-24 -6 Q-17 -16 3 -17 Q22 -18 24 -9 Q25 -2 6 0 Q-19 1 -24 -6 Z','#a89878',1.8);
-  paper('M-22 -7 Q-11 -17 9 -16 Q25 -16 23 -8 Q22 -1 5 -2 Q-14 0 -22 -7 Z','#eee1b9',1.1,.72);
-  paper('M-16 -11 Q-12 -17 -7 -14 Q0 -10 -6 -8 Q-13 -5 -16 -11 Z','#c78c4d',1.4);
-  paper('M-4 -8 Q-3 -15 4 -15 Q12 -13 10 -8 Q8 -4 1 -4 Z','#ad7644',1.4);
-  paper('M8 -12 L12 -17 Q19 -17 21 -13 Q22 -8 17 -7 Q10 -7 8 -12 Z','#d3a05a',1.4);
-  ink('M-11 -12 l1 1 M-7 -10 l1 -1 M1 -11 l1 1 M5 -9 l1 1 M15 -13 l1 1 M18 -11 l1 1','#81553b',1.4);
- },
- juice:(paper,ink)=>{
-  paper('M-3 -29 L-1 -39 L5 -40 L5 -38 L1 -37 L-1 -28 Z','#9e574a',.85);
-  paper('M-9 -28 L9 -28 L6 -2 Q0 1 -6 -2 Z','#8e5637',1.3);
-  paper('M-8 -22 L8 -23 L7 -12 L-7 -11 Z','#b9624a',1,.77);
-  ink('M-5 -17 Q-1 -15 2 -17 L5 -17','#f1cf9a',1.55);
-  paper('M-10 -28 Q0 -31 10 -28 L10 -25 L-10 -25 Z','#eed9a6',.85,.83);
-  ink('M-6 -24 L-5 -9','#f4d39a8c',.8);
- }
-};
-function bakeIndoorProp(prop,hasGrain){
- const card=document.createElement('canvas');card.width=prop.w*3;card.height=prop.h*3;
- const c=card.getContext('2d');c.setTransform(3,0,0,3,card.width*.5,card.height-6);
- const grain=hasGrain?c.createPattern(oakFiber,'repeat'):null;
- if(grain)grain.setTransform(new DOMMatrix().scale(.49));
- const paper=(shape,base,thickness=1,rough=.7)=>{
-  const face=new Path2D(shape);
-  c.save();c.translate(thickness*.64,thickness*.88);c.fillStyle='#5d422d77';c.fill(face);c.restore();
-  c.save();c.translate(0,thickness*.41);c.fillStyle='#e2c594';c.fill(face);c.restore();
-  c.fillStyle=base;c.fill(face);
-  if(grain){
-   c.save();c.clip(face);c.globalAlpha=rough;c.globalCompositeOperation='soft-light';c.fillStyle=grain;
-   c.fillRect(-prop.w,-prop.h-5,prop.w*2,prop.h+17);c.restore();
-  }
- };
- const ink=(shape,color,width)=>{
-  c.save();c.strokeStyle=color;c.lineWidth=width;c.lineCap='round';c.stroke(new Path2D(shape));c.restore();
- };
- propFactories[prop.id](paper,ink);
- prop.card=card;prop.hasGrain=hasGrain;
-}
-function drawIndoorProps(out,layout){
- const hasGrain=!!oakFiber.naturalWidth;
- for(const prop of indoorProps){
-  if(!prop.card||prop.hasGrain!==hasGrain)bakeIndoorProp(prop,hasGrain);
-  const x=layout.left+prop.x*layout.k,y=layout.floor+prop.y*layout.ky;
-  const [sx,sy,offset]=prop.shadow;
-  out.save();out.fillStyle='#52382456';out.beginPath();
-  out.ellipse(x+offset*layout.k,y+.8*layout.ky,sx*layout.k,sy*layout.ky,-.04,0,TAU);
-  out.fill();out.restore();
-  out.drawImage(prop.card,x-prop.w*layout.k*.5,y-(prop.h-2)*layout.ky,prop.w*layout.k,prop.h*layout.ky);
- }
-}
 let brotherView=null,brotherHint=null;
 function drawBrother(playerHeight){
  brotherView=brotherHint=null;
@@ -2028,7 +1972,7 @@ function drawBrother(playerHeight){
  const merchant=(profile.lodgedAt??houseTransition?.stop)>0;
  const height=playerHeight*(merchant?.78:.5),f=bakedPose(TO_RIGHT,-1,0,false,0,-1,-1,actorTile()*760/playerHeight);
  const sc=height/(760*POSE_SCALE*homeCamera.zoom);
- const x=left+315*k,y=floor-2*ky;
+ const [x,y]=roomLayout().roomHost??[left+315*k,floor-2*ky];
  const dx=-f.soleX*sc,dy=-f.soleY*sc,dw=f.pose.width*sc,dh=f.pose.height*sc;
  const alpha=clamp((.84-frontWallAlpha)/.54);
  pen.save();pen.translate(x,y);
@@ -2183,8 +2127,7 @@ function render(realNow){
  if(trailActors>0){
   pen.save();pen.globalAlpha=trailActors;paintTornEnemies(now,floor+2,T,s);paintGroundCoins(now,floor,T,cx);pen.restore();
  }
- const room=roomLayout();
- floorLine=houseActor?.y??(inside?screenHomeY(room.floor-2*room.k):floor-.14);
+ floorLine=houseActor?.y??(inside?screenHomeY(roomFloorPoint()[1]):floor-.14);
  if(!deathState||deathState.relocated||!deathState.fallen){drawPaper(now,floorLine,outdoorHeight,houseActor);castPlayer();}
  else paperPen.clearRect(0,0,w,h);
  drawBrother(outdoorHeight);
