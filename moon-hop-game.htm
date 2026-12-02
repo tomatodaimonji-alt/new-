@@ -49,7 +49,7 @@
 .remedy-list button span{grid-column:1;font-weight:500;font-size:11px}
 .remedy-list button small{opacity:.77}
 .remedy-list button b{grid-column:2;grid-row:1/3;align-self:center;color:#bcefff}
-.remedy-list button:disabled{opacity:.57}
+.remedy-list button[hidden]{display:none}.remedy-list button:disabled{opacity:.57}
 .home-talk .shop-hint{min-height:0;font-size:10px;margin:5px 0}
 .area-badge[hidden]{display:none}
 .death-shade{position:absolute;inset:0;z-index:12;background:#11120e;opacity:0;pointer-events:none}
@@ -73,25 +73,36 @@
 
 .home-bubble{white-space:nowrap;width:max-content}
 .home-action-row{position:absolute;z-index:5;left:50%;bottom:calc(30% + max(12px,env(safe-area-inset-bottom)) + 9px);transform:translateX(-50%);width:calc(100% - 24px);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;pointer-events:none}
-.home-action-row .home-bubble{position:relative;grid-column:2;grid-row:1;width:100%;min-width:0;padding-inline:6px;transform:none;pointer-events:auto}
+.home-action-slot{min-width:0;min-height:39px;display:flex;border:1px solid #f6e6bc91;border-radius:12px;background:#2c33245c;box-shadow:0 2px 7px #43321e35}
+.home-action-row .home-bubble{position:relative;flex:1;width:100%;min-width:0;min-height:37px;padding:4px 5px;transform:none;pointer-events:auto;border:0;border-radius:11px;box-shadow:none;background:#2c332497;font-size:clamp(11px,3.6vw,14px)}
+.home-action-row #autoSkill[aria-pressed=true]{background:#416349;color:#f3ffcb}
 .home-action-row .home-bubble::after{display:none}
 .stage [data-direction],.pads [data-direction]{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.home-talk{max-height:calc(68% - 60px);overflow:auto}
+.skill-stats{font-size:clamp(9px,2.65vw,12px);margin:1px 0;color:#ffe6aa}
+#skillStats[hidden],#remedyRows[hidden]{display:none}
 #canvas,#actors,#foreground{transform-origin:0 0}
 </style></head><body>
 <main class="cabinet" aria-label="月あかりの小道">
-<section class="stage" aria-label="紙の草原"><canvas id="canvas" aria-hidden="true"></canvas><canvas id="actors" aria-hidden="true"></canvas><canvas id="paper" aria-hidden="true"></canvas><canvas id="foreground" aria-hidden="true"></canvas><button class="tap-zone" aria-label="左向きに切り替える" data-direction="-1"></button><button class="tap-zone right" aria-label="右向きに切り替える" data-direction="1"></button></section>
-<nav class="home-action-row" aria-label="家の操作">
- <button id="exitHome" class="home-bubble" hidden>出る</button>
+<section class="stage" aria-label="紙の草原"><canvas id="canvas" aria-hidden="true"></canvas><canvas id="actors" aria-hidden="true"></canvas><canvas id="paper" aria-hidden="true"></canvas><canvas id="foreground" aria-hidden="true"></canvas><button class="tap-zone" aria-label="左へ移動・攻撃" data-direction="-1"></button><button class="tap-zone right" aria-label="右へ移動・攻撃" data-direction="1"></button></section>
+<nav class="home-action-row" aria-label="アクション">
+ <div class="home-action-slot" aria-hidden="true"></div>
+ <div class="home-action-slot"><button id="exitHome" class="home-bubble" hidden>出る</button></div>
+ <div class="home-action-slot"><button id="autoSkill" class="home-bubble" aria-pressed="false" hidden>オート OFF</button></div>
 </nav>
 <button id="talkHome" class="home-bubble" hidden>話す</button>
 <section id="homeTalk" class="home-talk" role="dialog" aria-modal="true" aria-label="弟" hidden>
- <header>弟の店 <span class="shop-gems">月片 <b id="shopGems">0</b></span></header>
+ <header><span id="shopTitle">弟の店</span> <span class="shop-gems">硬貨 <b id="shopCoins">0</b></span></header>
  <p id="homeLine" aria-live="polite"></p>
- <div class="remedy-list">
+ <div class="remedy-list" id="remedyRows">
   <button type="button" id="buyHP"><strong>HP増強剤</strong><span>最大HP ＋5% <small id="hpRemedyCount">0 / 99</small></span><b id="hpRemedyPrice"></b></button>
   <button type="button" id="buyAttack"><strong>攻撃増強剤</strong><span>攻撃 ＋5% <small id="attackRemedyCount">0 / 99</small></span><b id="attackRemedyPrice"></b></button>
  </div>
- <p class="shop-hint">タバシン硬貨6枚でHPと攻撃が上がる。帰ってきても強化は残るよ。</p>
+ <div class="remedy-list">
+ <button type="button" id="buyAuto" hidden><strong>オート</strong><span>自動移動・自動攻撃を切り替える</span><b id="autoPrice"></b></button>
+ <button type="button" id="buyCrit" hidden><strong>クリティカル</strong><span>会心率 ＋5ポイント／Lv、会心ダメージ1.5倍</span><b id="critPrice"></b></button>
+ <button type="button" id="buyHaste" hidden><strong>攻撃速度アップ</strong><span>攻撃速度 ＋8%／Lv</span><b id="hastePrice"></b></button>
+</div>
  <footer><button type="button" id="homeDismiss">閉じる</button></footer>
 </section>
 <div class="device-bar">
@@ -124,10 +135,10 @@
 <div class="pads">
  <section class="panel status" id="playerStatus" aria-label="プレイヤーステータス">
   <header><p class="status-tag">ステータス</p><h1>プレイヤー</h1></header>
-  <dl class="player-stats"><div class="health"><dt>HP</dt><dd id="playerHP">50 / 50</dd></div><div><dt>攻撃</dt><dd id="playerAttack">1</dd></div></dl><div class="status-meter" aria-hidden="true"><i id="hpFill"></i></div><p class="fight-count">撃破 <span id="defeated">0</span> ・ 歩数 <span id="steps">0</span> ・ 強化 <span id="coinBoost">0</span></p><button class="panel-tap" aria-label="左向きに切り替える" data-direction="-1"></button>
+  <dl class="player-stats"><div class="health"><dt>HP</dt><dd id="playerHP">50 / 50</dd></div><div><dt>攻撃</dt><dd id="playerAttack">1</dd></div></dl><p id="skillStats" class="skill-stats" hidden></p><div class="status-meter" aria-hidden="true"><i id="hpFill"></i></div><p class="fight-count">撃破 <span id="defeated">0</span> ・ 歩数 <span id="steps">0</span> ・ 強化 <span id="coinBoost">0</span></p><button class="panel-tap" aria-label="左へ移動・攻撃" data-direction="-1"></button>
  </section>
- <section class="panel" id="reserve"><button class="panel-tap" aria-label="右向きに切り替える" data-direction="1"></button></section>
-</div><p class="sr">屋外では自動で移動し、敵を攻撃します。画面の左右をタップして進む向きを切り替えます。家では弟の店で永続強化を買えます。</p>
+ <section class="panel" id="reserve"><button class="panel-tap" aria-label="右へ移動・攻撃" data-direction="1"></button></section>
+</div><p class="sr">画面の左右を押して移動・攻撃します。スキルショップでオートを覚えると切り替えられます。</p>
 <div id="deathShade" class="death-shade" aria-hidden="true"></div>
 <div id="resetDialog" class="reset-dialog" role="alertdialog" aria-modal="true" aria-labelledby="resetTitle" aria-describedby="resetDescription" hidden>
  <section class="reset-card">
@@ -173,42 +184,62 @@ const paperReady=()=>Boolean(TO_LEFT.naturalWidth&&TO_RIGHT.naturalWidth);
 let gaitFrame=4,limbSwing=0;
 const steps=document.querySelector('#steps'),defeats=document.querySelector('#defeated');
 const PAPER_TURN=168;
-const MAX_PURCHASES=99,REMEDY_RATE=.05,COINS_PER_BOOST=6,MAX_VALUE=999999999999;
+const MAX_PURCHASES=99,REMEDY_RATE=.05,XP_PER_LEVEL=6,MAX_VALUE=999999999999;
+const TRACK_START=0,TRACK_END=100,HOME_TILE=3,SHOP_INTERVAL=100;
+const shopStops=Array.from({length:Math.floor(TRACK_END/SHOP_INTERVAL)},(_,i)=>(i+1)*SHOP_INTERVAL);
 const distanceRewards=[0,1,3,6,10];
 const intSave=(n,max=MAX_VALUE)=>Number.isSafeInteger(n)&&n>=0?Math.min(max,n):0;
+const skills={
+ auto:{key:'autoLearned',cost:12,max:1},
+ crit:{key:'critRank',cost:16,max:8},
+ haste:{key:'hasteRank',cost:16,max:8}
+};
 function readAdventure(data){
- const old=data?.version!==2;
+ const old=data?.version!==2&&data?.version!==3;
  const phase=!old&&data.phase==='road'?'road':'home';
- return {version:2,phase,
+ const pos=phase==='road'?intSave(data.pos,TRACK_END):HOME_TILE;
+ const lodge=data?.lodgedAt;
+ const lodgedAt=phase==='home'?0:lodge===0&&pos===HOME_TILE?0:shopStops.includes(lodge)&&lodge===pos&&(lodge!==SHOP_INTERVAL||data.bossCleared)?lodge:null;
+ const carried=old?intSave(data?.coins):intSave(data.starterCoins);
+ const xp=(old?0:intSave(data.version===2?data.wallet:data.levelXP,XP_PER_LEVEL-1))+carried;
+ return {version:3,phase,pos,lodgedAt,
   legacyEarned:intSave(old?data?.earned:data.legacyEarned),
-  starterCoins:intSave(old?data?.coins:data.starterCoins),
-  wallet:intSave(data?.wallet,COINS_PER_BOOST-1),
-  runLevel:intSave(data?.runLevel),
+  wallet:Math.min(MAX_VALUE,intSave(data?.wallet)+carried),levelXP:xp%XP_PER_LEVEL,
+  runLevel:Math.min(MAX_VALUE,intSave(data?.runLevel)+Math.floor(xp/XP_PER_LEVEL)),
   gems:intSave(data?.gems),hpBought:intSave(data?.hpBought,MAX_PURCHASES),
-  attackBought:intSave(data?.attackBought,MAX_PURCHASES),frontier:intSave(data?.frontier,100),
-  runBest:phase==='road'?intSave(data.runBest,100):0,pos:phase==='road'?intSave(data.pos,100):3,
+  attackBought:intSave(data?.attackBought,MAX_PURCHASES),frontier:intSave(data?.frontier,TRACK_END),
+  runBest:phase==='road'?Math.max(pos,intSave(data.runBest,TRACK_END)):0,
   life:phase==='road'&&Number.isFinite(data.life)?Math.max(0,data.life):null,
   bossCleared:phase==='road'&&data.bossCleared===true,
-  kills:phase==='road'?intSave(data.kills):0,lastDistance:intSave(data?.lastDistance,100),lastGems:intSave(data?.lastGems,10)
+  kills:phase==='road'?intSave(data.kills):0,lastDistance:intSave(data?.lastDistance,TRACK_END),lastGems:intSave(data?.lastGems),
+  autoLearned:data?.autoLearned===true,autoOn:data?.autoLearned===true&&data?.autoOn===true,
+  critRank:intSave(data?.critRank,skills.crit.max),hasteRank:intSave(data?.hasteRank,skills.haste.max)
  };
 }
 function addRunCoins(p,amount){
- if(p.phase!=='road')return 0;
- const total=p.wallet+amount,levels=Math.floor(total/COINS_PER_BOOST);
- p.wallet=total%COINS_PER_BOOST;p.runLevel=Math.min(MAX_VALUE,p.runLevel+levels);
- return levels;
+ if(p.phase!=='road')return;
+ p.wallet=Math.min(MAX_VALUE,p.wallet+amount);
+ const total=p.levelXP+amount;
+ p.levelXP=total%XP_PER_LEVEL;
+ p.runLevel=Math.min(MAX_VALUE,p.runLevel+Math.floor(total/XP_PER_LEVEL));
+}
+function buySkill(p,id,stop){
+ const skill=skills[id];
+ if(!skill||!shopStops.includes(stop)||(id==='auto'&&stop!==SHOP_INTERVAL))return false;
+ const rank=Number(p[skill.key]),price=skill.cost+rank*8;
+ if(rank>=skill.max||p.wallet<price)return false;
+ p.wallet-=price;p[skill.key]=id==='auto'?true:rank+1;
+ return true;
 }
 function beginAdventure(p){
- const funds=p.starterCoins;p.starterCoins=0;
- Object.assign(p,{phase:'road',pos:3,runBest:3,life:null,bossCleared:false,kills:0,lastDistance:0,lastGems:0});
- addRunCoins(p,funds);
+ Object.assign(p,{phase:'road',pos:HOME_TILE,lodgedAt:null,runBest:HOME_TILE,life:null,bossCleared:false,kills:0,lastDistance:0,lastGems:0});
 }
 function endAdventure(p,reached){
  if(p.phase!=='road')return 0;
- const distance=Math.max(p.runBest,intSave(reached,100)),sector=Math.floor(distance/25);
+ const distance=Math.max(p.runBest,intSave(reached,TRACK_END)),sector=Math.floor(distance/25);
  const threshold=Math.max(1,Math.floor(p.frontier/25)-1);
- const payout=sector>=threshold?(distanceRewards[sector]??0):0;
- Object.assign(p,{phase:'home',pos:3,runBest:0,life:null,bossCleared:false,kills:0,
+ const payout=sector>=threshold?(distanceRewards[sector]??(sector*3)):0;
+ Object.assign(p,{phase:'home',pos:HOME_TILE,lodgedAt:0,runBest:0,life:null,bossCleared:false,kills:0,
   frontier:Math.max(p.frontier,distance),lastDistance:distance,lastGems:payout,
   gems:Math.min(MAX_VALUE,p.gems+payout)});
  return payout;
@@ -216,7 +247,7 @@ function endAdventure(p,reached){
 function remedyPrice(n){return 2+n+Math.floor(n*n/18);}
 function buyRemedy(p,kind){
  const key=kind==='hp'?'hpBought':kind==='attack'?'attackBought':null;
- if(!key||p.phase!=='home'||p[key]>=MAX_PURCHASES)return false;
+ if(!key||p.lodgedAt!==0||p[key]>=MAX_PURCHASES)return false;
  const price=remedyPrice(p[key]);if(p.gems<price)return false;
  p.gems-=price;p[key]++;return true;
 }
@@ -236,9 +267,13 @@ defeated=profile.kills;
 function refreshStats(){
  hpText.textContent=hp+' / '+maxHP;attackText.textContent=attack;
  hpFill.style.width=100*(hp/maxHP)+'%';
- coinText.textContent=String(profile.wallet+(profile.phase==='home'?profile.starterCoins:0));
+ coinText.textContent=String(profile.wallet);
  gemText.textContent=String(profile.gems);defeats.textContent=defeated;
  document.querySelector('#coinBoost').textContent=profile.runLevel;
+ const stats=document.querySelector('#skillStats'),labels=[];
+ if(profile.critRank)labels.push('会心 '+profile.critRank*5+'%');
+ if(profile.hasteRank)labels.push('攻速 ＋'+profile.hasteRank*8+'%');
+ stats.textContent=labels.join(' ・ ');stats.hidden=!labels.length;
 }
 function updateBuild(healAll=false){
  const previous=maxHP;maxHP=maxHealth();attack=attackPower();
@@ -488,7 +523,7 @@ function drawPaper(now,foot,height,transfer=null){
 
 function resize(){const r=canvas.getBoundingClientRect();w=r.width;h=r.height;dpr=Math.min(2,devicePixelRatio||1);const nw=Math.round(w*dpr),nh=Math.round(h*dpr);sceneDpr=Math.min(1.35,dpr);const sw=Math.round(w*sceneDpr),sh=Math.round(h*sceneDpr);if(canvas.width!==sw||canvas.height!==sh){canvas.width=sw;canvas.height=sh;}if(actorCanvas.width!==nw||actorCanvas.height!==nh){actorCanvas.width=nw;actorCanvas.height=nh;}pen.setTransform(dpr,0,0,dpr,0,0);scenePen.setTransform(sceneDpr,0,0,sceneDpr,0,0);if(frontCanvas.width!==sw||frontCanvas.height!==sh){frontCanvas.width=sw;frontCanvas.height=sh;}frontPen.setTransform(sceneDpr,0,0,sceneDpr,0,0);if(paperCanvas.width!==nw||paperCanvas.height!==nh){paperCanvas.width=nw;paperCanvas.height=nh;}paperPen.setTransform(dpr,0,0,dpr,0,0)}
 new ResizeObserver(resize).observe(canvas);
-const TRACK_START=0,TRACK_END=100,BOSS_HP=80;
+const BOSS_HP=80;
 const species={
  slime:{hp:9,size:1,kind:'slime',power:3,wind:370,repeat:850},
  bug:{hp:7,size:.9,kind:'bug',power:4,wind:345,repeat:675},
@@ -507,7 +542,7 @@ const packs=[
  ['slime','slime','bug','bug','rock','rock'],
  ['bug','bug','rock','rock','vine','vine']
 ];
-const boss={id:24,kind:'boss',at:TRACK_END,hp:BOSS_HP,respawn:Infinity},enemies=[boss],atTile=new Map([[boss.at,boss]]);
+const boss={id:24,kind:'boss',at:SHOP_INTERVAL,hp:BOSS_HP,respawn:Infinity},enemies=[boss],atTile=new Map([[boss.at,boss]]);
 const roll=points=>points[(Math.random()*points.length)|0];
 function spawnOptions(section,avoidNear=null,avoidTile=null){
  const start=Math.max(5,section*25),end=Math.min(TRACK_END-1,(section+1)*25-1),slots=[];
@@ -533,7 +568,7 @@ function resetEncounters(cleared=false,avoidTile=null){
 resetEncounters(profile.bossCleared,pos);
 const metres=document.querySelector('#metres'),trailClear=document.querySelector('#trailClear');
 const sceneUnit=()=>clamp(Math.min(h/402,w/364*1.12),.55,1.38);
-function tile(){return clamp(45.4*sceneUnit(),30,61)}
+function tile(){return clamp(50.8*sceneUnit(),34,68)}
 let respawnCheck=0;
 function refreshEnemies(now){
  if(inside||houseTransition||now<respawnCheck)return;
@@ -590,9 +625,9 @@ function advanceDeath(now){
   for(const e of enemies){e.strike=null;e.lastSwing=-Infinity;}
   damagePops.length=0;
   for(let i=tornEnemies.length-1;i>=0;i--)if(tornEnemies[i].kind==='player')tornEnemies.splice(i,1);
-  direction=fromDirection=autoDir=1;hopAt=turnAt=readyAt=lastImpact=bumpAt=lastHurt=-Infinity;
-  inside=true;doorOpen=1;doorLeafAlpha=0;frontWallAlpha=0;
-  roomPos=roomScroll=roomFrom=0;roomAt=-Infinity;goalReachedAt=null;defeated=stepCount=0;steps.textContent=0;
+  direction=fromDirection=autoDir=1;clearInput();hopAt=turnAt=readyAt=lastImpact=bumpAt=lastHurt=-Infinity;
+  inside=true;autoWaiting=false;doorOpen=1;doorLeafAlpha=0;frontWallAlpha=0;
+  roomPos=roomScroll=roomFrom=0;roomAt=-Infinity;bossClearAt=-Infinity;defeated=stepCount=0;steps.textContent=0;
   document.querySelector('.stage').setAttribute('aria-label','紙の草原、家の中');
   updateBuild(true);deathState.relocated=true;
  }
@@ -705,7 +740,7 @@ const roomX=(at=roomScroll)=>roomLayout().left+roomLayout().k*(158+at*23);
 const avatarX=()=>houseActor?.x??(inside?screenHomeX(roomX()):trailAnchor());
 function play(node){const p=node.play();if(p?.catch)p.catch(()=>{});return p;}
 const HIT_WINDUP=80,HIT_RECOVERY=140,MOVE_INTERVAL=172;
-let strideMs=MOVE_INTERVAL,autoDir=1,goalReachedAt=null;
+let strideMs=MOVE_INTERVAL,autoDir=1,manualDir=0,heldDir=0,heldPointer=null,autoWaiting=false,bossClearAt=-Infinity;
 // Freeze the simulation clock as well as scheduling, so animations and
 // delayed hits continue from where they stopped rather than catching up.
 let pageAway=false,focusAway=false,frozen=false,pausedAt=null,timeOffset=0,raf=0,resetOpen=false,resetSubmitting=false;
@@ -716,7 +751,7 @@ function lifecycle(){
  const inactive=document.hidden||pageAway||focusAway||frozen||resetOpen;
  if(inactive){
   if(pausedAt!==null)return;
-  pausedAt=performance.now();
+  pausedAt=performance.now();clearInput();
   if(raf){cancelAnimationFrame(raf);raf=0;}
   if(!deathState)saveGrowth();
   bgm.pause();sfx.pause();doorSound.pause();deathSound.pause();talkSound.pause();for(const el of stepPlayers)el.pause();for(const el of enemyCueNodes)el?.pause();for(const el of Object.values(coinCueNodes))el?.pause();
@@ -815,48 +850,46 @@ function playDeathCue(now){
 }
 
 function flushFoot(now){if(now>=footAt){footAt=Infinity;playStep(now);}}
+function clearInput(){manualDir=heldDir=0;heldPointer=null;}
 function advanceInput(now){
  flushFoot(now);
- if(inside||deathState||houseTransition||talkPage>=0||pendingHit||now<readyAt||goalReachedAt!==null)return;
- const next=pos+autoDir;
- if(next<TRACK_START||next>TRACK_END)return;
- const enemy=nearEnemy(autoDir);
- if(autoDir!==direction){
-  fromDirection=direction;direction=autoDir;turnAt=now;readyAt=now+PAPER_TURN;
-  if(!enemy)aimTrail(autoDir,now);
+ if(inside||deathState||houseTransition||talkPage>=0||pendingHit||now<readyAt)return;
+ const dir=profile.autoOn?(autoWaiting?0:autoDir):(manualDir||heldDir);
+ if(!dir)return;
+ const next=pos+dir;
+ if(next<TRACK_START||next>TRACK_END){manualDir=0;return;}
+ const enemy=nearEnemy(dir);
+ if(dir!==direction){
+  fromDirection=direction;direction=dir;turnAt=now;readyAt=now+PAPER_TURN;
+  if(!enemy)aimTrail(dir,now);
   return;
  }
+ manualDir=0;
  if(enemy){pendingHit={enemy,time:now+HIT_WINDUP};lastWindup=now;return;}
- aimTrail(autoDir,now);
+ aimTrail(dir,now);
  strideMs=MOVE_INTERVAL;hopAt=now;
  scroll0=pos;scrollAt=now;pos=next;metres.textContent=pos;
+ if(profile.autoOn&&pos===HOME_TILE&&dir===-1)autoWaiting=true;
+ if(Math.floor(next/25)>Math.floor(profile.runBest/25)){profile.runBest=next;saveGrowth();}
+ else profile.runBest=Math.max(profile.runBest,next);
  stepCount++;steps.textContent=stepCount;
- if(Math.floor(next/25)>Math.floor(profile.runBest/25)){
-  profile.runBest=next;saveGrowth();
- }else profile.runBest=Math.max(profile.runBest,next);
  footAt=now+strideMs*GAIT_SWITCH;readyAt=now+strideMs;
-}
-function checkGoal(now){
- if(inside||deathState||houseTransition||pos!==TRACK_END||!profile.bossCleared||now<scrollAt+strideMs)return;
- if(goalReachedAt===null)goalReachedAt=now;
- if(now-goalReachedAt<1000)return;
- endAdventure(profile,TRACK_END);saveGrowth();
- deathState={at:now,relocated:false,wait:0,fallen:false};
- pendingHit=null;footAt=Infinity;readyAt=Infinity;
 }
 function resolveContact(now){
  if(!pendingHit||now<pendingHit.time)return;
- const {enemy}=pendingHit;pendingHit=null;readyAt=now+HIT_RECOVERY;
+ const {enemy}=pendingHit;pendingHit=null;readyAt=now+(HIT_WINDUP+HIT_RECOVERY)/(1+profile.hasteRank*.08)-HIT_WINDUP;
  const {at:x,id,kind}=enemy;
  if(enemy.hp<=0||atTile.get(x)!==enemy)return;
  hitTarget=id;lastImpact=bumpAt=hitAt=now;
- playImpact(now);enemy.hp=Math.max(0,roundHit(enemy.hp-attack));
- pushDamagePop(now,attack,{kind,at:x,finisher:enemy.hp===0});
+ const critical=profile.critRank>0&&Math.random()<profile.critRank*.05;
+ const dealt=roundHit(attack*(critical?1.5:1));
+ playImpact(now);enemy.hp=Math.max(0,roundHit(enemy.hp-dealt));
+ pushDamagePop(now,dealt,{kind,at:x,finisher:enemy.hp===0});
  if(enemy.hp>0){
   for(let i=0;i<5;i++)motes.push({at:now,x,seed:i+soundCount*18,terminal:false});
  }else{
   playDeathCue(now);atTile.delete(x);
-  if(enemy===boss)profile.bossCleared=true;
+  if(enemy===boss){profile.bossCleared=true;bossClearAt=now;}
   else enemy.respawn=now+6500+Math.random()*4500;
   if(tornEnemies.length>=MAX_SCRAP_DROPS)tornEnemies.shift();
   tornEnemies.push({p:x,at:now,seed:Math.floor(Math.random()*16777216),kind,size:species[kind].size,flip:dirForEnemy(enemy),scraps:null});
@@ -864,21 +897,28 @@ function resolveContact(now){
  }
 }
 function act(dir){
- if(inside||pausedAt!==null||document.hidden||deathState||houseTransition||talkPage>=0||goalReachedAt!==null)return;
- if(dir!==1&&dir!==-1)return;
- primeAudio();autoDir=dir;tapCount++;
+ if(inside||pausedAt!==null||document.hidden||deathState||houseTransition||talkPage>=0)return false;
+ if(dir!==1&&dir!==-1)return false;
+ primeAudio();autoWaiting=false;autoDir=dir;if(!profile.autoOn)manualDir=dir;
+ tapCount++;scheduleFrame();return true;
 }
+function releaseInput(e){if(e.pointerId===heldPointer){heldDir=0;heldPointer=null;}}
 for(const surface of document.querySelectorAll('.stage,.pads')){
  surface.addEventListener('pointerdown',e=>{
   const control=e.target.closest('[data-direction]');
-  if(control&&e.isPrimary&&e.button===0)act(Number(control.dataset.direction));
+  if(control&&e.isPrimary&&e.button===0&&act(Number(control.dataset.direction))&&!profile.autoOn){
+   heldDir=Number(control.dataset.direction);heldPointer=e.pointerId;
+   try{control.setPointerCapture?.(e.pointerId);}catch(_){}
+  }
  });
- surface.addEventListener('pointerup',()=>{if(!inside)primeAudio();});
+ surface.addEventListener('pointerup',releaseInput);
+ surface.addEventListener('pointercancel',releaseInput);
+ surface.addEventListener('lostpointercapture',releaseInput);
  surface.addEventListener('contextmenu',e=>{if(e.target.closest('[data-direction]'))e.preventDefault();});
 }
 window.addEventListener('keydown',e=>{
- if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight'||inside)return;
- e.preventDefault();if(!e.repeat)act(e.key==='ArrowLeft'?-1:1);
+ if((e.key!=='ArrowLeft'&&e.key!=='ArrowRight')||inside)return;
+ e.preventDefault();act(e.key==='ArrowLeft'?-1:1);
 });
 for(const el of document.querySelectorAll('[data-direction]'))el.addEventListener('click',e=>{if(e.detail===0)act(Number(el.dataset.direction))});
 const TAU=Math.PI*2;
@@ -1147,7 +1187,7 @@ const meadow=(()=>{
  function draw(foot,tileWidth){
   const cameraWorld=trailCameraWorld();
   const loaded=ready(),u=sceneUnit(),move=(cameraWorld-1)*tileWidth;
-  const key=[canvas.width,canvas.height,foot,move,doorOpen,doorLeafAlpha,frontWallAlpha,art.concat(props,cottageParts,oakFiber,vividCloud,roadStock).map(i=>i.naturalWidth).join(',')].join(':');
+  const key=[canvas.width,canvas.height,foot,move,profile.lodgedAt,houseTransition?.stop,doorOpen,doorLeafAlpha,frontWallAlpha,art.concat(props,cottageParts,oakFiber,vividCloud,roadStock).map(i=>i.naturalWidth).join(',')].join(':');
   if(key!==prev){
    prev=key;redraws++;ground=move;seams=0;groundedProps=0;layerEdges=3;boardCuts=0;projectedFaces=0;foregroundCards=0;projectedObjects=0;frontPen.clearRect(0,0,w,h);layers=rates.map(r=>move*r);
    c.setTransform(sceneDpr,0,0,sceneDpr,0,0);
@@ -1253,7 +1293,8 @@ const meadow=(()=>{
     stroke([project(x+.023,.02,far-.06),project(x+.047,.02,.08),project(x+.022,.02,near+.015)],'#ffe9b3af',.65);
     // No downstroke: the road and lawn are at the same level.
    }
-   const HOME=3.15,left=1.65,right=4.65,front=1.76,back=3.48,baseY=.001,
+   const building=profile.lodgedAt??houseTransition?.stop??nearestBuilding(cameraWorld),market=building!==0;
+    const HOME=market?building:3.15,left=HOME-1.5,right=HOME+1.5,front=1.76,back=3.48,baseY=.001,
          rimY=1.96,ridgeY=3.03;
    const [homeX]=project(HOME,baseY,front);
    const doorBase=baseY+.03,doorZ=front-.047,doorTop=doorBase+1.70;
@@ -1266,7 +1307,7 @@ const meadow=(()=>{
    homeVisible=homeX+120*u>0&&homeX-120*u<w;
    composeHome();
    houseSide='none';
-   if(homeVisible&&composedHome){
+   if(homeVisible){
     const p=project,cam=cameraWorld;
     const sideName=cam<left?'left':cam>right?'right':'front';houseSide=sideName;
     // Sun projects the same geometry onto the cut-paper lawn. Each mask is
@@ -1281,7 +1322,7 @@ const meadow=(()=>{
     poly('#46543a3d',shade);c.restore();
     function skin(points,img,source,light){
      const q=points.map(pp=>p(...pp));poly(light,q);
-     if(!img?.width)return;
+     if(!img?.naturalWidth||source[2]<=0||source[3]<=0)return;
      const [a,b,,d]=q,[sx,sy,sw,sh]=source;
      // Subtle perspective varies over these small panels. A clipped affine
      // quad keeps cardstock detail on the face and out of adjoining surfaces.
@@ -1329,11 +1370,16 @@ const meadow=(()=>{
     c.beginPath();triangle.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath();c.fillStyle='#bc764f';c.fill();c.clip();
     // Treat the forward roof piece as a gently folded sheet with a cut eave.
     const roX=triangle[0][0],roW=triangle[2][0]-roX,roY=triangle[1][1],roH=Math.max(triangle[0][1],triangle[2][1])-roY;
-    c.drawImage(roof,roX,roY,roW+3,roH+3);c.restore();
+    if(roof.naturalWidth)c.drawImage(roof,roX,roY,roW+3,roH+3);c.restore();
     // Tiny thickness along each roof edge.
     poly('#e8aa76',[triangle[0],triangle[1],p(HOME,ridgeY-.043,RF-.015),p(left-.18,rimY-.055,RF-.015)]);
     poly('#966143',[triangle[0],triangle[2],p(right+.18,rimY-.082,RF),p(left-.18,rimY-.082,RF)]);
     poly('#b89e70',[p(left-.10,baseY,front-.19),p(right+.1,baseY,front-.19),p(right+.1,baseY-.07,front-.39),p(left-.1,baseY-.07,front-.39)]);
+     if(market&&frontWallAlpha>.1){
+      const board=[[HOME-.75,2.26,RF-.03],[HOME+.78,2.24,RF-.03],[HOME+.76,1.91,RF-.03],[HOME-.72,1.90,RF-.03]].map(v=>p(...v));
+      poly('#324f46',board);const [sx,sy]=p(HOME,2.065,RF-.035);
+      c.save();c.textAlign='center';c.textBaseline='middle';c.font='800 '+Math.max(7,9*u)+'px sans-serif';c.fillStyle='#fff2ca';c.fillText('スキル屋',sx,sy);c.restore();
+     }
    }
    function marker(m,dir){
     const [x,base]=project(m+dir*.57,.002,1.38);
@@ -1610,7 +1656,7 @@ function playTalkCue(){
  voiceFoley(talkBuffer,talkSound,.44);
 }
 let deathBuffer=null,deathCueCount=0,lastDeathCue=-Infinity;
-let inside=profile.phase==='home',houseTransition=null,talkPage=-1;
+let inside=profile.lodgedAt!==null,houseTransition=null,talkPage=-1;
 let roomPos=0,roomScroll=0,roomFrom=0,roomAt=-Infinity;
 let doorOpen=inside?1:0,doorLeafAlpha=inside?0:1,frontWallAlpha=inside?0:1,houseActor=null,houseView=null,roomStamp=null,roomStampHasGrain=false;
 let homeCamera={zoom:1,x:0,y:0},homeCamKey='';
@@ -1642,34 +1688,69 @@ function anchorHome(el,x,y,show){
  el.style.top=Math.round(clamp(y,52,h*.67))+'px';
  if(el.hidden)el.hidden=false;
 }
-function placeHomeControls(){
+function nearestBuilding(at){
+ return shopStops.reduce((best,stop)=>Math.abs(at-stop)<Math.abs(at-(best||HOME_TILE))?stop:best,0);
+}
+function entryStop(){
+ if(pos===HOME_TILE)return 0;
+ if(shopStops.includes(pos)&&(pos!==boss.at||profile.bossCleared))return pos;
+ return null;
+}
+const autoSkill=document.querySelector('#autoSkill');
+function placeHomeControls(now=gameTime()){
  const ok=!deathState&&!houseTransition&&talkPage===-1;
- exitHome.hidden=!(ok&&inside);
+ const canEnter=ok&&!inside&&entryStop()!==null&&!pendingHit&&now>=scrollAt+strideMs;
+ exitHome.hidden=!(ok&&inside||canEnter);
+ const label=inside?'出る':'入る';
+ if(exitHome.textContent!==label)exitHome.textContent=label;
+ autoSkill.hidden=!(ok&&profile.autoLearned);
  anchorHome(talkHome,brotherHint?.x,brotherHint?.y-10,ok&&inside&&!!brotherHint);
 }
-function leaveHouse(){
- if(deathState||houseTransition||pausedAt!==null||document.hidden||talkPage>=0||!inside)return;
+function refreshAuto(){
+ autoSkill.textContent=profile.autoOn?'オート ON':'オート OFF';
+ autoSkill.setAttribute('aria-pressed',String(profile.autoOn));
+}
+autoSkill.addEventListener('click',()=>{
+ if(!profile.autoLearned||talkPage>=0||houseTransition||deathState||pausedAt!==null)return;
+ clearInput();autoWaiting=false;profile.autoOn=!profile.autoOn;autoDir=direction;
+ refreshAuto();saveGrowth();playTalkCue();scheduleFrame();
+});
+refreshAuto();
+function operateDoor(){
+ if(deathState||houseTransition||pausedAt!==null||document.hidden||talkPage>=0)return;
+ const now=gameTime(),stop=inside?profile.lodgedAt:entryStop();
+ if(stop===null||(!inside&&(pendingHit||now<scrollAt+strideMs)))return;
  primeAudio();doorSound.volume=.68;doorSound.currentTime=0;play(doorSound);
- direction=fromDirection=-1;turnAt=-Infinity;
- houseTransition={at:gameTime(),dest:false,from:roomScroll};
+ clearInput();direction=fromDirection=inside?-1:1;turnAt=-Infinity;
+ houseTransition={at:now,dest:!inside,from:roomScroll,stop};
  lastImpact=lastWindup=bumpAt=-Infinity;footAt=Infinity;
- placeHomeControls();scheduleFrame();
+ placeHomeControls(now);scheduleFrame();
 }
 function advanceHouse(now){
  if(!houseTransition)return;
- const t=clamp((now-houseTransition.at)/HOUSE_DURATION),p=1-t;
+ const {dest,stop,at}=houseTransition,t=clamp((now-at)/HOUSE_DURATION),p=dest?t:1-t;
  doorOpen=easeHouse((p-.08)/.46);
  doorLeafAlpha=1-easeHouse((p-.565)/.205);
  frontWallAlpha=1-easeHouse((p-.37)/.54);
- if(t>=1){
-  inside=false;houseTransition=null;houseActor=null;
-  beginAdventure(profile);resetEncounters();respawnCheck=0;defeated=stepCount=0;steps.textContent=0;
-  pos=scroll=scroll0=3;scrollAt=now;metres.textContent=pos;resetTrailCamera();
-  tornEnemies.length=motes.length=damagePops.length=0;
-  direction=fromDirection=autoDir=1;hopAt=turnAt=-Infinity;readyAt=now+80;goalReachedAt=null;
-  updateBuild(true);saveGrowth();
-  document.querySelector('.stage').setAttribute('aria-label','紙の草原');
+ if(t<1)return;
+ inside=dest;houseTransition=null;houseActor=null;
+ if(dest){
+  profile.lodgedAt=stop;roomPos=roomScroll=roomFrom=0;roomAt=-Infinity;
+  for(const e of enemies)e.strike=null;
+ }else{
+  if(profile.phase==='home'){
+   beginAdventure(profile);resetEncounters();respawnCheck=0;defeated=stepCount=0;steps.textContent=0;
+   tornEnemies.length=motes.length=damagePops.length=0;bossClearAt=-Infinity;updateBuild(true);
+  }
+  profile.lodgedAt=null;
+  pos=scroll=scroll0=stop||HOME_TILE;scrollAt=now;metres.textContent=pos;
+  autoWaiting=false;
+  const heading=pos===TRACK_END?-1:1;
+  resetTrailCamera();aimTrail(heading,now);
+  direction=fromDirection=autoDir=heading;hopAt=turnAt=-Infinity;readyAt=now+80;
  }
+ saveGrowth();
+ document.querySelector('.stage').setAttribute('aria-label',inside?(stop?'スキルショップの中':'紙の草原、家の中'):'紙の草原');
 }
 function walkThroughDoor(now,outdoorFloor,outdoorHeight){
  if(!houseTransition){houseActor=null;return;}
@@ -1687,14 +1768,24 @@ function walkThroughDoor(now,outdoorFloor,outdoorHeight){
   height:outdoorHeight,
   phase:(t*(1.6+t*.4))%1};
 }
-exitHome.addEventListener('click',leaveHouse);
-const storeGems=document.querySelector('#shopGems'),shopClose=document.querySelector('#homeDismiss');
+exitHome.addEventListener('click',operateDoor);
+const storeCoins=document.querySelector('#shopCoins'),shopClose=document.querySelector('#homeDismiss');
+const skillButtons={auto:document.querySelector('#buyAuto'),crit:document.querySelector('#buyCrit'),haste:document.querySelector('#buyHaste')};
 const remedies=[
  {kind:'hp',key:'hpBought',button:document.querySelector('#buyHP'),count:document.querySelector('#hpRemedyCount'),price:document.querySelector('#hpRemedyPrice')},
  {kind:'attack',key:'attackBought',button:document.querySelector('#buyAttack'),count:document.querySelector('#attackRemedyCount'),price:document.querySelector('#attackRemedyPrice')}
 ];
 function refreshShop(){
- storeGems.textContent=String(profile.gems);
+ const home=profile.lodgedAt===0;
+ storeCoins.textContent=String(profile.wallet);
+ document.querySelector('#shopTitle').textContent=home?'弟の店':profile.lodgedAt+'mのスキルショップ';
+ document.querySelector('#remedyRows').hidden=!home;
+ for(const [id,button] of Object.entries(skillButtons)){
+  const def=skills[id],rank=Number(profile[def.key]),price=def.cost+rank*8,maxed=rank>=def.max;
+  button.hidden=home||id==='auto'&&profile.lodgedAt!==SHOP_INTERVAL;
+  button.disabled=maxed||profile.wallet<price;
+  document.querySelector('#'+id+'Price').textContent=maxed?'習得済み':price+' 枚';
+ }
  for(const item of remedies){
   const count=profile[item.key],cost=remedyPrice(count),maxed=count>=MAX_PURCHASES;
   item.count.textContent=count+' / '+MAX_PURCHASES;
@@ -1707,7 +1798,7 @@ let talkChars=[],talkShown=0,talkStart=0;
 function setTalk(open){
  talkPage=open?0:-1;
  const last=profile.lastDistance;
- const line=last?'おかえり。今回は'+last+'m、月片を'+profile.lastGems+'個持ち帰ったよ。':'おかえり。遠くまで行って月片を集めたら、増強剤と交換できるよ。';
+ const line=profile.lodgedAt!==0?'いらっしゃい。硬貨でスキルを覚えたり、覚えたスキルを強くできるよ。':last?'おかえり。今回は'+last+'m、月片を'+profile.lastGems+'個持ち帰ったよ。':'おかえり。100mの店では、硬貨でオートを覚えられるよ。';
  talkChars=open?Array.from(line):[];talkShown=0;talkStart=gameTime();
  homeLine.setAttribute('aria-busy',String(open));homeTalk.hidden=!open;
  if(open){homeLine.textContent='';refreshShop();shopClose.focus({preventScroll:true});}
@@ -1721,7 +1812,7 @@ function paintTalk(now,finish=false){
  return true;
 }
 document.addEventListener('click',e=>{
- if(e.target?.closest('#buyHP,#buyAttack,#homeDismiss,#resetGame,#resetDialog'))return;
+ if(e.target?.closest('#buyHP,#buyAttack,#buyAuto,#buyCrit,#buyHaste,#homeDismiss,#resetGame,#resetDialog'))return;
  if(!paintTalk(gameTime(),true))return;
  e.preventDefault();e.stopImmediatePropagation();
 },true);
@@ -1731,7 +1822,11 @@ talkHome.addEventListener('click',()=>{
 });
 for(const item of remedies)item.button.addEventListener('click',()=>{
  if(!inside||talkPage<0||pausedAt!==null||deathState)return;
- if(buyRemedy(profile,item.kind)){updateBuild(true);refreshShop();saveGrowth();playTalkCue();}
+ if(buyRemedy(profile,item.kind)){updateBuild(profile.phase==='home');refreshShop();saveGrowth();playTalkCue();}
+});
+for(const [id,button] of Object.entries(skillButtons))button.addEventListener('click',()=>{
+ if(!inside||talkPage<0||pausedAt!==null||deathState)return;
+ if(buySkill(profile,id,profile.lodgedAt)){refreshShop();refreshStats();refreshAuto();saveGrowth();playTalkCue();}
 });
 shopClose.addEventListener('click',()=>{playTalkCue();setTalk(false);talkHome.focus({preventScroll:true});});
 window.addEventListener('keydown',e=>{if(e.key==='Escape'&&talkPage>=0)setTalk(false);});
@@ -1875,7 +1970,8 @@ function drawBrother(playerHeight){
  if(frontWallAlpha>.84||!TO_RIGHT.naturalWidth)return;
  const {left,k,floor,ky}=roomLayout();
  // Use the player's exact rig and surface. Only the scene scale is halved.
- const height=playerHeight*.5,f=bakedPose(TO_RIGHT,-1,0,false,0,-1,-1,actorTile()*760/playerHeight);
+ const merchant=(profile.lodgedAt??houseTransition?.stop)>0;
+ const height=playerHeight*(merchant?.78:.5),f=bakedPose(TO_RIGHT,-1,0,false,0,-1,-1,actorTile()*760/playerHeight);
  const sc=height/(760*POSE_SCALE*homeCamera.zoom);
  const x=left+315*k,y=floor-2*ky;
  const dx=-f.soleX*sc,dy=-f.soleY*sc,dw=f.pose.width*sc,dh=f.pose.height*sc;
@@ -1886,7 +1982,14 @@ function drawBrother(playerHeight){
  // Like the player, draw the face at native screen resolution, not on the zoomed backdrop.
  const zoom=homeCamera.zoom;
  paperPen.save();paperPen.globalAlpha=alpha;paperPen.translate(screenHomeX(x),screenHomeY(y));
- paperPen.drawImage(f.pose,dx*zoom,dy*zoom,dw*zoom,dh*zoom);paperPen.restore();
+ paperPen.drawImage(f.pose,dx*zoom,dy*zoom,dw*zoom,dh*zoom);
+ if(merchant){
+  const c=paperPen,top=-height*.95;
+  c.fillStyle='#395d51';c.beginPath();c.moveTo(-height*.19,top);c.lineTo(-height*.12,top-height*.11);
+  c.lineTo(height*.11,top-height*.115);c.lineTo(height*.16,top-height*.02);c.closePath();c.fill();
+  c.fillStyle='#81a283';c.fillRect(-height*.22,top-height*.013,height*.41,height*.037);
+ }
+ paperPen.restore();
  brotherView={height,playerHeight};
  brotherHint={x:screenHomeX(x),y:screenHomeY(y)-height};
 }
@@ -1940,7 +2043,7 @@ function paintDamagePops(now,cx,floor,T,s,visibility,playerHeight){
 function render(realNow){
  raf=0;if(pausedAt!==null||document.hidden){lifecycle();return;}
  const now=gameTime(realNow);
- const active=trailLook!==trailLookTo||!!deathState||!!houseTransition||(!inside&&(pendingHit||now>=readyAt&&goalReachedAt===null&&pos+autoDir>=TRACK_START&&pos+autoDir<=TRACK_END))||now-hopAt<strideMs||now-turnAt<PAPER_TURN||now-lastImpact<680||damagePops.length>0||(talkPage>=0&&talkShown<talkChars.length);
+ const active=trailLook!==trailLookTo||!!deathState||!!houseTransition||(!inside&&(pendingHit||(manualDir||heldDir||profile.autoOn&&!autoWaiting&&pos+autoDir>=TRACK_START&&pos+autoDir<=TRACK_END)&&now>=readyAt))||now-hopAt<strideMs||now-turnAt<PAPER_TURN||now-lastImpact<680||damagePops.length>0||(talkPage>=0&&talkShown<talkChars.length);
  if(!active && now-actorPaintAt<32){scheduleFrame();return;}
  actorPaintAt=now;
  resolveContact(now);
@@ -1949,7 +2052,7 @@ function render(realNow){
  advanceHouse(now);
  paintTalk(now);
  advanceDeath(now);
- checkGoal(now);
+
  advanceInput(now);
  updateEnemyAttacks(now);
  if(inside&&!houseTransition)roomScroll=lerp(roomFrom,roomPos,clamp((now-roomAt)/strideMs));
@@ -1960,9 +2063,9 @@ function render(realNow){
  const T=tile(),cx=trailAnchor(),s=sceneUnit(),floor=Math.min(h*.60,h*.70-56);
  meadow.draw(floor,T);
  frameHouse(now);
- const outdoorHeight=Math.min(h*.54,133*s);
+ const outdoorHeight=Math.min(h*.54,146*s);
  walkThroughDoor(now,floor,outdoorHeight);
- const showClear=pos===TRACK_END&&boss.hp===0&&!inside&&!houseTransition;
+ const showClear=now-bossClearAt<1450&&!inside&&!houseTransition;
  if(trailClear.hidden===showClear)trailClear.hidden=!showClear;
  const trailActors=clamp((frontWallAlpha-.25)/.75);
  if(trailActors>0){
@@ -2006,9 +2109,9 @@ function render(realNow){
  paintDamagePops(now,cx,floor,T,s,inside||houseTransition?0:trailActors,outdoorHeight);
  pen.globalAlpha=1;scheduleFrame();
 }
-Object.defineProperty(window,'hoshiHopSnapshot',{value:()=>({pos,inside,roomPos,roomScroll,doorOpen,frontWallAlpha,homeDoorProgress:houseTransition?clamp((gameTime()-houseTransition.at)/HOUSE_DURATION):0,houseTransition:!!houseTransition,distanceM:pos,courseEnd:TRACK_END,bossAt:boss.at,bossDefeated:boss.hp===0,moveInterval:MOVE_INTERVAL,targetId:snapshotTarget()?.id??-1,targetHP:snapshotTarget()?.hp??0,enemies:enemies.map(({id,kind,at,hp})=>({id,kind,at,hp})),scrapCount:tornEnemies.length,stats:{hp,maxHP,attack},earned:profile.legacyEarned,wallet:profile.wallet,gems:profile.gems,runLevel:profile.runLevel,runBest:profile.runBest,frontier:profile.frontier,lastDistance:profile.lastDistance,lastGems:profile.lastGems,hpBought:profile.hpBought,attackBought:profile.attackBought,autoDir,lastCoinCue,playerDown:!!deathState?.fallen,lastHurt,enemyCueCount,lastEnemyCue,damagePops:damagePops.map(d=>({...d})),tapCount,stepCount,avatarX:avatarX(),trailLook,trailAnchor:trailAnchor(),tile:tile(),width:w,paperSlime:!!slimeSheet.width,slimeFace:"paper",paperSlimeReady:!!(sprites.slime?.image.naturalWidth&&sprites.boss?.image.naturalWidth),neckStockReady:!!(skinStock.naturalWidth&&seamLeft.naturalWidth&&seamRight.naturalWidth),paperShadows:true,suspended:pausedAt!==null,bgmPaused:bgm.paused,sfxPaused:sfx.paused,activeVoices:voices.size,visualScroll:scroll,paperFacing,paperReady:paperReady(),meadow:meadow.snapshot(),idlePose,turnWidth,gaitReady:gaitReady(),gaitFrame,limbSwing,rigidMode,fixedError,soleTarget,floorLine,faceMirrored,plantWorld,plantSide,travelFraction,cachedPoses:poseFrames.size,poseCacheCounts:{...poseCacheCounts},queued:pendingHit?1:0,lastWindup,lastImpact,lastSfx,soundCount,stepSoundCount,lastStepSfx,hopAt,deathAudioDecoded:!!deathBuffer,deathCueCount,lastDeathCue,audioDecoded:!!impactBuffer,soilDecoded:stepBuffers.slice(0,2).filter(Boolean).length,woodDecoded:stepBuffers.slice(2).filter(Boolean).length,talkAudioDecoded:!!talkBuffer,footAt,foleyRoute,renderer:'canvas-2d',glError:0})});
+Object.defineProperty(window,'hoshiHopSnapshot',{value:()=>({pos,inside,roomPos,roomScroll,doorOpen,frontWallAlpha,homeDoorProgress:houseTransition?clamp((gameTime()-houseTransition.at)/HOUSE_DURATION):0,houseTransition:!!houseTransition,distanceM:pos,courseEnd:TRACK_END,bossAt:boss.at,bossDefeated:boss.hp===0,moveInterval:MOVE_INTERVAL,targetId:snapshotTarget()?.id??-1,targetHP:snapshotTarget()?.hp??0,enemies:enemies.map(({id,kind,at,hp})=>({id,kind,at,hp})),scrapCount:tornEnemies.length,stats:{hp,maxHP,attack,critRank:profile.critRank,hasteRank:profile.hasteRank},autoLearned:profile.autoLearned,autoOn:profile.autoOn,lodgedAt:profile.lodgedAt,shops:shopStops.slice(),earned:profile.legacyEarned,wallet:profile.wallet,gems:profile.gems,runLevel:profile.runLevel,runBest:profile.runBest,frontier:profile.frontier,lastDistance:profile.lastDistance,lastGems:profile.lastGems,hpBought:profile.hpBought,attackBought:profile.attackBought,autoDir,lastCoinCue,playerDown:!!deathState?.fallen,lastHurt,enemyCueCount,lastEnemyCue,damagePops:damagePops.map(d=>({...d})),tapCount,stepCount,avatarX:avatarX(),trailLook,trailAnchor:trailAnchor(),tile:tile(),width:w,paperSlime:!!slimeSheet.width,slimeFace:"paper",paperSlimeReady:!!(sprites.slime?.image.naturalWidth&&sprites.boss?.image.naturalWidth),neckStockReady:!!(skinStock.naturalWidth&&seamLeft.naturalWidth&&seamRight.naturalWidth),paperShadows:true,suspended:pausedAt!==null,bgmPaused:bgm.paused,sfxPaused:sfx.paused,activeVoices:voices.size,visualScroll:scroll,paperFacing,paperReady:paperReady(),meadow:meadow.snapshot(),idlePose,turnWidth,gaitReady:gaitReady(),gaitFrame,limbSwing,rigidMode,fixedError,soleTarget,floorLine,faceMirrored,plantWorld,plantSide,travelFraction,cachedPoses:poseFrames.size,poseCacheCounts:{...poseCacheCounts},queued:pendingHit?1:0,lastWindup,lastImpact,lastSfx,soundCount,stepSoundCount,lastStepSfx,hopAt,deathAudioDecoded:!!deathBuffer,deathCueCount,lastDeathCue,audioDecoded:!!impactBuffer,soilDecoded:stepBuffers.slice(0,2).filter(Boolean).length,woodDecoded:stepBuffers.slice(2).filter(Boolean).length,talkAudioDecoded:!!talkBuffer,footAt,foleyRoute,renderer:'canvas-2d',glError:0})});
 resize();setupReset();startDeviceHud();metres.textContent=pos;
-if(inside)document.querySelector('.stage').setAttribute('aria-label','紙の草原、家の中');
+if(inside)document.querySelector('.stage').setAttribute('aria-label',profile.lodgedAt?'スキルショップの中':'紙の草原、家の中');
 saveGrowth();lifecycle();startBgm();scheduleFrame();
 })();
 </script></body></html>
