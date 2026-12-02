@@ -317,7 +317,7 @@
  <section class="panel status" id="playerStatus" data-view="stats" aria-label="プレイヤーステータス">
   <header><p class="status-tag">ステータス</p><h1>プレイヤー</h1></header>
   <div class="status-meter" aria-hidden="true"><i id="hpFill"></i></div>
-  <dl class="player-stats"><div class="stat-line"><dt>HP</dt><dd id="playerHP">50 / 50</dd></div><div class="stat-line"><dt>攻撃</dt><dd id="playerAttack">10</dd></div><div class="stat-line" id="hasteStat"><dt>攻撃速度</dt><dd>100%</dd></div></dl>
+  <dl class="player-stats"><div class="stat-line"><dt>HP</dt><dd id="playerHP">50 / 50</dd></div><div class="stat-line"><dt>攻撃</dt><dd id="playerAttack">10</dd></div></dl>
   <p class="fight-count">撃破 <span id="defeated">0</span> ・ 歩数 <span id="steps">0</span></p><button class="panel-tap" aria-label="左へ移動・攻撃" data-direction="-1"></button>
  </section>
  <section class="panel" id="reserve"><button class="panel-tap" aria-label="右へ移動・攻撃" data-direction="1"></button>
@@ -468,12 +468,16 @@ const LOOT_BADGES=Object.freeze({
  slime:{name:'スライムゼリー',bonus:'最大HP ＋10%',rate:.36,mark:'●',color:'#b9d887'},
  bug:{name:'ハネムシの針',bonus:'攻撃 ＋10%',rate:.34,mark:'➤',color:'#f0cc76'},
  rock:{name:'ころび岩の破片',bonus:'最大HP ＋10%',rate:.30,mark:'◆',color:'#c8c7b7'},
- vine:{name:'棘付きのツル',bonus:'攻撃速度 ＋4%',rate:.29,mark:'✦',color:'#b9d197'},
- boss:{name:'ビッグスライムのバッジ（仮）',bonus:'特殊効果は未設定',rate:.35,mark:'★',color:'#a7df9d'},
+ vine:{name:'棘付きのツル',bonus:'攻撃 ＋10%',rate:.29,mark:'✦',color:'#b9d197'},
+ boss:{name:'ビッグスライム再生液',bonus:'ザコを倒すと最大HPの5%回復',rate:.35,mark:'★',color:'#a7df9d'},
+ hpScrap:{name:'HPのしぼりカス',bonus:'最大HP ＋1%',mark:'♥',color:'#bde1a2'},
+ atkScrap:{name:'攻撃のしぼりカス',bonus:'攻撃 ＋1%',mark:'◆',color:'#f1b883'},
 });
-const DROP_IDS=['slime','bug','rock','vine'],BADGE_IDS=[...DROP_IDS,'boss'];
-const BADGE_CAPS=Object.freeze({slime:100,bug:100,rock:100,boss:1});
+const DROP_IDS=['slime','bug','rock','vine'],SCRAP_IDS=['hpScrap','atkScrap'],BADGE_IDS=[...DROP_IDS,'boss',...SCRAP_IDS];
+const BADGE_CAPS=Object.freeze({slime:100,bug:100,rock:100,vine:100,boss:1,hpScrap:10000,atkScrap:10000});
 const badgeLimit=id=>BADGE_CAPS[id]??MAX_VALUE;
+const availableScraps=p=>SCRAP_IDS.filter(id=>p.badgeLoot[id]<badgeLimit(id));
+function chooseScrap(p,rng){const ids=availableScraps(p);return ids.length?ids[Math.min(ids.length-1,Math.floor(rng()*ids.length))]:null;}
 const chestStop=at=>Number.isInteger(at)&&at>=100&&at<=1000&&at%100===0;
 function chestLoot(at,rng=Math.random,rareAllowed=true){
  const key=at===100&&rareAllowed&&rng()<LOOT_BADGES.boss.rate?'boss':DROP_IDS[Math.min(3,Math.floor(rng()*4))];
@@ -511,11 +515,15 @@ function awardBadge(p,key,n=1){
  return p.badgeLoot[key]-before;
 }
 function normalBadgeDrop(p,e,rng=Math.random){
- const d=Object.hasOwn(LOOT_BADGES,e.kind)&&e.kind!=='boss'?LOOT_BADGES[e.kind]:null;
- if(!d||e.at>=100||p.badgeLoot[e.kind]>=badgeLimit(e.kind)||rng()>=d.rate)return null;
- return awardBadge(p,e.kind)>0?e.kind:null;
+ if(!DROP_IDS.includes(e.kind)||e.at>=100||rng()>=LOOT_BADGES[e.kind].rate)return null;
+ const key=p.badgeLoot[e.kind]<badgeLimit(e.kind)?e.kind:chooseScrap(p,rng);
+ return key&&awardBadge(p,key)>0?key:null;
 }
 function bossBadgeStage(p,at,rng=Math.random){
+ if(at===100&&p.badgeLoot.boss&&!p.groundBossChests[at]){
+  const key=chooseScrap(p,rng);if(!key)return false;
+  p.groundBossChests[at]={at,key,amount:1};return true;
+ }
  const rareAvailable=!p.badgeLoot.boss&&!p.chestInventory.some(x=>x.key==='boss');
  p.groundBossChests[at]??=chestLoot(at,rng,rareAvailable);
  return true;
@@ -535,7 +543,7 @@ function openStoredChests(p,all=false){
 }
 function bossBadgePending(e){return !atTile.has(e.at)&&!!profile.groundBossChests[e.at];}
 function bossBadgeRematch(e){
- return e?.at===100&&!profile.badgeLoot.boss&&!profile.chestInventory.some(x=>x.key==='boss')&&
+ return e?.at===100&&(profile.badgeLoot.boss?availableScraps(profile).length>0:!profile.chestInventory.some(x=>x.key==='boss'))&&
   !bossBadgePending(e)&&profile.phase==='road'&&profile[e.clearKey]&&!atTile.has(e.at)&&
   !inside&&!houseTransition&&!deathState&&!pendingHit&&pausedAt===null&&warpArrival(gameTime())>=1&&bossMeleeGap(pos,e.at)&&Math.abs(scroll-pos)<=.24;
 }
@@ -638,7 +646,7 @@ function refreshBadgeList(){
  const row=(name,desc,mark,color,count,cap)=>{
   const n=document.createElement('li'),icon=document.createElement('span'),copy=document.createElement('span'),title=document.createElement('strong'),detail=document.createElement('small');
   icon.className='skill-badge';icon.textContent=mark;icon.style.color=color;icon.setAttribute('aria-hidden','true');
-  title.textContent=name+(count>0?' ×'+count+(cap===100?'/100':''):'');detail.textContent=desc;
+  title.textContent=name+(count>0?' ×'+count+(cap>1?'/'+cap.toLocaleString('ja-JP'):''):'');detail.textContent=desc;
   copy.append(title,detail);n.append(icon,copy);rows.push(n);
  };
  for(const id of BADGE_IDS){
@@ -668,9 +676,9 @@ const wholeDamage=n=>{
  return Math.ceil(Math.abs(n-nearest)<=2*Number.EPSILON*Math.max(1,n)?nearest:n);
 };
 // Duplicate badges add percentage points to the original base, not to one another.
-const maxHealth=()=>Math.round(BASE_HP*(100+10*profile.badgeLoot.slime+10*profile.badgeLoot.rock)/100);
-const attackPower=()=>Math.round(10*(100+10*profile.badgeLoot.bug)/100);
-const speedBonus=()=>Math.min(1,profile.badgeLoot.vine*.04);
+const maxHealth=()=>Math.round(BASE_HP*(100+10*profile.badgeLoot.slime+10*profile.badgeLoot.rock+profile.badgeLoot.hpScrap)/100);
+const attackPower=()=>Math.round(10*(100+10*profile.badgeLoot.bug+10*profile.badgeLoot.vine+profile.badgeLoot.atkScrap)/100);
+const speedBonus=()=>0;
 let maxHP=maxHealth(),hp=profile.life==null?maxHP:Math.max(1,Math.min(maxHP,profile.life)),attack=attackPower();
 let deathState=null,lastHurt=-Infinity;
 const WARP_IN_MS=690,REBUILD_MS=760;
@@ -758,7 +766,6 @@ function refreshStats(){
  hpFill.style.width=100*(displayHP/displayMax)+'%';
  coinText.textContent=String(profile.wallet);
  defeats.textContent=defeated;
- showOptionalStat('hasteStat',Math.round(100*(1+speedBonus()))+'%');
  refreshBadgeList();
 }
 function updateBuild(healAll=false){
@@ -1708,6 +1715,10 @@ function applyTrailDamage(enemy,dealt,now,source){
   dropEnemyCoins(x,now);
   const badge=normalBadgeDrop(profile,enemy);
   if(badge)showBadgeDrop(badge,now);
+  if(profile.badgeLoot.boss&&hp<maxHP){
+   const amount=Math.min(maxHP-hp,Math.max(1,Math.round(maxHP*.05)));
+   hp+=amount;lateMend={at:now,amount};refreshStats();saveGrowth();playCoinCue('heal',now);
+  }
  }
 }
 function resolveContact(now){
@@ -3741,7 +3752,7 @@ const TALK_CHAR_MS=13;
 let talkChars=[],talkShown=0,talkStart=0,tipIndex=0;
 const brotherTipsButton=document.querySelector('#brotherTips');
 const brotherHints=[
- '敵が先に動くこともあるよ。攻撃速度を上げれば、先手を取りやすくなるよ。',
+ '敵が先に動くこともあるよ。危なくなったら家へ帰って休むといいよ。',
  'やられても、硬貨と集めたバッジはそのまま。家ではHPが全部回復するよ。',
  '敵によって落とすバッジが違うよ。取ったら自動で効果が付くんだ。',
  'ボスの宝箱にもバッジが入ってるよ。',
