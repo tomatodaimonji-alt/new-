@@ -2324,16 +2324,21 @@ function drawQualityScenery({c,project,cameraWorld,lo,hi,u,w,h,y,phase,index,dep
    polygon(q,water);stroke(q.slice(0,hi-lo+1),palettes.sil[3]+'83',1.14);
    positions(1.14,(n+f)/2,(wx,r,j,z)=>{
     const off=n+.26+r*(f-n-.55),width=.18+rng(j*6)*.6;
-    stroke([project(wx,0,off),project(wx+width,0,off+.03)],sun+'90',.65);
-    if(r>.48)stroke([project(wx+.19,0,off-.18),project(wx+width*.75,0,off-.18)],sun+'60',.52);
+    const a=project(wx,0,off),b=project(wx+width,0,off+.03);
+    if(Math.max(a[0],b[0])>=-2&&Math.min(a[0],b[0])<=w+2)stroke([a,b],sun+'90',.65);
+    if(r>.48){const aa=project(wx+.19,0,off-.18),bb=project(wx+width*.75,0,off-.18);
+     if(Math.max(aa[0],bb[0])>=-2&&Math.min(aa[0],bb[0])<=w+2)stroke([aa,bb],sun+'60',.52);
+    }
    });
   }
   if(index===8){
    strip(lo,hi,1.08,1.34,'#646376');strip(lo,hi,-1.31,-1.09,'#a09ba0');
    positions(2.0,1.70,(wx,r,j,z)=>{
     const fixed=j*2;card('post',fixed,1.69,48,'main',j%2===0,true);
-    stroke([project(fixed,.61,1.70),project(fixed+1,.44,1.70),project(fixed+2,.61,1.70)],'#393647',2.9);
-    stroke([project(fixed,.61,1.70),project(fixed+1,.44,1.70),project(fixed+2,.61,1.70)],'#a499a7',.67);
+    const a=project(fixed,.61,1.70),b=project(fixed+2,.61,1.70);
+    if(b[0]<-4*u||a[0]>w+4*u)return;
+    const wire=[a,project(fixed+1,.44,1.70),b];
+    stroke(wire,'#393647',2.9);stroke(wire,'#a499a7',.67);
    });
   }
   const props=[];
@@ -2867,12 +2872,15 @@ const meadow=(()=>{
   if(key!==prev){
    prev=key;redraws++;ground=move;seams=0;groundedProps=0;layerEdges=3;boardCuts=0;projectedFaces=0;foregroundCards=0;projectedObjects=0;landmarkSigns=0;roomParts=[];groundedHouse=false;visibleRoomOrbit=roomOrbit;signShadows=0;houseFaceCount=0;frontPen.clearRect(0,0,w,h);layers=rates.map(r=>move*r);
    c.setTransform(sceneDpr,0,0,sceneDpr,0,0);
-   const ambient=c.createLinearGradient(0,0,w*.83,Math.max(1,h*.69));
-   const forestDepth=forestReveal;
+   const forestDepth=forestReveal,late=lateLook(scroll);
+   // The new biome paints an opaque sky at full blend; older boards would be covered.
+   const showPreviousScenery=late.index<2||late.blend<1;
    const blend=(a,b,t)=>{
     const f=v=>parseInt(v,16);
     return 'rgb('+[1,3,5].map(i=>Math.round(lerp(f(a.slice(i,i+2)),f(b.slice(i,i+2)),t))).join(',')+')';
    };
+   if(showPreviousScenery){
+   const ambient=c.createLinearGradient(0,0,w*.83,Math.max(1,h*.69));
    ambient.addColorStop(0,blend('#c5e6d4','#486960',forestDepth));
    ambient.addColorStop(.62,blend('#9bd2c5','#38635c',forestDepth));
    ambient.addColorStop(1,blend('#79b9ad','#629281',forestDepth));
@@ -2881,6 +2889,7 @@ const meadow=(()=>{
       c.globalAlpha=1-forestDepth;
    for(let j=cloudStart;j<=cloudStart+w/cloudStep+3&&forestDepth<1;j++)cloud(j*cloudStep-cloudPan+34*u,(54+hash(j+300)*63)*u,.67*u+hash(j+888)*u*.44,u);
    c.globalAlpha=1;
+   }
    const y=foot;
    // Perspective camera looking down at the 3D cardboard. X is measured
    // in meters, Y is height, Z is depth away from the camera.
@@ -2975,7 +2984,7 @@ const meadow=(()=>{
     }
     c.restore();
    }
-   const late=lateLook(scroll),latePrev=late.index>2?late.index-1:1,lateAmount=late.index<2?0:late.index===2?late.blend:1;
+   const latePrev=late.index>2?late.index-1:1,lateAmount=late.index<2?0:late.index===2?late.blend:1;
    const tone=(from,to,key=null)=>{const grass=blend(from,to,forestDepth);
     if(!key||late.index<2)return grass;
     const old=lateCourseArt[latePrev]?.[key]??to,newTone=lateCourseArt[late.index]?.[key]??to;
@@ -3016,6 +3025,7 @@ const meadow=(()=>{
     board(cameraWorld-span,cameraWorld+span,near,rim,soil,soil,['#3d5c50','#3d5846'][layer]);
     c.restore();
    }
+   if(showPreviousScenery){
    standingSheet(0,1.34,tone('#a9c183','#5c8274'),tone('#789666','#42675b'),tone('#d2d9a8','#91a288'));
    forestGroundBand(0);forestTrees(0);
    if(forestDepth<1&&lateAmount<1){c.globalAlpha=(1-forestDepth)*(1-lateAmount);trees(0,y-111*u,u);c.globalAlpha=1;}
@@ -3023,6 +3033,7 @@ const meadow=(()=>{
    forestGroundBand(1);forestTrees(1);
    if(forestDepth<1&&lateAmount<1){c.globalAlpha=(1-forestDepth)*(1-lateAmount);trees(1,y-62*u,u);c.globalAlpha=1;}
    standingSheet(2,.81,tone('#709657','#4c6949'),tone('#5a7d45','#354c37'),tone('#a4bb7f','#789363'));
+   }
    const drawTheme=(depth)=>{
     if(late.index<2)return;
     const args={c,project,cameraWorld,lo,hi,u,w,h,y,depth};
@@ -3098,6 +3109,8 @@ const meadow=(()=>{
     for(let i=Math.floor((cameraWorld-8)/7);i<=Math.ceil((cameraWorld+8)/7);i++){
      if(hash(i*83+127)<.28)continue;
      const [x,yy]=project(i*7+.65,0,2.6);
+     // Leave generous padding for the blur kernel, but skip rays completely outside the view.
+     if(x+30*u<-60||x-200*u>w+60)continue;
      const a=(.17+.14*hash(33+i))*forestDepth;
      const light=c.createLinearGradient(x-100*u,y*.17,x,yy);
      light.addColorStop(0,'rgba(255,229,150,'+a+')');
