@@ -438,6 +438,9 @@ function downPlayer(now){
   const pose=lastProjectedPose;
   tornEnemies.push({p:scroll,at:now,seed:(Math.random()*16777216)|0,size:1,kind:'player',drawWidth:pose.dw/sceneUnit(),sheet:pose.f.pose,scraps:null});
  }
+ // The pose is owned by the fragments from now on, not by the player layer.
+ lastProjectedPose=null;
+ paperPen.clearRect(0,0,w,h);
  playDeathCue(now);
 }
 function advanceDeath(now){
@@ -445,7 +448,7 @@ function advanceDeath(now){
  const age=now-deathState.at;
  let shade=clamp((age-340)/360);
  if(age>=790&&!deathState.relocated){
-  pos=scroll=scroll0=3;scrollAt=now;metres.textContent=pos;
+  pos=scroll=scroll0=3;scrollAt=now;metres.textContent=pos;resetTrailCamera();
   for(const e of enemies){e.strike=null;e.lastSwing=-Infinity;}
   damagePops.length=0;
   for(let i=tornEnemies.length-1;i>=0;i--)if(tornEnemies[i].kind==='player')tornEnemies.splice(i,1);
@@ -516,7 +519,20 @@ function startDeviceHud(){
   }).catch(()=>{});
  }
 }
-const trailAnchor=()=>w*.5-tile();
+const TRAIL_PAN_MS=255;
+let trailLook=1,trailLookFrom=1,trailLookTo=1,trailLookAt=-Infinity;
+function sampleTrailLook(now){
+ const t=clamp((now-trailLookAt)/TRAIL_PAN_MS);
+ return lerp(trailLookFrom,trailLookTo,t*t*(3-2*t));
+}
+function aimTrail(dir,now){
+ if(dir===trailLookTo)return;
+ trailLook=trailLookFrom=sampleTrailLook(now);trailLookTo=dir;trailLookAt=now;
+}
+function updateTrailCamera(now){trailLook=sampleTrailLook(now);}
+function resetTrailCamera(){trailLook=trailLookFrom=trailLookTo=1;trailLookAt=-Infinity;}
+const trailCameraWorld=()=>scroll+trailLook;
+const trailAnchor=()=>w*.5-trailLook*tile();
 const actorTile=()=>inside?roomLayout().k*23*homeCamera.zoom:tile();
 const roomX=(at=roomScroll)=>roomLayout().left+roomLayout().k*(158+at*23);
 const avatarX=()=>houseActor?.x??(inside?screenHomeX(roomX()):trailAnchor());
@@ -655,6 +671,8 @@ function advanceInput(now){
 }
 function startStepOrWindup(now,dir,held=false){
  const at=inside?roomPos:pos,max=inside?4:TRACK_END;
+ const next=at+dir;
+ if(!inside&&next>=TRACK_START&&next<=max&&!nearEnemy(dir))aimTrail(dir,now);
  if(dir!==direction){
   fromDirection=direction;direction=dir;turnAt=now;
   // Finish turning before the grounded gait starts in the new direction.
@@ -664,7 +682,6 @@ function startStepOrWindup(now,dir,held=false){
  const enemy=inside?null:nearEnemy(dir);
  if(enemy){pendingHit={enemy,time:now+HIT_WINDUP};lastWindup=now}
  else{
-  const next=at+dir;
   if(next<TRACK_START||next>max){
    if(now===turnAt)readyAt=now+PAPER_TURN;
    return;
@@ -1015,7 +1032,8 @@ const meadow=(()=>{
 
  const profiles=[new Map(),new Map(),new Map()];
  function draw(foot,tileWidth){
-  const loaded=ready(),u=sceneUnit(),move=scroll*tileWidth;
+  const cameraWorld=trailCameraWorld();
+  const loaded=ready(),u=sceneUnit(),move=(cameraWorld-1)*tileWidth;
   const key=[canvas.width,canvas.height,foot,move,doorOpen,doorLeafAlpha,frontWallAlpha,art.concat(props,cottageParts,oakFiber,vividCloud,roadStock).map(i=>i.naturalWidth).join(',')].join(':');
   if(key!==prev){
    prev=key;redraws++;ground=move;seams=0;groundedProps=0;layerEdges=3;boardCuts=0;projectedFaces=0;foregroundCards=0;projectedObjects=0;frontPen.clearRect(0,0,w,h);layers=rates.map(r=>move*r);
@@ -1031,7 +1049,7 @@ const meadow=(()=>{
    const camera=x=>x;
    const project=(x,height,z)=>{
     const k=6.8/(6.8+z*.84-height*.27);
-    return [w*.50+(trailAnchor()-w*.50+(x-scroll)*tileWidth)*k,
+    return [w*.50+(x-cameraWorld)*tileWidth*k,
             y-(z*.37+height*.92)*tileWidth*k,k];
    };
    /* Deep sheets overlap without being fused to the walkable ground. */
@@ -1040,7 +1058,7 @@ const meadow=(()=>{
    // and a dark contact line sits a fraction of a meter behind each board.
    function standingSheet(layer,bow,face,side,edge){
     const z0=[17.4,9.15,4.8][layer],bias=[4.5,2.72,1.36][layer],
-        k0=6.8/(6.8+z0*.84),W=Math.ceil(w*.5/(tileWidth*k0)+4),mid=Math.floor(scroll/4)*4+2.0;
+        k0=6.8/(6.8+z0*.84),W=Math.ceil(w*.5/(tileWidth*k0)+4),mid=Math.floor(cameraWorld/4)*4+2.0;
     const right=mid+W,left=mid-W;
     const jag=x=>.012*Math.sin(x*9.1);
     const shape=x=>bias+bow*(.61*Math.sin(x*.43+layer*1.11)+.31*Math.sin(x*.92+layer*2.38)) + jag(x);
@@ -1068,7 +1086,7 @@ const meadow=(()=>{
    standingSheet(2,.81,'#709657','#5a7d45','#a4bb7f');
    const xx=m=>project(m,0,0)[0], edge=x=>2.0*u*Math.sin((x-avatarX()+move)/(16*u));
    const viewReach=w/tileWidth*1.35+4;
-   const lo=Math.floor(scroll-viewReach),hi=Math.ceil(scroll+viewReach);
+   const lo=Math.floor(cameraWorld-viewReach),hi=Math.ceil(cameraWorld+viewReach);
    const pathNear=x=>-1.03+.039*Math.sin(x*1.28)+.015*Math.sin(x*2.97);
    const pathFar=x=>1.11+.043*Math.sin(x*1.09+1.4)+.012*Math.cos(x*3.17);
    const greenCut=x=>-1.58+.085*Math.sin(x*2.6)+.055*Math.sin(x*5.1);
@@ -1136,7 +1154,7 @@ const meadow=(()=>{
    composeHome();
    houseSide='none';
    if(homeVisible&&composedHome){
-    const p=project,cam=scroll+(w*.5-trailAnchor())/tileWidth;
+    const p=project,cam=cameraWorld;
     const sideName=cam<left?'left':cam>right?'right':'front';houseSide=sideName;
     // Sun projects the same geometry onto the cut-paper lawn. Each mask is
     // built as a union of wall/roof faces rather than a round proxy shadow.
@@ -1403,7 +1421,8 @@ function paintTornEnemies(now,base,T,scale){
   const opacity=clamp((drop.at+SCRAP_LIFE-now)/SCRAP_FADE);
   const scraps=drop.scraps??=enemyScraps(sheet,drop.seed);
   scraps.forEach((f,i)=>{
-   const t=clamp((now-drop.at)/f.fall),down=t**1.45,seal=clamp((t-.76)/.24);
+   const flightAge=now-drop.at+(drop.kind==='player'?115:0);
+   const t=clamp(flightAge/f.fall),down=t**1.45,seal=clamp((t-.76)/.24);
    const glide=blendStep(t),flat=lerp(1,.23,blendStep(seal));
    const originX=x+((f.a+f.b)*.5-sheet.width*.5)*unit;
    const originY=base+((f.top+f.bottom)*.5-sheet.height)*unit;
@@ -1795,7 +1814,7 @@ function paintDamagePops(now,cx,floor,T,s,visibility){
 function render(realNow){
  raf=0;if(pausedAt!==null||document.hidden){lifecycle();return;}
  const now=gameTime(realNow);
- const active=!!deathState||!!houseTransition||bufferedMove!==0||turnStep!==null||pendingHit||(pointer&&now>=pointer.next)||now-hopAt<strideMs||now-turnAt<PAPER_TURN||now-lastImpact<680||now-lastHurt<460;
+ const active=trailLook!==trailLookTo||!!deathState||!!houseTransition||bufferedMove!==0||turnStep!==null||pendingHit||(pointer&&now>=pointer.next)||now-hopAt<strideMs||now-turnAt<PAPER_TURN||now-lastImpact<680||now-lastHurt<460;
  if(!active && now-actorPaintAt<32){scheduleFrame();return;}
  actorPaintAt=now;
  resolveContact(now);
@@ -1808,6 +1827,7 @@ function render(realNow){
  updateEnemyAttacks(now);
  if(inside&&!houseTransition)roomScroll=lerp(roomFrom,roomPos,clamp((now-roomAt)/strideMs));
  const u=clamp((now-scrollAt)/strideMs);scroll=lerp(scroll0,pos,u);
+ updateTrailCamera(now);
  if(!inside&&!houseTransition)showTrailArea(pos);
  pen.clearRect(0,0,w,h);
  const T=tile(),cx=trailAnchor(),s=sceneUnit(),floor=Math.min(h*.60,h*.70-56);
@@ -1863,7 +1883,7 @@ function render(realNow){
  }
  pen.globalAlpha=1;scheduleFrame();
 }
-Object.defineProperty(window,'hoshiHopSnapshot',{value:()=>({pos,inside,roomPos,roomScroll,doorOpen,frontWallAlpha,homeDoorProgress:houseTransition?clamp((gameTime()-houseTransition.at)/HOUSE_DURATION):0,houseTransition:!!houseTransition,distanceM:pos,courseEnd:TRACK_END,bossAt:boss.at,bossDefeated:boss.hp===0,moveInterval:MOVE_INTERVAL,targetId:snapshotTarget()?.id??-1,targetHP:snapshotTarget()?.hp??0,enemies:enemies.map(({id,kind,at,hp})=>({id,kind,at,hp})),scrapCount:tornEnemies.length,stats:{hp,maxHP,attack,defense},earned,playerDown:!!deathState,lastHurt,enemyCueCount,lastEnemyCue,damagePops:damagePops.map(d=>({...d})),tapCount,stepCount,avatarX:avatarX(),tile:tile(),width:w,paperSlime:!!slimeSheet.width,slimeFace:"original",neckStockReady:!!(skinStock.naturalWidth&&seamLeft.naturalWidth&&seamRight.naturalWidth),paperShadows:true,suspended:pausedAt!==null,bgmPaused:bgm.paused,sfxPaused:sfx.paused,activeVoices:voices.size,visualScroll:scroll,paperFacing,paperReady:paperReady(),meadow:meadow.snapshot(),idlePose,turnWidth,gaitReady:gaitReady(),gaitFrame,limbSwing,rigidMode,fixedError,soleTarget,floorLine,faceMirrored,plantWorld,plantSide,travelFraction,cachedPoses:poseFrames.size,poseCacheCounts:{...poseCacheCounts},queued:(turnStep!==null||pendingHit||bufferedMove!==0)?1:0,lastWindup,lastImpact,lastSfx,soundCount,stepSoundCount,lastStepSfx,hopAt,deathAudioDecoded:!!deathBuffer,deathCueCount,lastDeathCue,audioDecoded:!!impactBuffer,soilDecoded:stepBuffers.slice(0,2).filter(Boolean).length,woodDecoded:stepBuffers.slice(2).filter(Boolean).length,talkAudioDecoded:!!talkBuffer,footAt,foleyRoute,renderer:'canvas-2d',glError:0})});
+Object.defineProperty(window,'hoshiHopSnapshot',{value:()=>({pos,inside,roomPos,roomScroll,doorOpen,frontWallAlpha,homeDoorProgress:houseTransition?clamp((gameTime()-houseTransition.at)/HOUSE_DURATION):0,houseTransition:!!houseTransition,distanceM:pos,courseEnd:TRACK_END,bossAt:boss.at,bossDefeated:boss.hp===0,moveInterval:MOVE_INTERVAL,targetId:snapshotTarget()?.id??-1,targetHP:snapshotTarget()?.hp??0,enemies:enemies.map(({id,kind,at,hp})=>({id,kind,at,hp})),scrapCount:tornEnemies.length,stats:{hp,maxHP,attack,defense},earned,playerDown:!!deathState,lastHurt,enemyCueCount,lastEnemyCue,damagePops:damagePops.map(d=>({...d})),tapCount,stepCount,avatarX:avatarX(),trailLook,trailAnchor:trailAnchor(),tile:tile(),width:w,paperSlime:!!slimeSheet.width,slimeFace:"original",neckStockReady:!!(skinStock.naturalWidth&&seamLeft.naturalWidth&&seamRight.naturalWidth),paperShadows:true,suspended:pausedAt!==null,bgmPaused:bgm.paused,sfxPaused:sfx.paused,activeVoices:voices.size,visualScroll:scroll,paperFacing,paperReady:paperReady(),meadow:meadow.snapshot(),idlePose,turnWidth,gaitReady:gaitReady(),gaitFrame,limbSwing,rigidMode,fixedError,soleTarget,floorLine,faceMirrored,plantWorld,plantSide,travelFraction,cachedPoses:poseFrames.size,poseCacheCounts:{...poseCacheCounts},queued:(turnStep!==null||pendingHit||bufferedMove!==0)?1:0,lastWindup,lastImpact,lastSfx,soundCount,stepSoundCount,lastStepSfx,hopAt,deathAudioDecoded:!!deathBuffer,deathCueCount,lastDeathCue,audioDecoded:!!impactBuffer,soilDecoded:stepBuffers.slice(0,2).filter(Boolean).length,woodDecoded:stepBuffers.slice(2).filter(Boolean).length,talkAudioDecoded:!!talkBuffer,footAt,foleyRoute,renderer:'canvas-2d',glError:0})});
 resize();startDeviceHud();lifecycle();startBgm();scheduleFrame();
 })();
 </script></body></html>
