@@ -16,6 +16,8 @@
 .distance-badge .max{font-weight:450;color:#fff4cfcf}
 .trail-clear{left:max(12px,calc((100% - 540px)/2));right:auto;color:#fff0bd}
 .trail-clear[hidden]{display:none}
+.area-badge{position:absolute;z-index:6;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));margin:0;padding:5px 11px 6px;border:1px solid #f4e6b999;border-radius:9px;background:#292e24cb;color:#fff5d6;font:750 clamp(12px,3.4vw,16px)/1.35 system-ui,sans-serif;letter-spacing:.035em;white-space:nowrap;pointer-events:none;transform-origin:center;box-shadow:0 2px 6px #20241c37}
+.area-badge[hidden]{display:none}
 @media(max-height:600px){.pads .panel.status{gap:2px;padding:5px 9px}.status-tag{display:none}.status dl div{padding:2px 0}}
 
 .paper-grain{position:absolute;inset:0;pointer-events:none;opacity:.18}#foreground{pointer-events:none}
@@ -40,6 +42,7 @@
  <header>弟</header><p id="homeLine" aria-live="polite"></p>
  <footer><button id="homeDismiss">閉じる</button><button id="homeNext">次へ</button></footer>
 </section>
+<p id="areaBadge" class="area-badge" role="status" hidden></p>
 <p id="distance" class="distance-badge" aria-label="現在地と終点"><span id="metres">0</span> m <span class="max">/ 100 m</span></p>
 <p id="trailClear" class="distance-badge trail-clear" role="status" hidden>大スライム撃破！</p>
 <div class="pads">
@@ -298,6 +301,27 @@ const metres=document.querySelector('#metres'),trailClear=document.querySelector
 const sceneUnit=()=>clamp(Math.min(h/402,w/364*1.12),.55,1.38);
 function tile(){return clamp(45.4*sceneUnit(),30,61)}
 const TRACK_START=0,TRACK_END=enemyPositions[bossId];
+const trailAreas=[{start:0,name:'はじまりの草原'}];
+const areaBadge=document.querySelector('#areaBadge');
+let displayedArea=null,areaAnimation=null;
+function showTrailArea(distance){
+ let area=null;
+ for(const entry of trailAreas){if(distance<entry.start)break;area=entry;}
+ if(!area||area===displayedArea)return;
+ displayedArea=area;
+ areaAnimation?.cancel();areaAnimation=null;
+ areaBadge.textContent=area.name;areaBadge.hidden=false;
+ if(!areaBadge.animate||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
+ const box=areaBadge.getBoundingClientRect();
+ const dx=w*.5-box.left-box.width*.5,dy=h*.30-box.top-box.height*.5;
+ const big=`translate(${dx}px,${dy}px) scale(2.08)`;
+ areaAnimation=areaBadge.animate([
+  {transform:`translate(${dx}px,${dy}px) scale(1.86)`,opacity:0,offset:0},
+  {transform:big,opacity:1,offset:.17},
+  {transform:big,opacity:1,offset:.62,easing:'cubic-bezier(.22,.82,.26,1)'},
+  {transform:'none',opacity:1,offset:1}
+ ],{duration:1680});
+}
 const trailAnchor=()=>w*.5-tile();
 const actorTile=()=>inside?roomLayout().k*23*homeCamera.zoom:tile();
 const roomX=(at=roomScroll)=>roomLayout().left+roomLayout().k*(158+at*23);
@@ -333,7 +357,7 @@ function lifecycle(){
   if(pausedAt!==null)return;
   pausedAt=performance.now();
   if(raf){cancelAnimationFrame(raf);raf=0;}
-  pointer=null;tapClock=-Infinity;tapBeat=0;
+  pointer=null;bufferedMove=0;tapClock=-Infinity;tapBeat=0;
   bgm.pause();sfx.pause();doorSound.pause();deathSound.pause();talkSound.pause();for(const el of stepPlayers)el.pause();
   for(const v of voices){try{v.stop()}catch(_){}}
   voices.clear();if(impactContext?.state==='running')impactContext.suspend().catch(()=>{});
@@ -420,6 +444,10 @@ function advanceInput(now){
  if(turnStep!==null){
   const dir=turnStep;turnStep=null;startStepOrWindup(now,dir);return;
  }
+ if(bufferedMove){
+  const dir=bufferedMove;bufferedMove=0;
+  if(canBufferMove(dir)){startStepOrWindup(now,dir);return;}
+ }
  if(pointer&&now>=pointer.next)startStepOrWindup(now,pointer.dir,true);
 }
 function startStepOrWindup(now,dir,held=false){
@@ -468,11 +496,21 @@ function act(dir,now=gameTime(),fromPress=false){
  primeAudio();
  if(!fromPress)tapCount++;
  noteWalkingBeat(dir,now);
- // Reject early taps instead of running them after the current action.
- if(pendingHit||turnStep!==null||now<readyAt)return;
+ if(pendingHit||turnStep!==null)return;
+ if(now<readyAt){
+  // Reserve only one legal movement, never an extra swing.
+  bufferedMove=now<hopAt+strideMs&&canBufferMove(dir)?dir:0;
+  return;
+ }
+ bufferedMove=0;
  flushFoot(now);startStepOrWindup(now,dir);
 }
-let pointer=null;
+let pointer=null,bufferedMove=0;
+function canBufferMove(dir){
+ const at=inside?roomPos:pos,next=at+dir;
+ return next>=TRACK_START&&next<=(inside?4:TRACK_END)&&
+  (inside||dir<0||enemyAt(targetId)>next);
+}
 for(const surface of document.querySelectorAll('.stage,.pads')){
  surface.addEventListener('pointerdown',e=>{
   const control=e.target.closest('[data-direction]');
@@ -493,7 +531,9 @@ for(const surface of document.querySelectorAll('.stage,.pads')){
   // Android/WebView may unlock audio only on release; never issue a second move.
   primeAudio();
  });
- for(const k of ['pointercancel','lostpointercapture'])surface.addEventListener(k,e=>{if(samePointer(e))pointer=null;});
+ for(const k of ['pointercancel','lostpointercapture'])surface.addEventListener(k,e=>{
+  if(samePointer(e)){pointer=null;bufferedMove=0;}
+ });
  surface.addEventListener('contextmenu',e=>{if(e.target.closest('[data-direction]'))e.preventDefault();});
 }
 window.addEventListener('keydown',e=>{
@@ -1226,7 +1266,7 @@ function placeHomeControls(){
 function startHouseTransition(dest){
  if(houseTransition||pausedAt!==null||document.hidden||talkPage>=0||inside===dest)return;
  if(dest&&(enterHome.hidden||!atDoor()))return;
- pointer=null;turnStep=null;tapClock=-Infinity;tapBeat=0;primeAudio();
+ pointer=null;bufferedMove=0;turnStep=null;tapClock=-Infinity;tapBeat=0;primeAudio();
  doorSound.volume=.68;doorSound.currentTime=0;play(doorSound);
  if(dest){
   outsidePose={direction,fromDirection};
@@ -1296,7 +1336,7 @@ document.addEventListener('click',e=>{
 talkHome.addEventListener('click',()=>{
  if(!inside||houseTransition||pausedAt!==null||talkPage>=0)return;
  playTalkCue();
- pointer=null;turnStep=null;setTalk(0);if(!homeNext.hidden)homeNext.focus({preventScroll:true});
+ pointer=null;bufferedMove=0;turnStep=null;setTalk(0);if(!homeNext.hidden)homeNext.focus({preventScroll:true});
 });
 homeNext.addEventListener('click',()=>{
  playTalkCue();
@@ -1475,7 +1515,7 @@ function drawBossGauge(x,y,s,hp){
 function render(realNow){
  raf=0;if(pausedAt!==null||document.hidden){lifecycle();return;}
  const now=gameTime(realNow);
- const active=!!houseTransition||turnStep!==null||pendingHit||(pointer&&now>=pointer.next)||now-hopAt<strideMs||now-turnAt<PAPER_TURN||now-lastImpact<680;
+ const active=!!houseTransition||bufferedMove!==0||turnStep!==null||pendingHit||(pointer&&now>=pointer.next)||now-hopAt<strideMs||now-turnAt<PAPER_TURN||now-lastImpact<680;
  if(!active && now-actorPaintAt<32){scheduleFrame();return;}
  actorPaintAt=now;
  resolveContact(now);
@@ -1484,6 +1524,7 @@ function render(realNow){
  advanceInput(now);
  if(inside&&!houseTransition)roomScroll=lerp(roomFrom,roomPos,clamp((now-roomAt)/strideMs));
  const u=clamp((now-scrollAt)/strideMs);scroll=lerp(scroll0,pos,u);
+ if(!inside&&!houseTransition)showTrailArea(pos);
  pen.clearRect(0,0,w,h);
  const T=tile(),cx=trailAnchor(),s=sceneUnit(),floor=Math.min(h*.60,h*.70-56);
  meadow.draw(floor,T);
@@ -1525,7 +1566,7 @@ function render(realNow){
  }
  pen.globalAlpha=1;scheduleFrame();
 }
-Object.defineProperty(window,'hoshiHopSnapshot',{value:()=>({pos,inside,roomPos,roomScroll,doorOpen,frontWallAlpha,homeDoorProgress:houseTransition?clamp((gameTime()-houseTransition.at)/HOUSE_DURATION):0,houseTransition:!!houseTransition,distanceM:pos,courseEnd:TRACK_END,bossAt:enemyAt(bossId),bossDefeated:kills.has(bossId),moveInterval:MOVE_INTERVAL,targetId,targetHP,tapCount,stepCount,avatarX:avatarX(),tile:tile(),width:w,paperSlime:!!slimeSheet.width,slimeFace:"original",neckStockReady:!!(skinStock.naturalWidth&&seamLeft.naturalWidth&&seamRight.naturalWidth),paperShadows:true,suspended:pausedAt!==null,bgmPaused:bgm.paused,sfxPaused:sfx.paused,activeVoices:voices.size,visualScroll:scroll,paperFacing,paperReady:paperReady(),meadow:meadow.snapshot(),idlePose,turnWidth,gaitReady:gaitReady(),gaitFrame,limbSwing,rigidMode,fixedError,soleTarget,floorLine,faceMirrored,plantWorld,plantSide,travelFraction,cachedPoses:poseFrames.size,poseCacheCounts:{...poseCacheCounts},queued:(turnStep!==null||pendingHit)?1:0,lastWindup,lastImpact,lastSfx,soundCount,stepSoundCount,lastStepSfx,hopAt,deathAudioDecoded:!!deathBuffer,deathCueCount,lastDeathCue,audioDecoded:!!impactBuffer,soilDecoded:stepBuffers.slice(0,2).filter(Boolean).length,woodDecoded:stepBuffers.slice(2).filter(Boolean).length,talkAudioDecoded:!!talkBuffer,footAt,foleyRoute,renderer:'canvas-2d',glError:0})});
+Object.defineProperty(window,'hoshiHopSnapshot',{value:()=>({pos,inside,roomPos,roomScroll,doorOpen,frontWallAlpha,homeDoorProgress:houseTransition?clamp((gameTime()-houseTransition.at)/HOUSE_DURATION):0,houseTransition:!!houseTransition,distanceM:pos,courseEnd:TRACK_END,bossAt:enemyAt(bossId),bossDefeated:kills.has(bossId),moveInterval:MOVE_INTERVAL,targetId,targetHP,tapCount,stepCount,avatarX:avatarX(),tile:tile(),width:w,paperSlime:!!slimeSheet.width,slimeFace:"original",neckStockReady:!!(skinStock.naturalWidth&&seamLeft.naturalWidth&&seamRight.naturalWidth),paperShadows:true,suspended:pausedAt!==null,bgmPaused:bgm.paused,sfxPaused:sfx.paused,activeVoices:voices.size,visualScroll:scroll,paperFacing,paperReady:paperReady(),meadow:meadow.snapshot(),idlePose,turnWidth,gaitReady:gaitReady(),gaitFrame,limbSwing,rigidMode,fixedError,soleTarget,floorLine,faceMirrored,plantWorld,plantSide,travelFraction,cachedPoses:poseFrames.size,poseCacheCounts:{...poseCacheCounts},queued:(turnStep!==null||pendingHit||bufferedMove!==0)?1:0,lastWindup,lastImpact,lastSfx,soundCount,stepSoundCount,lastStepSfx,hopAt,deathAudioDecoded:!!deathBuffer,deathCueCount,lastDeathCue,audioDecoded:!!impactBuffer,soilDecoded:stepBuffers.slice(0,2).filter(Boolean).length,woodDecoded:stepBuffers.slice(2).filter(Boolean).length,talkAudioDecoded:!!talkBuffer,footAt,foleyRoute,renderer:'canvas-2d',glError:0})});
 resize();lifecycle();startBgm();scheduleFrame();
 })();
 </script></body></html>
