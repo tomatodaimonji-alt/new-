@@ -472,13 +472,15 @@ const LOOT_BADGES=Object.freeze({
  boss:{name:'ビッグスライムのバッジ（仮）',bonus:'特殊効果は未設定',rate:.35,mark:'★',color:'#a7df9d'},
 });
 const DROP_IDS=['slime','bug','rock','vine'],BADGE_IDS=[...DROP_IDS,'boss'];
+const BADGE_CAPS=Object.freeze({slime:100,bug:100,rock:100,boss:1});
+const badgeLimit=id=>BADGE_CAPS[id]??MAX_VALUE;
 const chestStop=at=>Number.isInteger(at)&&at>=100&&at<=1000&&at%100===0;
 function chestLoot(at,rng=Math.random,rareAllowed=true){
  const key=at===100&&rareAllowed&&rng()<LOOT_BADGES.boss.rate?'boss':DROP_IDS[Math.min(3,Math.floor(rng()*4))];
  return {at,key,amount:key==='boss'?1:Math.max(1,at/100)};
 }
 function loadBadgeProgress(data){
- const badgeLoot=Object.fromEntries(BADGE_IDS.map(k=>[k,intSave(data?.badgeLoot?.[k],k==='boss'?1:MAX_VALUE)]));
+ const badgeLoot=Object.fromEntries(BADGE_IDS.map(k=>[k,intSave(data?.badgeLoot?.[k],badgeLimit(k))]));
  const groundBossChests={},chestInventory=[];
  let seed=(intSave(data?.wallet)^Math.imul(intSave(data?.bossChests),2654435761))>>>0;
  const rng=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
@@ -504,12 +506,14 @@ function loadBadgeProgress(data){
  return {badgeLoot,groundBossChests,chestInventory};
 }
 function awardBadge(p,key,n=1){
- p.badgeLoot[key]=Math.min(key==='boss'?1:MAX_VALUE,p.badgeLoot[key]+n);
+ const before=p.badgeLoot[key];
+ p.badgeLoot[key]=Math.min(badgeLimit(key),before+n);
+ return p.badgeLoot[key]-before;
 }
 function normalBadgeDrop(p,e,rng=Math.random){
  const d=Object.hasOwn(LOOT_BADGES,e.kind)&&e.kind!=='boss'?LOOT_BADGES[e.kind]:null;
- if(!d||e.at>=100||rng()>=d.rate)return null;
- awardBadge(p,e.kind);return e.kind;
+ if(!d||e.at>=100||p.badgeLoot[e.kind]>=badgeLimit(e.kind)||rng()>=d.rate)return null;
+ return awardBadge(p,e.kind)>0?e.kind:null;
 }
 function bossBadgeStage(p,at,rng=Math.random){
  const rareAvailable=!p.badgeLoot.boss&&!p.chestInventory.some(x=>x.key==='boss');
@@ -525,7 +529,7 @@ function storeBossChest(p,at){
 function openStoredChests(p,all=false){
  const count=Object.fromEntries(BADGE_IDS.map(key=>[key,0]));
  for(const item of p.chestInventory.splice(0,all?p.chestInventory.length:1)){
-  awardBadge(p,item.key,item.amount);count[item.key]+=item.amount;
+  count[item.key]+=awardBadge(p,item.key,item.amount);
  }
  return BADGE_IDS.filter(key=>count[key]).map(key=>({key,name:LOOT_BADGES[key].name,amount:count[key],desc:LOOT_BADGES[key].bonus}));
 }
@@ -631,14 +635,14 @@ function refreshBadgeList(){
  const key=BADGE_IDS.map(id=>profile.badgeLoot[id]).join('/')+'/'+Number(profile.autoLearned)+'/'+Number(profile.warpLearned);
  if(key===badgeListKey)return;badgeListKey=key;
  const rows=[];
- const row=(name,desc,mark,color,count)=>{
+ const row=(name,desc,mark,color,count,cap)=>{
   const n=document.createElement('li'),icon=document.createElement('span'),copy=document.createElement('span'),title=document.createElement('strong'),detail=document.createElement('small');
   icon.className='skill-badge';icon.textContent=mark;icon.style.color=color;icon.setAttribute('aria-hidden','true');
-  title.textContent=name+(count>0?' ×'+count:'');detail.textContent=desc;
+  title.textContent=name+(count>0?' ×'+count+(cap===100?'/100':''):'');detail.textContent=desc;
   copy.append(title,detail);n.append(icon,copy);rows.push(n);
  };
  for(const id of BADGE_IDS){
-  const d=LOOT_BADGES[id],n=profile.badgeLoot[id];if(n)row(d.name,d.bonus,d.mark,d.color,n);
+  const d=LOOT_BADGES[id],n=profile.badgeLoot[id];if(n)row(d.name,d.bonus,d.mark,d.color,n,BADGE_CAPS[id]);
  }
  if(profile.autoLearned)row('オート','自動進行','↻','#bde0b1',0);
  if(profile.warpLearned)row('ワープ','到達済みの地点へ','◎','#b5dbd2',0);
@@ -699,9 +703,8 @@ function confirmChestOpen(all){
  if(all?(chestMenuStage!=='choose'||profile.chestInventory.length<2):!['choose','rewards'].includes(chestMenuStage))return;
  chestMenuStage='rewards';
  const rewards=openStoredChests(profile,all);
- if(!rewards.length){showBossChestHud();saveGrowth();closeChestMenu();return;}
  updateBuild(false);showBossChestHud();saveGrowth();
- chestTitle.textContent='獲得したバッジ';chestPreview.hidden=true;chestConfirmAll.hidden=true;
+ chestTitle.textContent=rewards.length?'獲得したバッジ':'バッジ所持上限';chestPreview.hidden=true;chestConfirmAll.hidden=true;
  const remaining=profile.chestInventory.length;
  chestConfirm.hidden=remaining===0;
  chestConfirm.textContent='続けて開封する';
@@ -714,6 +717,7 @@ function confirmChestOpen(all){
   name.textContent=r.name+(r.amount>1?' ×'+r.amount:'');detail.textContent=r.desc;
   copy.append(name,detail);li.append(icon,copy);return li;
  });
+ if(!rows.length){const li=document.createElement('li'),icon=document.createElement('span'),copy=document.createElement('span');icon.textContent='○';copy.textContent='この宝箱のバッジは上限に達しています。';li.append(icon,copy);rows.push(li);}
  chestRewards.replaceChildren(...rows);chestRewards.hidden=false;chestRewards.scrollTop=0;
  document.querySelector('#bossBadgeAnnouncement').textContent=rewards.map(r=>r.name+'：'+r.desc).join('、');
  (remaining?chestConfirm:chestBack).focus({preventScroll:true});
