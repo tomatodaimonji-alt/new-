@@ -98,7 +98,7 @@
 .level-up-fx{position:absolute;inset:0;z-index:8;pointer-events:none;overflow:hidden}
 .level-up-fx span{position:absolute;left:0;top:0;white-space:nowrap;font:850 clamp(14px,4vw,19px)/1.12 system-ui,sans-serif;text-shadow:0 2px 2px #332719;-webkit-text-stroke:2.5px #41341f;paint-order:stroke fill}
 .level-up-fx span[hidden]{display:none}
-#levelBanner{font-size:clamp(17px,5vw,24px);color:#ffe69c}
+#levelBanner{font-size:clamp(19px,5.2vw,26px);font-weight:900;letter-spacing:.015em;color:#ffe69c}
 #levelHP{color:#d7ffb9}#levelAttack{color:#ffe0a1}
 .player-stats dd[data-level-flash="1"]{color:#e8ffd2;text-shadow:0 0 8px #f6efa0}
 #reserve{display:block;text-align:left}
@@ -391,7 +391,15 @@ bossChestArt.src=document.querySelector('#bossChestArt').getAttribute('src');
 const chestDropTimes=new Map(),chestPickupQueued=new Set();
 const levelText=document.querySelector('#coinBoost'),xpText=document.querySelector('#playerXP');
 const levelBanner=document.querySelector('#levelBanner'),levelHP=document.querySelector('#levelHP'),levelAttack=document.querySelector('#levelAttack');
-const LEVEL_START=215,LEVEL_SHOW_GAINS=470,LEVEL_FLY=1200,LEVEL_HP_END=1580,LEVEL_ATK_END=1720,LEVEL_CLEAR=1960;
+const LEVEL_START=215,LEVEL_BANNER_MS=1520,LEVEL_SHOW_GAINS=470,LEVEL_FLY=1200,LEVEL_HP_END=1580,LEVEL_ATK_END=1720,LEVEL_CLEAR=1960;
+const reduceLevelFlash=window.matchMedia?.('(prefers-reduced-motion: reduce)');
+function levelGlow(now){
+ const age=levelMotion?now-levelMotion.at:-1;
+ if(age<0||age>=LEVEL_BANNER_MS)return 0;
+ const envelope=1-clamp((age-LEVEL_BANNER_MS+160)/160);
+ const glow=reduceLevelFlash?.matches ? .32 : .18+.76*(1+Math.cos(2*Math.PI*age/480))*.5;
+ return envelope*glow;
+}
 let levelMotion=null,levelQueued=null,lastLevelCue=null;
 let unseenHP=0,unseenAttack=0;
 function pushLevelMotion(now,dh,da){
@@ -417,7 +425,7 @@ function renderLevelUp(now,foot,height){
  const age=now-m.at;
  if(age<0)return;
  if(!m.started){
-  m.started=true;levelBanner.textContent='レベルアップ！';
+  m.started=true;levelBanner.textContent='LvUP!';
   levelHP.textContent='HP +'+m.hp;levelAttack.textContent='攻撃 +'+m.attack;
   playCoinCue('level',now);
  }
@@ -432,8 +440,12 @@ function renderLevelUp(now,foot,height){
  }
  const rect=cabinet.getBoundingClientRect(),view=stageViewport.getBoundingClientRect();
  const x=avatarX()+(view.left??0)-(rect.left??0),y=Math.max(128,foot-height-86)+(view.top??0)-(rect.top??0);
- if(age<1130){placeLevelText(levelBanner,x,y-clamp(age/1130)*9,1-clamp((age-900)/230),.92+.08*clamp(age/115));}
- else levelBanner.hidden=true;
+ if(age<LEVEL_BANNER_MS){
+  const glow=levelGlow(now);
+  levelBanner.style.color='rgb(255 235 '+Math.round(153+100*glow)+')';
+  levelBanner.style.textShadow='0 2px 2px #332719,0 0 '+(4+glow*15).toFixed(1)+'px rgba(255,220,119,'+glow.toFixed(2)+')';
+  placeLevelText(levelBanner,x,y,1-clamp((age-LEVEL_BANNER_MS+160)/160));
+ }else levelBanner.hidden=true;
  const flight=(el,target,labelDx,labelDy,delta,end)=>{
   if(!delta||age<LEVEL_SHOW_GAINS||age>=end){el.hidden=true;return;}
   const p=clamp((age-LEVEL_FLY)/(end-LEVEL_FLY)),ease=p*p*(3-2*p);
@@ -728,16 +740,23 @@ function playerFlash(hit,now){
  if(age>=112&&age<202)return .22*(1-(age-112)/96);
  return 0;
 }
-const tintCache=new WeakMap();
-function paperHitMask(sheet){
- let mask=tintCache.get(sheet);
+const tintCache=new WeakMap(),levelTintCache=new WeakMap();
+function paperHitMask(sheet,level=false){
+ const cache=level?levelTintCache:tintCache;
+ let mask=cache.get(sheet);
  if(!mask){
   mask=document.createElement('canvas');mask.width=sheet.width;mask.height=sheet.height;
   const c=mask.getContext('2d');c.drawImage(sheet,0,0);
-  c.globalCompositeOperation='source-in';c.fillStyle='#e85e55';c.fillRect(0,0,mask.width,mask.height);
-  tintCache.set(sheet,mask);
+  c.globalCompositeOperation='source-in';c.fillStyle=level?'#fff7dd':'#e85e55';c.fillRect(0,0,mask.width,mask.height);
+  cache.set(sheet,mask);
  }
  return mask;
+}
+function paintLevelPaper(c,sheet,dx,dy,dw,dh,glow,opacity){
+ if(glow<=0||opacity<=0)return;
+ c.save();c.globalAlpha=opacity*glow*.46;
+ c.shadowColor='#ffe39b';c.shadowBlur=5+glow*14;
+ c.drawImage(paperHitMask(sheet,true),dx,dy,dw,dh);c.restore();
 }
 function drawPaper(now,foot,height,transfer=null){
  paperPen.clearRect(0,0,w,h);
@@ -766,14 +785,16 @@ function drawPaper(now,foot,height,transfer=null){
  const dx=-f.soleX*k,dy=-f.soleY*k,dw=f.pose.width*k,dh=f.pose.height*k;
  paperPen.save();paperPen.translate(x,foot);paperPen.rotate(bounceTilt+side*.032);
  const fade=turn<1?clamp((turnWidth-.075)/.125):1;
- const tint=playerFlash(lastHurt,now);
+ const tint=playerFlash(lastHurt,now),glow=levelGlow(now);
  if(fade<1){const edge=clamp(height*.014,1.35,2.5),cut=cutEdge(sheet);
   paperPen.globalAlpha=1-fade;paperPen.drawImage(cut,-edge*.5,-height,edge,height);
+  paintLevelPaper(paperPen,cut,-edge*.5,-height,edge,height,glow,1-fade);
   if(tint){paperPen.globalAlpha=(1-fade)*tint;paperPen.drawImage(paperHitMask(cut),-edge*.5,-height,edge,height);}
  }
  paperPen.globalAlpha=fade;
  paperPen.transform(Math.max(.018,turnWidth),side*.056,side*.014,1,0,0);
  paperPen.drawImage(f.pose,dx,dy,dw,dh);
+ paintLevelPaper(paperPen,f.pose,dx,dy,dw,dh,glow,fade);
  if(tint){paperPen.globalAlpha=fade*tint;paperPen.drawImage(paperHitMask(f.pose),dx,dy,dw,dh);}
  paperPen.restore();
  soleTarget=foot;
