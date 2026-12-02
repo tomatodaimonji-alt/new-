@@ -100,9 +100,9 @@
 #canvas,#actors,#foreground{transform-origin:0 0}
 .growth-progress{margin:0;color:#fff0bc;font:700 clamp(9px,2.65vw,12px)/1.2 system-ui,sans-serif;font-variant-numeric:tabular-nums}
 .level-up-fx{position:absolute;inset:0;z-index:8;pointer-events:none;overflow:hidden}
-.level-up-fx span{position:absolute;left:0;top:0;white-space:nowrap;font:850 clamp(14px,4vw,19px)/1.12 system-ui,sans-serif;text-shadow:0 2px 2px #332719;-webkit-text-stroke:2.5px #41341f;paint-order:stroke fill}
-.level-up-fx span[hidden]{display:none}
-#levelBanner{font-size:clamp(19px,5.2vw,26px);font-weight:900;letter-spacing:.015em;color:#ffe69c}
+#levelBanner{position:absolute;left:0;top:0;display:grid;justify-items:center;gap:2px;white-space:nowrap;text-align:center;font:850 clamp(13px,3.5vw,17px)/1.10 system-ui,sans-serif;color:#ffe69c;text-shadow:0 2px 2px #332719;-webkit-text-stroke:2px #41341f;paint-order:stroke fill}
+#levelBanner[hidden],#levelBanner [hidden]{display:none}
+#levelBanner strong{font-size:clamp(21px,5.8vw,30px);font-weight:900;letter-spacing:.015em;-webkit-text-stroke-width:2.5px}
 #reserve{display:block;text-align:left}
 .skill-kit{position:relative;width:100%;padding:clamp(5px,2.2vw,12px);pointer-events:none}
 .skill-kit-header{position:relative;z-index:3;display:flex;align-items:center;justify-content:flex-start;gap:8px;margin:0 0 6px}
@@ -170,7 +170,7 @@
  <section class="panel" id="reserve"><button class="panel-tap" aria-label="右へ移動・攻撃" data-direction="1"></button>
   <div class="skill-kit"><header class="skill-kit-header"><h2>スキルバッジ</h2><button type="button" class="skill-edit" id="skillEdit" aria-pressed="false">編集</button></header><div class="skill-slots"><button type="button" class="skill-slot" id="skillSlot1" disabled><span class="skill-badge" aria-hidden="true"><img id="skillSlot1Art" alt="" hidden></span><span><strong id="skillSlot1Name">未セット</strong><small id="skillSlot1Detail">枠 1</small></span></button><button type="button" class="skill-slot" id="skillSlot2" disabled><span class="skill-badge" aria-hidden="true"><img id="skillSlot2Art" alt="" hidden></span><span><strong id="skillSlot2Name">未セット</strong><small id="skillSlot2Detail">枠 2</small></span></button></div></div></section>
 </div><p class="sr">画面の左右を押して移動・攻撃します。スキルバッジ店でオートを手に入れると切り替えられます。</p>
-<div class="level-up-fx" aria-hidden="true"><span id="levelBanner" hidden></span></div>
+<div class="level-up-fx" aria-hidden="true"><div id="levelBanner" hidden><strong>LvUP!</strong><span id="levelHP"></span><span id="levelAttack"></span></div></div>
 <div id="deathShade" class="death-shade" aria-hidden="true"></div>
 <div id="resetDialog" class="reset-dialog" role="alertdialog" aria-modal="true" aria-labelledby="resetTitle" aria-describedby="resetDescription" hidden>
  <section class="reset-card">
@@ -390,8 +390,8 @@ const bossChestArt=new Image();
 bossChestArt.src=document.querySelector('#bossChestArt').getAttribute('src');
 const chestDropTimes=new Map(),chestPickupQueued=new Set();
 const levelText=document.querySelector('#coinBoost'),xpText=document.querySelector('#playerXP');
-const levelBanner=document.querySelector('#levelBanner');
-const LEVEL_START=215,LEVEL_BANNER_MS=2120;
+const levelBanner=document.querySelector('#levelBanner'),levelHP=document.querySelector('#levelHP'),levelAttack=document.querySelector('#levelAttack');
+const LEVEL_START=215,LEVEL_BANNER_MS=2500;
 const reduceLevelFlash=window.matchMedia?.('(prefers-reduced-motion: reduce)');
 function levelGlow(now){
  const age=levelMotion?now-levelMotion.at:-1;
@@ -403,7 +403,11 @@ function levelGlow(now){
 let levelMotion=null,lastLevelCue=null;
 function pushLevelMotion(now,dh,da){
  if(!dh&&!da)return;
- if(!levelMotion||levelMotion.started)levelMotion={at:now+(levelMotion?0:LEVEL_START),started:false};
+ if(!levelMotion)levelMotion={at:now+LEVEL_START,hp:dh,attack:da,started:false};
+ else{
+  levelMotion.hp+=dh;levelMotion.attack=roundHit(levelMotion.attack+da);
+  if(levelMotion.started){levelMotion.at=now;levelMotion.started=false;}
+ }
 }
 function clearLevelMotion(){
  levelMotion=null;levelBanner.hidden=true;
@@ -419,11 +423,13 @@ function renderLevelUp(now,foot,height){
  if(age<0)return;
  if(age>=LEVEL_BANNER_MS){clearLevelMotion();return;}
  if(!m.started){
-  m.started=true;levelBanner.textContent='LvUP!';
+  m.started=true;
+  levelHP.hidden=!m.hp;levelHP.textContent='HP+'+m.hp;
+  levelAttack.hidden=!m.attack;levelAttack.textContent='攻撃+'+m.attack;
   playCoinCue('level',now);
  }
  const rect=cabinet.getBoundingClientRect(),view=stageViewport.getBoundingClientRect();
- const x=avatarX()+(view.left??0)-(rect.left??0),y=Math.max(116,foot-height-40)+(view.top??0)-(rect.top??0);
+ const x=avatarX()+(view.left??0)-(rect.left??0),y=Math.max(116,foot-height-52)+(view.top??0)-(rect.top??0);
  const glow=levelGlow(now);
  levelBanner.style.color='rgb(255 235 '+Math.round(153+100*glow)+')';
  levelBanner.style.textShadow='0 2px 2px #332719,0 0 '+(4+glow*15).toFixed(1)+'px rgba(255,220,119,'+glow.toFixed(2)+')';
