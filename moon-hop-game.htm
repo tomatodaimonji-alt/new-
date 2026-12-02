@@ -1303,16 +1303,52 @@ function playStep(now){
  if(foleyRoute){stepSoundCount++;lastStepSfx=now;}
 }
 const forestBgm=document.querySelector('#forestBgm');
-let activeBgm=null;
+let activeBgm=null,bgmFade=null;
+const BGM_FADE_OUT=360,BGM_SILENCE=180,BGM_FADE_IN=520;
+const pendingBgmPlay=new WeakSet();
+const bgmVolume=track=>track===forestBgm?.77:.82;
+function ensureBgm(track){
+ if(!track?.paused||pendingBgmPlay.has(track))return;
+ pendingBgmPlay.add(track);
+ const playing=play(track);
+ if(!playing?.then){pendingBgmPlay.delete(track);return;}
+ playing.then(()=>{
+  if(pausedAt!==null||document.hidden||activeBgm!==track)track.pause();
+ }).catch(()=>{}).finally(()=>pendingBgmPlay.delete(track));
+}
+function pickBgm(track,volume){
+ activeBgm=track;track.volume=volume;ensureBgm(track);
+}
 function startBgm(){
  if(pausedAt!==null||document.hidden)return;
- const next=pos>=101?forestBgm:bgm;
- if(activeBgm!==next){activeBgm?.pause();activeBgm=next;}
- if(!next.paused)return;
- next.volume=next===forestBgm?.77:.82;
- play(next)?.then(()=>{if(pausedAt!==null||document.hidden||activeBgm!==next)next.pause();}).catch(()=>{});
+ const next=pos>=101?forestBgm:bgm,now=gameTime();
+ if(bgmFade?.phase==='gap'){bgmFade.to=next;return;}
+ if(!activeBgm){pickBgm(next,bgmVolume(next));return;}
+ if(activeBgm!==next){
+  if(bgmFade?.phase!=='out')bgmFade={phase:'out',at:now,from:activeBgm.volume,to:next};
+  else bgmFade.to=next;
+ }else if(bgmFade?.phase==='out'){
+  // Reversing before the handoff brings the original track back gently.
+  bgmFade={phase:'in',at:now,from:activeBgm.volume};
+ }
+ ensureBgm(activeBgm);
 }
-
+function updateBgmFade(now){
+ const f=bgmFade;if(!f||pausedAt!==null||document.hidden)return;
+ if(f.phase==='gap'){
+  if(now-f.at<BGM_SILENCE)return;
+  pickBgm(f.to,0);
+  bgmFade={phase:'in',at:now,from:0};
+  return;
+ }
+ const out=f.phase==='out',k=clamp((now-f.at)/(out?BGM_FADE_OUT:BGM_FADE_IN)),ease=k*k*(3-2*k);
+ activeBgm.volume=lerp(f.from,out?0:bgmVolume(activeBgm),ease);
+ if(k<1)return;
+ if(out){
+  activeBgm.pause();activeBgm=null;
+  bgmFade={phase:'gap',at:now,to:f.to};
+ }else bgmFade=null;
+}
 function primeAudio(){
  startBgm();
  if(!impactContext){
@@ -2852,7 +2888,7 @@ function finishBoot(now){
 }
 function render(realNow){
  raf=0;if(pausedAt!==null||document.hidden){lifecycle();return;}
- const now=gameTime(realNow);
+ const now=gameTime(realNow);updateBgmFade(now);
  const active=warpArrival(now)<1||!!fireEffect||!!levelMotion||trailLook!==trailLookTo||!!deathState||!!houseTransition||(!inside&&(pendingHit||(manualDir||heldDir||profile.autoOn&&!autoWaiting&&pos+autoDir>=TRACK_START&&pos+autoDir<=TRACK_END)&&now>=readyAt))||now-hopAt<strideMs||now-turnAt<PAPER_TURN||now-lastImpact<680||damagePops.length>0||(talkPage>=0&&talkShown<talkChars.length);
  if(!active && now-actorPaintAt<32){scheduleFrame();return;}
  actorPaintAt=now;
@@ -2930,7 +2966,7 @@ function render(realNow){
  renderLevelUp(now,floorLine,outdoorHeight);
  pen.globalAlpha=1;finishBoot(now);scheduleFrame();
 }
-Object.defineProperty(window,'hoshiHopSnapshot',{value:()=>({pos,inside,roomPos,roomScroll,doorOpen,frontWallAlpha,roomHost:brotherView,coinPickupPop:coinPickupPop&&{...coinPickupPop},chestPickupPop:chestPickupPop&&{...chestPickupPop},homeDoorProgress:houseTransition?clamp((gameTime()-houseTransition.at)/HOUSE_DURATION):0,houseTransition:!!houseTransition,distanceM:pos,courseEnd:TRACK_END,forestReveal,loading:bootReadyAt===null,warpArrival:warpArrival(gameTime()),rebuild:rebuild?clamp((gameTime()-rebuild.at)/REBUILD_MS):null,pointsLeft:pointsLeft(),statAlloc:{...profile.statAlloc},moveInterval:MOVE_INTERVAL,attackInterval:playerAttackInterval(),bgmZone:activeBgm===forestBgm?'forest':'grassland',warpLearned:profile.warpLearned,warpOpen,forestBossAt:forestBoss.at,forestBossDefeated:forestBoss.hp===0,forestChestPending:profile.forestChestPending,bossAt:boss.at,bossDefeated:boss.hp===0,bossChestPending:profile.bossChestPending,bossChests:profile.bossChests,moveInterval:MOVE_INTERVAL,targetId:snapshotTarget()?.id??-1,targetHP:snapshotTarget()?.hp??0,enemies:enemies.map(({id,kind,at,hp})=>({id,kind,at,hp})),scrapCount:tornEnemies.length,stats:{hp,maxHP,attack,defense:defenseBonus(),critChance:critChance(),speedBonus:speedBonus()},autoLearned:profile.autoLearned,autoOn:profile.autoOn,lodgedAt:profile.lodgedAt,shops:shopStops.slice(),earned:profile.legacyEarned,wallet:profile.wallet,groundCoins:profile.groundCoins.map(({at,amount,seed})=>({at,amount,seed})),runLevel:profile.runLevel,levelXP:profile.levelXP,nextLevelXP:xpNeeded(profile.runLevel),runBest:profile.runBest,frontier:profile.frontier,lastDistance:profile.lastDistance,hpBought:profile.hpBought,attackBought:profile.attackBought,autoDir,fireRank:profile.fireRank,fireSlot:profile.fireSlot,fireTurns:profile.fireTurns,fireCasts,fireEffect:fireEffect&&{...fireEffect},lastCoinCue,lastLevelCue,levelMotion:levelMotion&&{...levelMotion},playerDown:!!deathState?.fallen,lastHurt,enemyCueCount,lastEnemyCue,damagePops:damagePops.map(d=>({...d})),tapCount,stepCount,avatarX:avatarX(),trailLook,trailAnchor:trailAnchor(),tile:tile(),width:w,paperSlime:!!slimeSheet.width,slimeFace:"paper",paperSlimeReady:!!(sprites.slime?.image.naturalWidth&&sprites.boss?.image.naturalWidth),neckStockReady:!!(skinStock.naturalWidth&&seamLeft.naturalWidth&&seamRight.naturalWidth),paperShadows:true,suspended:pausedAt!==null,bgmPaused:bgm.paused,sfxPaused:sfx.paused,activeVoices:voices.size,visualScroll:scroll,paperFacing,paperReady:paperReady(),meadow:meadow.snapshot(),idlePose,turnWidth,gaitReady:gaitReady(),gaitFrame,limbSwing,rigidMode,fixedError,soleTarget,floorLine,faceMirrored,plantWorld,plantSide,travelFraction,cachedPoses:poseFrames.size,poseCacheCounts:{...poseCacheCounts},queued:pendingHit?1:0,lastWindup,lastImpact,lastSfx,soundCount,stepSoundCount,lastStepSfx,hopAt,deathAudioDecoded:!!deathBuffer,deathCueCount,lastDeathCue,audioDecoded:!!impactBuffer,soilDecoded:stepBuffers.slice(0,2).filter(Boolean).length,woodDecoded:stepBuffers.slice(2).filter(Boolean).length,talkAudioDecoded:!!talkBuffer,footAt,foleyRoute,renderer:'canvas-2d',glError:0})});
+Object.defineProperty(window,'hoshiHopSnapshot',{value:()=>({pos,inside,roomPos,roomScroll,doorOpen,frontWallAlpha,roomHost:brotherView,coinPickupPop:coinPickupPop&&{...coinPickupPop},chestPickupPop:chestPickupPop&&{...chestPickupPop},homeDoorProgress:houseTransition?clamp((gameTime()-houseTransition.at)/HOUSE_DURATION):0,houseTransition:!!houseTransition,distanceM:pos,courseEnd:TRACK_END,forestReveal,loading:bootReadyAt===null,warpArrival:warpArrival(gameTime()),rebuild:rebuild?clamp((gameTime()-rebuild.at)/REBUILD_MS):null,pointsLeft:pointsLeft(),statAlloc:{...profile.statAlloc},moveInterval:MOVE_INTERVAL,attackInterval:playerAttackInterval(),bgmZone:activeBgm===forestBgm?'forest':activeBgm?'grassland':'silent',bgmPhase:bgmFade?.phase??null,warpLearned:profile.warpLearned,warpOpen,forestBossAt:forestBoss.at,forestBossDefeated:forestBoss.hp===0,forestChestPending:profile.forestChestPending,bossAt:boss.at,bossDefeated:boss.hp===0,bossChestPending:profile.bossChestPending,bossChests:profile.bossChests,moveInterval:MOVE_INTERVAL,targetId:snapshotTarget()?.id??-1,targetHP:snapshotTarget()?.hp??0,enemies:enemies.map(({id,kind,at,hp})=>({id,kind,at,hp})),scrapCount:tornEnemies.length,stats:{hp,maxHP,attack,defense:defenseBonus(),critChance:critChance(),speedBonus:speedBonus()},autoLearned:profile.autoLearned,autoOn:profile.autoOn,lodgedAt:profile.lodgedAt,shops:shopStops.slice(),earned:profile.legacyEarned,wallet:profile.wallet,groundCoins:profile.groundCoins.map(({at,amount,seed})=>({at,amount,seed})),runLevel:profile.runLevel,levelXP:profile.levelXP,nextLevelXP:xpNeeded(profile.runLevel),runBest:profile.runBest,frontier:profile.frontier,lastDistance:profile.lastDistance,hpBought:profile.hpBought,attackBought:profile.attackBought,autoDir,fireRank:profile.fireRank,fireSlot:profile.fireSlot,fireTurns:profile.fireTurns,fireCasts,fireEffect:fireEffect&&{...fireEffect},lastCoinCue,lastLevelCue,levelMotion:levelMotion&&{...levelMotion},playerDown:!!deathState?.fallen,lastHurt,enemyCueCount,lastEnemyCue,damagePops:damagePops.map(d=>({...d})),tapCount,stepCount,avatarX:avatarX(),trailLook,trailAnchor:trailAnchor(),tile:tile(),width:w,paperSlime:!!slimeSheet.width,slimeFace:"paper",paperSlimeReady:!!(sprites.slime?.image.naturalWidth&&sprites.boss?.image.naturalWidth),neckStockReady:!!(skinStock.naturalWidth&&seamLeft.naturalWidth&&seamRight.naturalWidth),paperShadows:true,suspended:pausedAt!==null,bgmPaused:bgm.paused,sfxPaused:sfx.paused,activeVoices:voices.size,visualScroll:scroll,paperFacing,paperReady:paperReady(),meadow:meadow.snapshot(),idlePose,turnWidth,gaitReady:gaitReady(),gaitFrame,limbSwing,rigidMode,fixedError,soleTarget,floorLine,faceMirrored,plantWorld,plantSide,travelFraction,cachedPoses:poseFrames.size,poseCacheCounts:{...poseCacheCounts},queued:pendingHit?1:0,lastWindup,lastImpact,lastSfx,soundCount,stepSoundCount,lastStepSfx,hopAt,deathAudioDecoded:!!deathBuffer,deathCueCount,lastDeathCue,audioDecoded:!!impactBuffer,soilDecoded:stepBuffers.slice(0,2).filter(Boolean).length,woodDecoded:stepBuffers.slice(2).filter(Boolean).length,talkAudioDecoded:!!talkBuffer,footAt,foleyRoute,renderer:'canvas-2d',glError:0})});
 resize(true);
 new ResizeObserver(()=>{resize();scheduleFrame();}).observe(stageViewport);
 for(const layer of [canvas,actorCanvas,frontCanvas,paperCanvas])layer.addEventListener('contextrestored',()=>{resize(true);scheduleFrame();});
