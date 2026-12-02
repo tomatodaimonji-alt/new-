@@ -13,7 +13,6 @@
 .status-tag,.status dl{color:#fff7de}.status h1{font-size:clamp(14px,4vw,18px);margin:0}
 .status dl div{padding:4px 0;border-color:#fff4d53c}.status dd{color:#fff9e8;font-weight:650}.status dd .max{font-weight:400;color:#fff1d1cc}
 .trail-distance{position:absolute;z-index:4;margin:0;right:max(12px,calc((100% - 540px)/2));bottom:calc(30% + max(12px,env(safe-area-inset-bottom)) + 58px);color:#fff8df;font-size:clamp(13px,3.6vw,17px);line-height:1.25;font-weight:750;font-variant-numeric:tabular-nums;pointer-events:none;text-shadow:0 1px 2px #242a1b,0 0 4px #242a1bcc}
-.trail-distance .max{font-weight:450;color:#fff4cfe8}
 .cabinet{--device-top:max(12px,env(safe-area-inset-top));--device-left:max(12px,env(safe-area-inset-left));--device-right:max(12px,env(safe-area-inset-right));--device-height:30px;--pocket-height:30px;--hud-gap:6px}
 .device-bar{position:absolute;z-index:6;top:var(--device-top);left:var(--device-left);right:var(--device-right);height:var(--device-height);display:flex;justify-content:space-between;align-items:center;padding:0 9px;pointer-events:none;border:1px solid #f4e6b96a;border-radius:8px;background:rgba(34,42,30,.48)}
 .pocket-row{position:absolute;z-index:6;top:calc(var(--device-top) + var(--device-height) + var(--hud-gap));left:var(--device-left);right:var(--device-right);height:var(--pocket-height);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--hud-gap);pointer-events:none}
@@ -112,7 +111,7 @@
    <ellipse cx="11" cy="8.6" rx="8.4" ry="5.8" fill="#edc976" stroke="#aa7236" stroke-width=".85"/>
    <ellipse cx="11" cy="8.6" rx="5.8" ry="3.8" fill="#ffdf91" stroke="#c28a42" stroke-width=".72"/>
    <path d="M5 7.5c1.2-1.6 2.7-2.4 4.5-2.5" stroke="#fff5ce" stroke-linecap="round" fill="none"/>
-   <path d="M11.2 6.7v3.7" stroke="#af7738" stroke-width="1.2" stroke-linecap="round"/>
+   <path d="M12.7 7.2c-1.1-1.1-3.2-.5-3.2 1.2 0 1.7 1.9 2.4 3.2 1.4V8.6h-1.4" fill="none" stroke="#b47a34" stroke-width=".85" stroke-linecap="round" stroke-linejoin="round"/>
   </svg><b id="walletCoins">0</b>
  </div>
  <div class="pocket-slot" aria-hidden="true"></div>
@@ -121,7 +120,7 @@
  <div class="pocket-slot" aria-hidden="true"></div>
 </section>
 <div class="area-dock"><p id="areaBadge" class="area-badge" role="status" hidden></p></div>
-<p id="distance" class="trail-distance" aria-label="現在地と終点"><span id="metres">0</span> m <span class="max">/ 100 m</span></p>
+<p id="distance" class="trail-distance" aria-label="現在の距離"><span id="metres">0</span> m</p>
 <div class="pads">
  <section class="panel status" id="playerStatus" aria-label="プレイヤーステータス">
   <header><p class="status-tag">ステータス</p><h1>プレイヤー</h1></header>
@@ -177,6 +176,7 @@ const steps=document.querySelector('#steps'),defeats=document.querySelector('#de
 const PAPER_TURN=168;
 const MAX_PURCHASES=99,REMEDY_RATE=.05,XP_PER_LEVEL=6,MAX_VALUE=999999999999;
 const TRACK_START=0,TRACK_END=100,HOME_TILE=3,SHOP_INTERVAL=100;
+const COIN_TILE_MAX=99999;
 const shopStops=Array.from({length:Math.floor(TRACK_END/SHOP_INTERVAL)},(_,i)=>(i+1)*SHOP_INTERVAL);
 const intSave=(n,max=MAX_VALUE)=>Number.isSafeInteger(n)&&n>=0?Math.min(max,n):0;
 const skills={
@@ -184,6 +184,17 @@ const skills={
  crit:{key:'critRank',cost:16,max:8},
  haste:{key:'hasteRank',cost:16,max:8}
 };
+function readGroundCoins(items){
+ const clean=[];
+ if(!Array.isArray(items))return clean;
+ const seen=new Set();
+ for(const drop of items.slice(0,TRACK_END+1)){
+  if(!drop||!Number.isInteger(drop.at)||drop.at<TRACK_START||drop.at>TRACK_END||seen.has(drop.at))continue;
+  const amount=intSave(drop.amount,COIN_TILE_MAX);
+  if(amount){seen.add(drop.at);clean.push({at:drop.at,amount,seed:intSave(drop.seed,16777215)});}
+ }
+ return clean;
+}
 function readAdventure(data){
  const old=data?.version!==2&&data?.version!==3;
  const phase=!old&&data.phase==='road'?'road':'home';
@@ -192,7 +203,7 @@ function readAdventure(data){
  const lodgedAt=phase==='home'?0:lodge===0&&pos===HOME_TILE?0:shopStops.includes(lodge)&&lodge===pos&&(lodge!==SHOP_INTERVAL||data.bossCleared)?lodge:null;
  const carried=old?intSave(data?.coins):intSave(data.starterCoins);
  const xp=(old?0:intSave(data.version===2?data.wallet:data.levelXP,XP_PER_LEVEL-1))+carried;
- return {version:3,phase,pos,lodgedAt,
+ return {version:3,phase,pos,lodgedAt,groundCoins:phase==='road'?readGroundCoins(data?.groundCoins):[],
   legacyEarned:intSave(old?data?.earned:data.legacyEarned),
   wallet:Math.min(MAX_VALUE,intSave(data?.wallet)+carried),levelXP:xp%XP_PER_LEVEL,
   runLevel:Math.min(MAX_VALUE,intSave(data?.runLevel)+Math.floor(xp/XP_PER_LEVEL)),
@@ -213,6 +224,20 @@ function addRunCoins(p,amount){
  p.levelXP=total%XP_PER_LEVEL;
  p.runLevel=Math.min(MAX_VALUE,p.runLevel+Math.floor(total/XP_PER_LEVEL));
 }
+function putGroundCoins(p,at,amount,seed){
+ if(p.phase!=='road'||!Number.isInteger(at)||at<TRACK_START||at>TRACK_END||!amount)return false;
+ const pile=p.groundCoins.find(d=>d.at===at);
+ if(pile)pile.amount=Math.min(COIN_TILE_MAX,pile.amount+amount);
+ else p.groundCoins.push({at,amount,seed});
+ return true;
+}
+function takeGroundCoins(p,at){
+ if(p.phase!=='road')return 0;
+ const i=p.groundCoins.findIndex(d=>d.at===at);
+ if(i<0)return 0;
+ const [{amount}]=p.groundCoins.splice(i,1);
+ addRunCoins(p,amount);return amount;
+}
 function buySkill(p,id,stop){
  const skill=skills[id];
  if(!skill||!shopStops.includes(stop)||(id==='auto'&&stop!==SHOP_INTERVAL))return false;
@@ -222,12 +247,12 @@ function buySkill(p,id,stop){
  return true;
 }
 function beginAdventure(p){
- Object.assign(p,{phase:'road',pos:HOME_TILE,lodgedAt:null,runBest:HOME_TILE,life:null,bossCleared:false,kills:0,lastDistance:0});
+ Object.assign(p,{phase:'road',pos:HOME_TILE,lodgedAt:null,groundCoins:[],runBest:HOME_TILE,life:null,bossCleared:false,kills:0,lastDistance:0});
 }
 function endAdventure(p,reached){
  if(p.phase!=='road')return;
  const distance=Math.max(p.runBest,intSave(reached,TRACK_END));
- Object.assign(p,{phase:'home',pos:HOME_TILE,lodgedAt:0,runBest:0,life:null,bossCleared:false,kills:0,
+ Object.assign(p,{phase:'home',pos:HOME_TILE,lodgedAt:0,groundCoins:[],runBest:0,life:null,bossCleared:false,kills:0,
   frontier:Math.max(p.frontier,distance),lastDistance:distance});
 }
 const BASE_HP=50,growthKey='moon-hop.growth.v1',hpText=document.querySelector('#playerHP'),
@@ -262,10 +287,19 @@ function saveGrowth(){
  if(profile.phase==='road'){profile.pos=pos;profile.life=Math.max(1,hp);profile.kills=defeated;}
  try{localStorage.setItem(growthKey,JSON.stringify(profile));}catch(_){}
 }
-function rewardCoins(kind,now){
+const coinDropTimes=new Map();
+function dropEnemyCoins(kind,at,now){
  const amount=kind==='boss'?6+Math.floor(Math.random()*5):1+Math.floor(Math.random()*3);
- addRunCoins(profile,amount);updateBuild();
- playCoinCue('pickup',now);saveGrowth();
+ if(!putGroundCoins(profile,at,amount,Math.floor(Math.random()*16777216)))return;
+ coinDropTimes.set(at,now);refreshStats();
+ playCoinCue('drop',now);saveGrowth();
+}
+function collectTrailCoins(now){
+ if(inside||houseTransition||deathState||Math.abs(scroll-pos)>.24)return;
+ if(takeGroundCoins(profile,pos)){
+  coinDropTimes.delete(pos);updateBuild();
+  playCoinCue('pickup',now);saveGrowth();
+ }
 }
 refreshStats();
 let idlePose=0,turnWidth=1,actorPaintAt=-Infinity;
@@ -597,7 +631,7 @@ function updateEnemyAttacks(now){
 }
 function downPlayer(now){
  deathState={at:now,relocated:false,wait:DEATH_WAIT,fallen:true};
- endAdventure(profile,pos);saveGrowth();
+ endAdventure(profile,pos);coinDropTimes.clear();saveGrowth();
  pendingHit=null;footAt=Infinity;readyAt=Infinity;
  if(lastProjectedPose){
   if(tornEnemies.length>=MAX_SCRAP_DROPS)tornEnemies.shift();
@@ -728,6 +762,11 @@ function aimTrail(dir,now){
 function updateTrailCamera(now){trailLook=sampleTrailLook(now);}
 function resetTrailCamera(){trailLook=trailLookFrom=trailLookTo=1;trailLookAt=-Infinity;}
 const trailCameraWorld=()=>scroll+trailLook;
+function projectTrail(x,y,z,floor,T,center){
+ const k=6.8/(6.8+z*.84-y*.27);
+ return [w*.5+(x-center)*T*k,floor-(z*.37+y*.92)*T*k,k];
+}
+
 const trailAnchor=()=>w*.5-trailLook*tile();
 const actorTile=()=>inside?roomLayout().k*23*homeCamera.zoom:tile();
 const roomX=(at=roomScroll)=>roomLayout().left+roomLayout().k*(158+at*23);
@@ -888,7 +927,7 @@ function resolveContact(now){
   else enemy.respawn=now+6500+Math.random()*4500;
   if(tornEnemies.length>=MAX_SCRAP_DROPS)tornEnemies.shift();
   tornEnemies.push({p:x,at:now,seed:Math.floor(Math.random()*16777216),kind,size:species[kind].size,flip:dirForEnemy(enemy),scraps:null});
-  defeated++;rewardCoins(kind,now);
+  defeated++;dropEnemyCoins(kind,x,now);
  }
 }
 function act(dir){
@@ -1212,11 +1251,7 @@ const meadow=(()=>{
    // Perspective camera looking down at the 3D cardboard. X is measured
    // in meters, Y is height, Z is depth away from the camera.
    const camera=x=>x;
-   const project=(x,height,z)=>{
-    const k=6.8/(6.8+z*.84-height*.27);
-    return [w*.50+(x-cameraWorld)*tileWidth*k,
-            y-(z*.37+height*.92)*tileWidth*k,k];
-   };
+   const project=(x,height,z)=>projectTrail(x,height,z,y,tileWidth,cameraWorld);
    /* Deep sheets overlap without being fused to the walkable ground. */
    // Three freestanding curved boards at real, separate Z positions.
    // The shared light strikes the exposed thickness on the lit top edge,
@@ -2060,6 +2095,62 @@ function paintDamagePops(now,cx,floor,T,s,visibility,playerHeight){
   paperPen.strokeText(text,x,y);paperPen.fillText(text,x,y);paperPen.restore();
  }
 }
+const PAPER_COIN_LAND_MS=245;
+const paperCoinCache=new Map();
+function paperCoinStamp(){
+ if(paperCoinCache.has('face'))return paperCoinCache.get('face');
+ const img=document.createElement('canvas');img.width=img.height=96;
+ const c=img.getContext('2d'),stock='#e9b44d';
+ const disk=(r,color)=>{c.fillStyle=color;c.beginPath();c.arc(48,48,r,0,TAU);c.fill();};
+ disk(47.4,'#9a642c');disk(45.7,'#f2ce73');disk(37.6,'#bf8736');disk(35.4,stock);
+ const letter=new Path2D('M66 36 L57 41 Q54 34 47 34 Q37 34 37 47 Q37 58 48 58 Q53 58 56 55 L56 51 L47 51 L47 45 L65 45 L65 59 Q59 66 47 66 Q29 66 29 48 Q29 27 47 27 Q59 27 66 36Z');
+ c.save();c.translate(1.4,2.4);c.fillStyle='#b38443';c.fill(letter);c.restore();
+ c.save();c.translate(-.6,-1.2);c.fillStyle='#f7ce77';c.fill(letter);c.restore();
+ c.fillStyle=stock;c.fill(letter);
+ // Bake fine paper grain once; the raised letter's surface is the same stock as the center.
+ c.save();c.beginPath();c.arc(48,48,46,0,TAU);c.clip();
+ c.lineWidth=.58;
+ for(let i=0;i<1400;i++){
+  const x=hash(i*4.3+17)*96,y=hash(i*7.1+50)*96;
+  c.strokeStyle=i%2?'#83591b19':'#fff2c645';c.beginPath();c.moveTo(x,y);c.lineTo(x+1.9*hash(i*8+9),y-.9*hash(i*3+40));c.stroke();
+ }
+ c.restore();paperCoinCache.set('face',img);return img;
+}
+function coinScatter(seed){
+ const count=2+Math.floor(hash(seed+318)*3),pieces=[];
+ const offsets=[[0,0,0],[.035,.025,1],[-.22,-.13,0],[.23,.16,0]];
+ for(let i=0;i<count;i++){
+  const [dx,dz,stack]=offsets[i],side=hash(seed+41)<.5?-1:1;
+  pieces.push({x:(dx+(hash(seed+i*19+73)-.5)*.066)*side,
+   z:dz+(hash(seed+i*31+45)-.5)*.074,stack,angle:(hash(seed+i*11+882)-.5)*1.6});
+ }
+ return pieces.sort((a,b)=>a.stack-b.stack||b.z-a.z);
+}
+const coinScatterCache=new Map();
+function paintGroundCoins(now,floor,T,cx){
+ if(!profile.groundCoins.length)return;
+ const stamp=paperCoinStamp(),center=trailCameraWorld();
+ for(const drop of profile.groundCoins){
+  const anchorX=cx+(drop.at-scroll)*T;
+  if(anchorX<-42||anchorX>w+42)continue;
+  const age=now-(coinDropTimes.get(drop.at)??-Infinity);
+  let pieces=coinScatterCache.get(drop.seed);
+  if(!pieces){if(coinScatterCache.size>=100)coinScatterCache.clear();pieces=coinScatter(drop.seed);coinScatterCache.set(drop.seed,pieces);}
+  for(const p of pieces){
+   const t=clamp(age/PAPER_COIN_LAND_MS);
+   const x=drop.at+p.x*t,z=.12+p.z*t;
+   const rise=(1-t)*(.21+.26*Math.sin(Math.PI*t));
+   const [px,py,k]=projectTrail(x,rise+p.stack*.038,z,floor,T,center);
+   const [,base]=projectTrail(x,0,z,floor,T,center);
+   const rad=T*k*.155,riso=rad*(.42+.17*(1-t)),thick=Math.max(.9,rad*.175);
+   pen.save();pen.fillStyle='#503c2440';pen.beginPath();pen.ellipse(px+1,base+1,rad*.96,riso*.70,0,0,TAU);pen.fill();
+   pen.fillStyle='#aa7639';pen.beginPath();pen.ellipse(px,py,rad,riso,0,0,TAU);pen.fill();
+   pen.fillStyle='#d09641';pen.beginPath();pen.ellipse(px,py-thick*.47,rad,riso,0,0,TAU);pen.fill();
+   pen.translate(px,py-thick);pen.scale(1,riso/rad);pen.rotate(p.angle+(1-t)*1.85);
+   pen.drawImage(stamp,-rad,-rad,rad*2,rad*2);pen.restore();
+  }
+ }
+}
 function render(realNow){
  raf=0;if(pausedAt!==null||document.hidden){lifecycle();return;}
  const now=gameTime(realNow);
@@ -2073,10 +2164,13 @@ function render(realNow){
  paintTalk(now);
  advanceDeath(now);
 
+ scroll=lerp(scroll0,pos,clamp((now-scrollAt)/strideMs));
+ collectTrailCoins(now);
  advanceInput(now);
- updateEnemyAttacks(now);
  if(inside&&!houseTransition)roomScroll=lerp(roomFrom,roomPos,clamp((now-roomAt)/strideMs));
- const u=clamp((now-scrollAt)/strideMs);scroll=lerp(scroll0,pos,u);
+ scroll=lerp(scroll0,pos,clamp((now-scrollAt)/strideMs));
+ collectTrailCoins(now);
+ updateEnemyAttacks(now);
  updateTrailCamera(now);
  if(!inside&&!houseTransition)showTrailArea(pos);
  pen.clearRect(0,0,w,h);
@@ -2087,7 +2181,7 @@ function render(realNow){
  walkThroughDoor(now,floor,outdoorHeight);
  const trailActors=clamp((frontWallAlpha-.25)/.75);
  if(trailActors>0){
-  pen.save();pen.globalAlpha=trailActors;paintTornEnemies(now,floor+2,T,s);pen.restore();
+  pen.save();pen.globalAlpha=trailActors;paintTornEnemies(now,floor+2,T,s);paintGroundCoins(now,floor,T,cx);pen.restore();
  }
  const room=roomLayout();
  floorLine=houseActor?.y??(inside?screenHomeY(room.floor-2*room.k):floor-.14);
@@ -2127,7 +2221,7 @@ function render(realNow){
  paintDamagePops(now,cx,floor,T,s,inside||houseTransition?0:trailActors,outdoorHeight);
  pen.globalAlpha=1;scheduleFrame();
 }
-Object.defineProperty(window,'hoshiHopSnapshot',{value:()=>({pos,inside,roomPos,roomScroll,doorOpen,frontWallAlpha,homeDoorProgress:houseTransition?clamp((gameTime()-houseTransition.at)/HOUSE_DURATION):0,houseTransition:!!houseTransition,distanceM:pos,courseEnd:TRACK_END,bossAt:boss.at,bossDefeated:boss.hp===0,moveInterval:MOVE_INTERVAL,targetId:snapshotTarget()?.id??-1,targetHP:snapshotTarget()?.hp??0,enemies:enemies.map(({id,kind,at,hp})=>({id,kind,at,hp})),scrapCount:tornEnemies.length,stats:{hp,maxHP,attack,critRank:profile.critRank,hasteRank:profile.hasteRank},autoLearned:profile.autoLearned,autoOn:profile.autoOn,lodgedAt:profile.lodgedAt,shops:shopStops.slice(),earned:profile.legacyEarned,wallet:profile.wallet,runLevel:profile.runLevel,runBest:profile.runBest,frontier:profile.frontier,lastDistance:profile.lastDistance,hpBought:profile.hpBought,attackBought:profile.attackBought,autoDir,lastCoinCue,playerDown:!!deathState?.fallen,lastHurt,enemyCueCount,lastEnemyCue,damagePops:damagePops.map(d=>({...d})),tapCount,stepCount,avatarX:avatarX(),trailLook,trailAnchor:trailAnchor(),tile:tile(),width:w,paperSlime:!!slimeSheet.width,slimeFace:"paper",paperSlimeReady:!!(sprites.slime?.image.naturalWidth&&sprites.boss?.image.naturalWidth),neckStockReady:!!(skinStock.naturalWidth&&seamLeft.naturalWidth&&seamRight.naturalWidth),paperShadows:true,suspended:pausedAt!==null,bgmPaused:bgm.paused,sfxPaused:sfx.paused,activeVoices:voices.size,visualScroll:scroll,paperFacing,paperReady:paperReady(),meadow:meadow.snapshot(),idlePose,turnWidth,gaitReady:gaitReady(),gaitFrame,limbSwing,rigidMode,fixedError,soleTarget,floorLine,faceMirrored,plantWorld,plantSide,travelFraction,cachedPoses:poseFrames.size,poseCacheCounts:{...poseCacheCounts},queued:pendingHit?1:0,lastWindup,lastImpact,lastSfx,soundCount,stepSoundCount,lastStepSfx,hopAt,deathAudioDecoded:!!deathBuffer,deathCueCount,lastDeathCue,audioDecoded:!!impactBuffer,soilDecoded:stepBuffers.slice(0,2).filter(Boolean).length,woodDecoded:stepBuffers.slice(2).filter(Boolean).length,talkAudioDecoded:!!talkBuffer,footAt,foleyRoute,renderer:'canvas-2d',glError:0})});
+Object.defineProperty(window,'hoshiHopSnapshot',{value:()=>({pos,inside,roomPos,roomScroll,doorOpen,frontWallAlpha,homeDoorProgress:houseTransition?clamp((gameTime()-houseTransition.at)/HOUSE_DURATION):0,houseTransition:!!houseTransition,distanceM:pos,courseEnd:TRACK_END,bossAt:boss.at,bossDefeated:boss.hp===0,moveInterval:MOVE_INTERVAL,targetId:snapshotTarget()?.id??-1,targetHP:snapshotTarget()?.hp??0,enemies:enemies.map(({id,kind,at,hp})=>({id,kind,at,hp})),scrapCount:tornEnemies.length,stats:{hp,maxHP,attack,critRank:profile.critRank,hasteRank:profile.hasteRank},autoLearned:profile.autoLearned,autoOn:profile.autoOn,lodgedAt:profile.lodgedAt,shops:shopStops.slice(),earned:profile.legacyEarned,wallet:profile.wallet,groundCoins:profile.groundCoins.map(({at,amount,seed})=>({at,amount,seed})),runLevel:profile.runLevel,runBest:profile.runBest,frontier:profile.frontier,lastDistance:profile.lastDistance,hpBought:profile.hpBought,attackBought:profile.attackBought,autoDir,lastCoinCue,playerDown:!!deathState?.fallen,lastHurt,enemyCueCount,lastEnemyCue,damagePops:damagePops.map(d=>({...d})),tapCount,stepCount,avatarX:avatarX(),trailLook,trailAnchor:trailAnchor(),tile:tile(),width:w,paperSlime:!!slimeSheet.width,slimeFace:"paper",paperSlimeReady:!!(sprites.slime?.image.naturalWidth&&sprites.boss?.image.naturalWidth),neckStockReady:!!(skinStock.naturalWidth&&seamLeft.naturalWidth&&seamRight.naturalWidth),paperShadows:true,suspended:pausedAt!==null,bgmPaused:bgm.paused,sfxPaused:sfx.paused,activeVoices:voices.size,visualScroll:scroll,paperFacing,paperReady:paperReady(),meadow:meadow.snapshot(),idlePose,turnWidth,gaitReady:gaitReady(),gaitFrame,limbSwing,rigidMode,fixedError,soleTarget,floorLine,faceMirrored,plantWorld,plantSide,travelFraction,cachedPoses:poseFrames.size,poseCacheCounts:{...poseCacheCounts},queued:pendingHit?1:0,lastWindup,lastImpact,lastSfx,soundCount,stepSoundCount,lastStepSfx,hopAt,deathAudioDecoded:!!deathBuffer,deathCueCount,lastDeathCue,audioDecoded:!!impactBuffer,soilDecoded:stepBuffers.slice(0,2).filter(Boolean).length,woodDecoded:stepBuffers.slice(2).filter(Boolean).length,talkAudioDecoded:!!talkBuffer,footAt,foleyRoute,renderer:'canvas-2d',glError:0})});
 resize(true);
 new ResizeObserver(()=>{resize();scheduleFrame();}).observe(stageViewport);
 for(const layer of [canvas,actorCanvas,frontCanvas,paperCanvas])layer.addEventListener('contextrestored',()=>{resize(true);scheduleFrame();});
