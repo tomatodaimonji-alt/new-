@@ -954,7 +954,7 @@ const meadow=(()=>{
 
  canvas.after(paperGrain);
  const rates=[.24,.40,.68];
- let prev=null,layers=[0,0,0],ground=0,redraws=0,shadowCards=0,seams=0,groundedProps=0,homeVisible=false,layerEdges=0,litCards=0,boardCuts=0,projectedFaces=0,perspectiveRatio=1,foregroundCards=0,houseSide="none",projectedObjects=0;
+ let prev=null,layers=[0,0,0],ground=0,redraws=0,shadowCards=0,seams=0,groundedProps=0,homeVisible=false,layerEdges=0,litCards=0,boardCuts=0,projectedFaces=0,perspectiveRatio=1,foregroundCards=0,houseSide="none",projectedObjects=0,landmarkSigns=0;
  const ready=()=>oakFiber.naturalWidth>0&&cottageReady()&&[...art,...props,vividCloud,roadStock].every(i=>i.complete&&i.naturalWidth>0);
  function fill(col,fn){c.fillStyle=col;c.beginPath();fn();c.fill()}
  function oval(x,y,rx,ry,col){fill(col,()=>c.ellipse(x,y,rx,ry,0,0,Math.PI*2))}
@@ -1053,6 +1053,23 @@ const meadow=(()=>{
  // Bake three overlapping pieces of matte cardstock once, including the
  // exposed stock at their cut edges. Do not render stones as faceted solids.
  let pebbleStock=null;
+ const contactCache=new WeakMap();
+ function contactFraction(img){
+  if(contactCache.has(img))return contactCache.get(img);
+  const iw=img.naturalWidth||img.width,ih=img.naturalHeight||img.height;
+  if(!iw||!ih)return 1;
+  const sample=document.createElement('canvas');sample.width=Math.min(112,iw);sample.height=Math.max(1,Math.round(ih*sample.width/iw));
+  const q=sample.getContext('2d',{willReadFrequently:true});
+  q.drawImage(img,0,0,sample.width,sample.height);
+  const pixels=q.getImageData(0,0,sample.width,sample.height).data;
+  let contact=1;
+  for(let y=sample.height-1;y>=0;y--){
+   let solid=0;
+   for(let x=0;x<sample.width;x++)if(pixels[(y*sample.width+x)*4+3]>=144)solid++;
+   if(solid>=Math.max(2,sample.width*.02)){contact=(y+1)/sample.height;break;}
+  }
+  contactCache.set(img,contact);return contact;
+ }
  function paperPebble(x,y,size,flip){
   if(!pebbleStock){
    if(!oakFiber.naturalWidth)return;
@@ -1073,24 +1090,24 @@ const meadow=(()=>{
    piece('M42 31 L49 24 L62 23 Q65 23 69 30 L67 35 Q58 39 46 35 Z','#a39d92','#797468','#cfc4ad');
    pebbleStock=stamp;
   }
-  const wide=34*size,tall=wide*80/144;
+  const wide=34*size,tall=wide*80/144,foot=tall*contactFraction(pebbleStock);
   c.save();c.translate(x,y);if(flip)c.scale(-1,1);
-  c.save();c.globalAlpha=.28;c.translate(.9*size,.35*size);c.transform(1,0,-.33,.16,0,0);
-  c.drawImage(shadowMask(pebbleStock),-wide*.5,-tall,wide,tall);c.restore();
-  c.drawImage(pebbleStock,-wide*.5,-tall,wide,tall);
+  c.save();c.globalAlpha*=.28;c.translate(.9*size,.35*size);c.transform(1,0,-.33,.16,0,0);
+  c.drawImage(shadowMask(pebbleStock),-wide*.5,-foot,wide,tall);c.restore();
+  c.drawImage(pebbleStock,-wide*.5,-foot,wide,tall);
   c.restore();
  }
  function decor(k,x,y,s,flip){
   if(x<-32||x>w+32)return;
   const a=props[k];if(!a?.naturalWidth)return;
-  const width=[31,38,39][k]*s,height=width*a.naturalHeight/a.naturalWidth;
+  const width=[31,38,39][k]*s,height=width*a.naturalHeight/a.naturalWidth,foot=height*contactFraction(a);
   const mask=shadowMask(a);
   c.save();c.translate(x+.8*s,y);
-  c.transform(1,0,-.60,.34,0,0);c.globalAlpha=.34;
+  c.transform(1,0,-.60,.34,0,0);c.globalAlpha*=.34;
   if(flip)c.scale(-1,1);
-  c.drawImage(mask,-width*.5,-height,width,height);c.restore();
-  if(flip){c.save();c.translate(x,y);c.scale(-1,1);c.drawImage(a,-width*.5,-height,width,height);c.restore();}
-  else c.drawImage(a,x-width*.5,y-height,width,height);
+  c.drawImage(mask,-width*.5,-foot,width,height);c.restore();
+  if(flip){c.save();c.translate(x,y);c.scale(-1,1);c.drawImage(a,-width*.5,-foot,width,height);c.restore();}
+  else c.drawImage(a,x-width*.5,y-foot,width,height);
  }
  // Individual generated pieces are positioned and lit once, then the assembled
  // 1F model is cached as a normal scenery card. Dimensions are world-scaled.
@@ -1184,7 +1201,7 @@ const meadow=(()=>{
   const loaded=ready(),u=sceneUnit(),move=(cameraWorld-1)*tileWidth;
   const key=[canvas.width,canvas.height,foot,move,profile.lodgedAt,houseTransition?.stop,doorOpen,doorLeafAlpha,frontWallAlpha,art.concat(props,cottageParts,oakFiber,vividCloud,roadStock).map(i=>i.naturalWidth).join(',')].join(':');
   if(key!==prev){
-   prev=key;redraws++;ground=move;seams=0;groundedProps=0;layerEdges=3;boardCuts=0;projectedFaces=0;foregroundCards=0;projectedObjects=0;frontPen.clearRect(0,0,w,h);layers=rates.map(r=>move*r);
+   prev=key;redraws++;ground=move;seams=0;groundedProps=0;layerEdges=3;boardCuts=0;projectedFaces=0;foregroundCards=0;projectedObjects=0;landmarkSigns=0;frontPen.clearRect(0,0,w,h);layers=rates.map(r=>move*r);
    c.setTransform(sceneDpr,0,0,sceneDpr,0,0);
    const ambient=c.createLinearGradient(0,0,w*.83,Math.max(1,h*.69));
    ambient.addColorStop(0,'#c5e6d4');ambient.addColorStop(.62,'#9bd2c5');ambient.addColorStop(1,'#79b9ad');
@@ -1300,6 +1317,62 @@ const meadow=(()=>{
    const k=(frontRight-frontLeft)/360;
    houseView={left:frontLeft,floor:frontFloor-6*k,k,ky:(frontFloor-lintelY)/278,doorX,doorY,lintelY};
    homeVisible=homeX+120*u>0&&homeX-120*u<w;
+   const outdoorWeight=clamp((frontWallAlpha-.22)/.78);
+   const signs=[{m:TRACK_START,x:TRACK_START-.57,z:1.38},{m:TRACK_END,x:TRACK_END+.57,z:1.38}];
+   // Sort scenery cards behind the building. Footprint clearances use world coordinates.
+   const grass=[];
+   if(outdoorWeight>0)for(let i=lo;i<=hi;i++){
+    for(let j=0;j<5;j++){
+     const id=i*83+j*19+8,r=hash(id);
+     if(r<.32)continue;
+     const wx=i+(hash(id+1)-.5)*.95;
+     const z=j<2?1.35+hash(id+5)*1.25:j===2?-1.43-hash(id+11)*.41:-2.12-hash(id+4)*2.35;
+     if(j===2&&hash(id+56)<.49)continue;
+     if(wx>=left-.52&&wx<=right+.52&&z>=front-.51&&z<=back+.42)continue;
+     if(signs.some(sign=>Math.abs(wx-sign.x)<.78&&Math.abs(z-sign.z)<.64))continue;
+     const height=.001;
+     const [px,py,k]=project(wx,height,z);
+     if(px<-37||px>w+37||py>h+18)continue;
+     const kind=r<.48?0:r<.92?1:2;
+     const depth=z>0?.65:j===2?1.12:.74;
+     const size=(depth+hash(id+2)*.18)*u*k;
+     grass.push({px,py,z,wx,height,kind,size,flip:hash(id+9)>.5});
+    }
+   }
+   grass.sort((a,b)=>b.z-a.z);
+   for(const {px,py,z,wx,height,kind,size,flip} of grass){
+    if(z<0){c=frontPen;foregroundCards++;}else groundedProps++;
+    c.save();c.globalAlpha=outdoorWeight;
+    if(kind===0)paperPebble(px,py,size,flip);
+    else if(z<-1.25&&z>-2.65&&kind===1)solidGrass(z,wx,height,size,flip,project);
+    else decor(kind,px,py,size,flip);
+    c.restore();c=scenePen;
+   }
+   function drawTrailSign({m,x,z}){
+    const [screenX]=project(x,0,z);
+    if(screenX<-55||screenX>w+55)return;
+    landmarkSigns++;
+    const shape=[[-.34,.30],[-.38,.51],[-.25,.61],[.29,.61],[.38,.51],[.34,.30]];
+    const pts=depth=>shape.map(([dx,y])=>project(x+dx,y,z+depth));
+    const ground=project(x,0,z),sp=project(x+.39,0,z-.19);
+    c.save();c.globalAlpha*=.31;
+    oval((ground[0]+sp[0])/2,(ground[1]+sp[1])/2,Math.abs(sp[0]-ground[0])*.8+3,2.4*u,'#46543a');
+    c.restore();
+    const post=depth=>[[-.054,0],[.054,0],[.054,.45],[-.054,.45]].map(([dx,y])=>project(x+dx,y,z+depth));
+    const p0=post(.07),p1=post(-.02);
+    poly('#785737',[p0[1],p1[1],p1[2],p0[2]]);
+    poly('#a47c4b',p1);
+    const rear=pts(.10),face=pts(-.044);
+    poly('#9b7653',rear);
+    for(const i of [2,3,4,5]){
+     const j=(i+1)%face.length;
+     poly(i===2?'#d2b489':'#b69871',[rear[i],rear[j],face[j],face[i]]);
+    }
+    poly(m===TRACK_END?'#e7d7a3':'#e9dab1',face);
+    const [tx,ty,k]=project(x,.455,z-.045);
+    c.save();c.font='bold '+Math.max(7,Math.round(tileWidth*k*.18))+'px system-ui, sans-serif';
+    c.textAlign='center';c.textBaseline='middle';c.fillStyle='#624b38';c.fillText(m+' m',tx,ty);c.restore();
+   }
    composeHome();
    houseSide='none';
    if(homeVisible){
@@ -1376,49 +1449,15 @@ const meadow=(()=>{
       c.save();c.textAlign='center';c.textBaseline='middle';c.font='800 '+Math.max(7,9*u)+'px sans-serif';c.fillStyle='#fff2ca';c.fillText('スキル屋',sx,sy);c.restore();
      }
    }
-   function marker(m,dir){
-    const [x,base]=project(m+dir*.57,.002,1.38);
-    if(x<-30||x>w+30)return;
-    c.save();c.translate(x,base);c.scale(u,u);
-    oval(3,1,15,3,'#45512e59');
-    const sign=(color,pts)=>{c.save();c.translate(1.5,1.5);poly('#84644d',pts);c.restore();poly(color,pts);};
-    sign('#9b774b',[[-2,1],[2,1],[2,-24],[-2,-24]]);
-    sign(m===TRACK_END?'#e7d7a3':'#e9dab1',[[-18,-27],[-12,-31],[14,-31],[19,-26],[17,-16],[-16,-16]]);
-    c.font='bold 9px system-ui, sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillStyle='#624b38';c.fillText(m+' m',0,-23);
+   if(outdoorWeight>0){
+    c.save();c.globalAlpha=outdoorWeight;
+    for(const sign of signs)drawTrailSign(sign);
     c.restore();
-   }
-   marker(TRACK_START,-1);marker(TRACK_END,1);
-   // Upright paper plants are sorted by their feet. A distinct nearer
-   // pass sits above the characters, so tall blades can overlap their shoes.
-   const grass=[];
-   for(let i=lo;i<=hi;i++){
-    for(let j=0;j<5;j++){
-     const id=i*83+j*19+8,r=hash(id);
-     if(r<.32)continue;
-     const wx=i+(hash(id+1)-.5)*.95;
-     const z=j<2?1.35+hash(id+5)*1.25:j===2?-1.43-hash(id+11)*.41:-2.12-hash(id+4)*2.35;
-     if(j===2&&hash(id+56)<.49)continue;
-     const height=.001;
-     const [px,py,k]=project(wx,height,z);
-     if(px<-37||px>w+37||py>h+18||(z>1&&homeVisible&&Math.abs(px-homeX)<48*u))continue;
-     const kind=r<.48?0:r<.92?1:2;
-     const depth=z>0?.65:j===2?1.12:.74;
-     const size=(depth+hash(id+2)*.18)*u*k;
-     grass.push({px,py,z,wx,height,kind,size,flip:hash(id+9)>.5});
-    }
-   }
-   grass.sort((a,b)=>b.z-a.z);
-   for(const {px,py,z,wx,height,kind,size,flip} of grass){
-    if(z<0){c=frontPen;foregroundCards++;}else groundedProps++;
-    if(kind===0)paperPebble(px,py,size,flip);
-    else if(z<-1.25&&z>-2.65&&kind===1)solidGrass(z,wx,height,size,flip,project);
-    else decor(kind,px,py,size,flip);
-    c=scenePen;
    }
 
   }
  }
- return {draw,invalidate:()=>{prev=null;},snapshot:()=>({ready:ready(),trees:art.length,decor:3,layers:layers.slice(),ground,redraws,shadowCards,seams,groundedProps,layerEdges,homeVisible,houseSide,houseAt:3.15,houseParts:cottageParts.length,houseReady:composedHome,doorRatio:79/133,boardCuts,roadDepth:0,backdropSheets:3,worldStable:true,sceneRatio:sceneDpr,propCards:props?.length??0,litCards,assetProps:props.length,sceneOutline:0,projectedFaces,perspectiveRatio,foregroundCards,projectedObjects})};
+ return {draw,invalidate:()=>{prev=null;},snapshot:()=>({ready:ready(),trees:art.length,decor:3,layers:layers.slice(),ground,redraws,shadowCards,seams,groundedProps,layerEdges,homeVisible,houseSide,houseAt:3.15,houseParts:cottageParts.length,houseReady:composedHome,doorRatio:79/133,boardCuts,roadDepth:0,backdropSheets:3,worldStable:true,sceneRatio:sceneDpr,propCards:props?.length??0,litCards,assetProps:props.length,sceneOutline:0,projectedFaces,perspectiveRatio,foregroundCards,projectedObjects,landmarkSigns})};
 })();
 
 // The face is penned like the player: low uneven brows, offset eyes, one
