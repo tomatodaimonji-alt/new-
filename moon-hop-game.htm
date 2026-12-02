@@ -229,7 +229,7 @@
 .badge-catalog-body h3:first-child{margin-top:2px}
 .badge-catalog-body ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
 .badge-catalog-body li{display:grid;align-items:center;grid-template-columns:var(--skill-badge-size) minmax(0,1fr);gap:7px;padding:5px 6px;border:1px solid #ead1a74c;border-radius:7px;background:#5148328c}
-.badge-catalog-body li[data-rare]{border-color:#e3bb6a9f}.badge-catalog-body li[data-unknown]{background:#36322687;color:#cec2a5}.badge-catalog-body li[data-unknown] .skill-badge{font-weight:800}.badge-catalog-card #badgeCatalogRematch{align-self:flex-start;cursor:pointer;margin-top:6px;touch-action:manipulation}.badge-catalog-card #badgeCatalogRematch[hidden]{display:none}
+.badge-catalog-body li[data-rare]{border-color:#e3bb6a9f}.badge-catalog-body li[data-unknown]{background:#36322687;color:#cec2a5}.badge-catalog-body li[data-unknown] .skill-badge{font-weight:800}
 .badge-catalog-body li strong{font-size:12px;line-height:1.25;color:#fff3d4;display:block}
 .badge-catalog-body li small{font-size:11px;display:block;line-height:1.44;color:#edded0}
 .badge-catalog-body li b{color:#f3d295;font-size:10px;margin-left:.4em}
@@ -248,8 +248,6 @@
 
 
 .chest-reward-icon img{width:92%;height:92%;object-fit:contain;filter:drop-shadow(0 1px 1px #2d221b88)}
-#badgeLootRematch[hidden]{display:none}
-#badgeLootRematch{min-height:24px;align-self:flex-start;margin:0 0 4px}
 #badgeLootList{list-style:none;margin:0;padding:0 1px 2px 0;display:flex;flex-direction:column;gap:4px;min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;pointer-events:auto;position:relative;z-index:3}
 #badgeLootList li{display:grid;grid-template-columns:min(26px,20%) minmax(0,1fr) max-content;align-items:center;gap:4px;border:1px solid #eed6a45e;border-radius:7px;background:#34372e9c;padding:4px 5px}
 #badgeLootList .skill-badge{width:100%;height:auto;aspect-ratio:1}
@@ -322,7 +320,7 @@
   <p class="fight-count">撃破 <span id="defeated">0</span> ・ 歩数 <span id="steps">0</span></p><button class="panel-tap" aria-label="左へ移動・攻撃" data-direction="-1"></button>
  </section>
  <section class="panel" id="reserve"><button class="panel-tap" aria-label="右へ移動・攻撃" data-direction="1"></button>
-  <div class="skill-kit badge-loot-kit"><header class="skill-kit-header"><h2>バッジ一覧</h2></header><button id="badgeLootRematch" class="skill-edit" type="button" hidden>大スライムと再戦</button><ul id="badgeLootList" aria-label="獲得済みバッジ"></ul></div></section>
+  <div class="skill-kit badge-loot-kit"><header class="skill-kit-header"><h2>バッジ一覧</h2></header><ul id="badgeLootList" aria-label="獲得済みバッジ"></ul></div></section>
 </div><p class="sr">画面の左右を押して移動・攻撃します。スキルバッジ店でオートを手に入れると切り替えられます。</p>
 <div id="deathShade" class="death-shade" aria-hidden="true"></div>
 <div id="chestResult" class="reset-dialog" role="dialog" aria-labelledby="chestResultTitle" hidden>
@@ -564,17 +562,6 @@ function openStoredChests(p,all=false){
  return BADGE_IDS.filter(key=>count[key]).map(key=>({key,name:LOOT_BADGES[key].name,amount:count[key],desc:LOOT_BADGES[key].bonus}));
 }
 function bossBadgePending(e){return !atTile.has(e.at)&&!!profile.groundBossChests[e.at];}
-function bossBadgeRematch(e){
- return e?.at===100&&(profile.badgeLoot.boss?availableScraps(profile).length>0:!profile.chestInventory.some(x=>x.key==='boss'))&&
-  !bossBadgePending(e)&&profile.phase==='road'&&profile[e.clearKey]&&!atTile.has(e.at)&&
-  !inside&&!houseTransition&&!deathState&&!pendingHit&&pausedAt===null&&warpArrival(gameTime())>=1&&bossMeleeGap(pos,e.at)&&Math.abs(scroll-pos)<=.24;
-}
-function beginBossBadgeRematch(e){
- if(!bossBadgeRematch(e))return false;
- clearInput();autoWaiting=true;autoDir=Math.sign(e.at-pos);
- Object.assign(e,{hp:species[e.kind].hp,respawn:Infinity,strike:null,lastSwing:-Infinity,ready:0,swings:0,stomp:false,lastStomp:-Infinity,engaged:false,enemyFirst:false,turnQueue:0,turnCredit:0,turns:0,burn:0,pressure:0,lastSpecial:-Infinity,rematch:true});
- atTile.set(e.at,e);showBossChestHud();scheduleFrame();return true;
-}
 const skills={auto:{key:'autoLearned',cost:12,max:1},warp:{key:'warpLearned',cost:50,max:1}};
 function readGroundCoins(items){
  const clean=[];
@@ -658,7 +645,7 @@ let savedAdventure;
 try{savedAdventure=JSON.parse(localStorage.getItem(growthKey));}catch(_){}
 const profile=readAdventure(savedAdventure);
 pos=scroll=scroll0=profile.pos;
-const lootList=document.querySelector('#badgeLootList'),lootRematch=document.querySelector('#badgeLootRematch');
+const lootList=document.querySelector('#badgeLootList');
 let badgeListKey='';
 const paperBadgeShapes=Object.freeze({
  slime:[
@@ -804,14 +791,6 @@ function refreshBadgeList(){
  if(!rows.length)row(null,'まだバッジがない','敵を倒して集めよう',0);
  lootList.replaceChildren(...rows);
 }
-function refreshLootRematch(){
- lootRematch.hidden=!bosses.some(bossBadgeRematch);
-}
-lootRematch.addEventListener('click',()=>{
- const target=bosses.find(bossBadgeRematch);
- if(target&&beginBossBadgeRematch(target))lootRematch.hidden=true;
-});
-
 const roundHit=n=>Math.round(n*100)/100;
 const wholeDamage=n=>{
  const nearest=Math.round(n);
@@ -1315,7 +1294,7 @@ function resetEncounters(avoidTile=null){
  atTile.clear();enemies.length=0;enemies.push(...bosses);chestDropTimes.clear();chestPickupQueued.clear();mobChestDropTimes.clear();mobChestPickupQueued.clear();
  for(const e of bosses){
   const hp=profile[e.clearKey]?0:e===boss?BOSS_HP:e===forestBoss?profile.forestBossHP:(profile['bossLife'+e.at]??species[e.kind].hp);
-  Object.assign(e,{hp,rematch:false,respawn:Infinity,strike:null,lastSwing:-Infinity,ready:0,swings:0,stomp:false,lastStomp:-Infinity,engaged:false,enemyFirst:false,turnQueue:0,turnCredit:0,turns:0,burn:0,pressure:0,lastSpecial:-Infinity});
+  Object.assign(e,{hp,respawn:Infinity,strike:null,lastSwing:-Infinity,ready:0,swings:0,stomp:false,lastStomp:-Infinity,engaged:false,enemyFirst:false,turnQueue:0,turnCredit:0,turns:0,burn:0,pressure:0,lastSpecial:-Infinity});
   if(hp)atTile.set(e.at,e);
  }
  for(const [section,pack] of packs.entries()){
@@ -1420,10 +1399,6 @@ function advanceDeath(now){
  if(now>=revealAt)shade=1-clamp((now-revealAt)/355);
  deathShade.style.opacity=String(shade);deathShade.style.pointerEvents='auto';
  if(now>=revealAt+REBUILD_MS){deathState=null;rebuild=null;deathShade.style.pointerEvents='none';resumeAutoCheckpoint(now);}
-}
-function bossMeleeGap(from,to){
- const gap=to-from;
- return gap===1||gap===2||gap===-1;
 }
 function nearEnemy(dir){
  const direct=atTile.get(pos+dir);
@@ -1879,11 +1854,11 @@ function applyTrailDamage(enemy,dealt,now,source){
  if(isBoss(enemy)){
   profile[enemy.clearKey]=true;profile[enemy.chestKey]=bossBadgeStage(profile,enemy.at);chestDropTimes.set(enemy.at,now);
   if(enemy.at>=FOREST_END)profile.checkpoint=Math.max(checkpointAt(profile),enemy.at);
-  if(enemy.at===TRACK_END&&!enemy.rematch)showCastleVictory(now);
+  if(enemy.at===TRACK_END)showCastleVictory(now);
  }else enemy.respawn=now+6500+Math.random()*4500;
  if(tornEnemies.length>=MAX_SCRAP_DROPS)tornEnemies.shift();
  tornEnemies.push({p:x,at:now,seed:Math.floor(Math.random()*16777216),kind,size:species[kind].size,flip:dirForEnemy(enemy),scraps:null});
- defeated++;enemy.rematch=false;
+ defeated++;
  if(isBoss(enemy))saveGrowth();
  if(!isBoss(enemy)){
   dropEnemyCoins(x,now);
@@ -3765,11 +3740,18 @@ const warpDestinations=[
 let warpOpen=false,warpOpenedAt=0;
 const warpAllowed=d=>d.at>FOREST_END?!!profile[d.key]:!d.key||profile[d.key]||Math.max(profile.frontier,profile.runBest)>=d.at;
 function warpLanding(d){
- let landing=d.at;
- // After dying, bosses repopulate. Keep historical checkpoints unlocked
- // without putting the player on the boss's tile or bypassing the fight.
- while(landing>HOME_TILE&&atTile.has(landing))landing--;
- return landing;
+ const T=tile(),s=sceneUnit(),bossZones=[];
+ for(const e of bosses){
+  if(e.hp<=0||atTile.get(e.at)!==e||Math.abs(e.at-d.at)>12)continue;
+  const art=enemySheet(e.kind,false);
+  // Account for the visible body, not just the tile it occupies.
+  const bodyWidth=lateBodyWidth(e.kind,art)*species[e.kind].size*s;
+  bossZones.push({at:e.at,gap:Math.max(2,Math.ceil(bodyWidth*.54/T+.53))});
+ }
+ for(let landing=d.at;landing>=HOME_TILE;landing--){
+  if(!atTile.has(landing)&&!bossZones.some(({at,gap})=>Math.abs(at-landing)<gap))return landing;
+ }
+ return null;
 }
 const canWarp=()=>warpArrival(gameTime())>=1&&profile.warpLearned&&profile.phase==='road'&&!deathState&&!houseTransition&&pausedAt===null&&!document.hidden;
 function dismissWarp(restore=true){
@@ -3783,15 +3765,15 @@ function dismissWarp(restore=true){
 function performWarp(target){
  if(!warpOpen||!canWarp()||!warpAllowed(target))return;
  const landing=warpLanding(target);
- if(landing===pos||atTile.has(landing))return;
+ if(landing===null||landing===pos)return;
  dismissWarp(false);warpTo(landing,gameTime(),false);warpSkill.focus();
 }
 function resumeAutoCheckpoint(now){
  if(!profile.autoOn||!profile.warpLearned)return;
  const at=Math.min(900,checkpointAt(profile));
  if(at<FOREST_END)return;
- const landing=at===FOREST_END?warpLanding({at}):at;
- if(landing>pos&&!atTile.has(landing))warpTo(landing,now,true);
+ const landing=warpLanding({at});
+ if(landing!==null&&landing>pos)warpTo(landing,now,true);
 }
 function warpTo(landing,now,resuming){
  clearInput();autoWaiting=!resuming;pendingHit=null;footAt=Infinity;
@@ -3816,8 +3798,8 @@ warpSkill.addEventListener('click',()=>{
  for(const dest of warpDestinations){
   const allowed=warpAllowed(dest),landing=allowed?warpLanding(dest):dest.at;
   dest.button.hidden=!allowed;
-  dest.button.disabled=!allowed||landing===pos;
-  dest.button.textContent=dest.label+(landing===pos?'（現在地）':landing<dest.at?'（手前に着地）':'');
+  dest.button.disabled=!allowed||landing===null||landing===pos;
+  dest.button.textContent=dest.label+(landing===null?'（着地点なし）':landing===pos?'（現在地）':landing<dest.at?'（手前に着地）':'');
  }
  warpClose.focus();scheduleFrame();
 });
@@ -4382,7 +4364,7 @@ function render(realNow){
  }
  else paperPen.clearRect(0,0,w,h);
  paintWarpArrival(now,floorLine,outdoorHeight);drawBrother(outdoorHeight);paintHomeHeal(now,floorLine,outdoorHeight);
- placeHomeControls();refreshLootRematch();
+ placeHomeControls();
  const bounce=clamp((now-hopAt)/strideMs),motion=clamp((now-bumpAt)/180);
  pen.save();pen.globalAlpha=trailActors;
  const first=Math.max(TRACK_START,Math.floor(scroll-(cx+115)/T));
