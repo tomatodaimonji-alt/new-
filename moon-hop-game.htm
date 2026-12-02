@@ -1388,7 +1388,8 @@ function resize(force=false){
  if(!Number.isFinite(width)||!Number.isFinite(height)||width<1||height<1)return;
  const ratio=Math.min(2,devicePixelRatio||1,4096/Math.max(width,height));
  if(!force&&width===w&&height===h&&ratio===dpr&&canvas.width===Math.round(width*sceneDpr)&&canvas.height===Math.round(height*sceneDpr))return;
- w=width;h=height;dpr=ratio;sceneDpr=Math.min(1.35,dpr);
+ // The paper world can use a lighter buffer on phones. Actors keep full detail.
+ w=width;h=height;dpr=ratio;sceneDpr=Math.min(width<=480?1.20:1.35,dpr);
  for(const [layer,ctx,scale] of [[canvas,scenePen,sceneDpr],[frontCanvas,frontPen,sceneDpr],[actorCanvas,pen,dpr],[paperCanvas,paperPen,dpr]]){
   const bw=Math.round(w*scale),bh=Math.round(h*scale);
   if(layer.width!==bw)layer.width=bw;
@@ -2219,6 +2220,31 @@ const cardstockRidges=Object.fromEntries(Object.entries({"2":"data:image/webp;ba
  image.addEventListener('load',()=>{ if(typeof meadow!=='undefined')meadow.invalidate(); });
  return [id,image];
 }));
+// A ridge has no animated geometry. Bake its soft cast shadow at the size
+// it is shown, rather than blurring the large source image on every step.
+const ridgeShadows=new Map();
+let ridgeShadowScale=0;
+function getRidgeShadow(image,index,width,height,flip,u){
+ const scale=sceneDpr,scaleKey=scale+':'+Math.round(width*100)/100;
+ if(ridgeShadowScale!==scale){ridgeShadows.clear();ridgeShadowScale=scale;}
+ // The shadow is already soft; keep its buffer smaller than the sharp artwork.
+ const dw=Math.max(8,Math.round(width*.68)),dh=Math.max(1,Math.round(height*.68));
+ const pad=Math.ceil(10*Math.max(u,1));
+ const key=index+':'+scaleKey+':'+Number(flip);
+ let cached=ridgeShadows.get(key);
+ if(cached){ridgeShadows.delete(key);ridgeShadows.set(key,cached);return cached;}
+ const mask=document.createElement('canvas');mask.width=dw;mask.height=dh;
+ const m=mask.getContext('2d');
+ if(flip)m.setTransform(-1,0,0,1,dw,0);
+ m.drawImage(image,0,0,dw,dh);m.resetTransform();
+ m.globalCompositeOperation='source-in';m.fillStyle='#271f2466';m.fillRect(0,0,dw,dh);
+ const stamp=document.createElement('canvas');stamp.width=dw+pad*2;stamp.height=dh+pad*2;
+ const q=stamp.getContext('2d');
+ q.filter='blur('+(.9*u/scale)+'px)';q.drawImage(mask,pad,pad);q.filter='none';
+ cached={stamp,dw,dh,pad};
+ if(ridgeShadows.size>=12)ridgeShadows.delete(ridgeShadows.keys().next().value);
+ ridgeShadows.set(key,cached);return cached;
+}
 function paintCardstockRidge({c,project,cameraWorld,index,u,w},layer){
  const image=cardstockRidges[index];
  if(!image?.naturalWidth)return;
@@ -2237,10 +2263,15 @@ function paintCardstockRidge({c,project,cameraWorld,index,u,w},layer){
   const width=px*stride*(near?(index===9?1.046:1.13+.13*v):1.18);
   if(cx+width*.52<-12||cx-width*.52>w+12)continue;
   const height=width*image.naturalHeight/image.naturalWidth*(index===9?1.61:index===7?.87:1);
-  const shadowScale=(near?1:1.7)*u;
-  if(near){c.shadowColor='#271f2466';c.shadowBlur=2.6*shadowScale;c.shadowOffsetX=2*shadowScale;c.shadowOffsetY=3*shadowScale;}
+  const flip=i%2!==0&&index!==9;
+  if(near){
+   const canonical=px*stride*(index===9?1.046:1.195);
+   const {stamp,dw,dh,pad}=getRidgeShadow(image,index,canonical,canonical*height/width,flip,u);
+   const sx=width/dw,sy=height/dh;
+   c.drawImage(stamp,cx-width*.5-pad*sx+2*u/sceneDpr,floor+.3*u-height-pad*sy+3*u/sceneDpr,stamp.width*sx,stamp.height*sy);
+  }
   c.save();c.translate(cx,floor+.3*u);
-  if(i%2!==0&&index!==9)c.scale(-1,1);
+  if(flip)c.scale(-1,1);
   c.drawImage(image,-width*.5,-height,width,height);
   c.restore();
  }
@@ -2835,6 +2866,21 @@ const meadow=(()=>{
   c.translate(-(ground*.75%128),0);c.fillStyle=mat;c.fill();
   c.restore();
  }
+ // Solid terrace faces always have the same ink and paper at either end
+ // of the transition. Pre-compose those sheets once; keep blend frames exact.
+ const flatStocks=new Map();
+ function flatStock(color){
+  if(!oakFiber.naturalWidth)return null;
+  if(flatStocks.has(color))return flatStocks.get(color);
+  const tile=document.createElement('canvas');
+  tile.width=oakFiber.naturalWidth;tile.height=oakFiber.naturalHeight;
+  const stock=tile.getContext('2d');
+  stock.fillStyle=color;stock.fillRect(0,0,tile.width,tile.height);
+  stock.globalCompositeOperation='soft-light';stock.globalAlpha=.74;stock.drawImage(oakFiber,0,0);
+  const material=c.createPattern(tile,'repeat');
+  if(flatStocks.size>=6)flatStocks.clear();
+  flatStocks.set(color,material);return material;
+ }
  function makeCard(a,level){
   const pad=14, sw=a.naturalWidth,sh=a.naturalHeight;
   const make=()=>{const b=document.createElement('canvas');b.width=sw+pad*2;b.height=sh+pad*2;return b};
@@ -3061,20 +3107,24 @@ const meadow=(()=>{
     const profile=profiles[layer];
     const at=i=>{let v=profile.get(i);if(!v){const x=i*.25;v=[x,shape(x),z(x)];profile.set(i,v);}return v;};
     const L=left*4,R=right*4,lv=at(L),rv=at(R);
-    function panel(ay,az,color){
+    function panel(ay,az,color,stock=null){
      c.beginPath();
      let q=project(lv[0],lv[1]+ay,lv[2]+az);
      c.moveTo(q[0],q[1]);
      for(let i=L+1;i<=R;i++){const v=at(i);q=project(v[0],v[1]+ay,v[2]+az);c.lineTo(q[0],q[1]);}
      q=project(rv[0],-3.25,rv[2]+az);c.lineTo(q[0],q[1]);
      q=project(lv[0],-3.25,lv[2]+az);c.lineTo(q[0],q[1]);c.closePath();
-     c.fillStyle=color;c.fill();
+     if(stock){
+      c.save();c.translate(-(ground*.75%128),0);c.fillStyle=stock;c.fill();c.restore();
+     }else{c.fillStyle=color;c.fill();}
     }
     panel(-.115,-.13,'#40563735');
     panel(-.074,-.045,side);
     panel(.039,.020,edge);
-    panel(-.054,-.025,face);
-    paperTexture(.74);boardCuts++;
+    const material=(forestDepth===0||forestDepth===1)?flatStock(face):null;
+    panel(-.054,-.025,face,material);
+    if(!material)paperTexture(.74);
+    boardCuts++;
    }
    // Each card has a folded foot: the trunk is upright and the lower cut
    // roots extend across the terrain, instead of hovering in the tree plane.
@@ -3099,7 +3149,13 @@ const meadow=(()=>{
      const anchor=pad+sw*(tall?.552:.544);
      const depth=clamp((sh-hinge)*m/(tileWidth*k)*.91,.47,1.22);
      const [tx,ty]=project(wx,0,z2-depth);
-     trees.push({wx,z:z2,x,y,k,m,cut,anchor,tx,ty,card});
+     const trunk=(cut-1)*m/(tileWidth*k*.92);
+     const [shadowX,shadowY]=project(wx+trunk*.51,0,z2-trunk*.56);
+     // Cull the union of the trunk, laid-out roots, and the true cast shadow.
+     const left=Math.min(x,tx,shadowX)-anchor*m;
+     const right=Math.max(x,tx,shadowX)+(card.stamp.width-anchor)*m+1.15*u;
+     if(right<-2||left>w+2)continue;
+     trees.push({z:z2,x,y,m,cut,anchor,tx,ty,card,shadowX,shadowY});
     }
     trees.sort((a,b)=>b.z-a.z);
     // Project an identical root silhouette for both the stock and its
@@ -3113,13 +3169,11 @@ const meadow=(()=>{
     }
     c.save();c.globalAlpha=forestDepth;
     for(const t of trees){
-     const {wx,z,x,y,k,m,cut,anchor,card:{stamp}}=t;
+     const {x,y,m,cut,anchor,card:{stamp},shadowX,shadowY}=t;
      const mask=shadowMask(stamp);
-     const trunk=(cut-1)*m/(tileWidth*k*.92);
-     const tip=project(wx+trunk*.51,0,z-trunk*.56);
      const factorX=stamp.width/mask.width,factorY=stamp.height/mask.height;
      c.save();c.globalAlpha*=layer===2?.39:layer===1?.28:.22;
-     c.transform(m*factorX,0,(x-tip[0])/cut*factorY,(y-tip[1])/cut*factorY,x,y);
+     c.transform(m*factorX,0,(x-shadowX)/cut*factorY,(y-shadowY)/cut*factorY,x,y);
      c.drawImage(mask,0,0,mask.width,cut/factorY,-anchor/factorX,-cut/factorY,mask.width,cut/factorY);
      c.restore();
      // Dark only around the actual laid-out roots, not a floating oval.
