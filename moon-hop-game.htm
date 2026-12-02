@@ -1905,16 +1905,16 @@ const meadow=(()=>{
     panel(-.054,-.025,face);
     paperTexture(.74);boardCuts++;
    }
-   // All three lines share ground coordinates. The two rear lines sit behind
-   // the upright hills: those cards occlude the bases, not transparency.
+   // Each card has a folded foot: the trunk is upright and the lower cut
+   // roots extend across the terrain, instead of hovering in the tree plane.
    function forestTrees(layer){
     if(forestDepth<=0)return;
-    const z=[16.8,8.15,3.18][layer],step=[2.5,3.25,6.9][layer],limit=w/tileWidth*[1.8,1.2,.9][layer]+4;
+    const z=[15.6,7.75,3.34][layer],step=[2.5,3.25,6.9][layer],limit=w/tileWidth*[1.8,1.2,.9][layer]+4;
     const first=Math.floor((cameraWorld-limit-FOREST_START)/step),last=Math.ceil((cameraWorld+limit-FOREST_START)/step);
     const trees=[];
     for(let j=first;j<=last;j++){
      const seed=j*41+73*layer+817,r=hash(seed);
-     const wx=FOREST_START+1.9+j*step+(r-.5)*1.5,z2=z+(hash(seed+43)-.5)*(layer===2?1.16:.5);
+     const wx=FOREST_START+1.9+j*step+(r-.5)*1.5,z2=z+(hash(seed+43)-.5)*(layer===2?1.10:.45);
      if(layer===2&&Math.abs(wx-HOME)<2.45)continue;
      const [x,y,k]=project(wx,0,z2);
      if(x<-240*u||x>w+240*u)continue;
@@ -1922,41 +1922,48 @@ const meadow=(()=>{
      if(!a.naturalWidth)continue;
      const index=cardIndexes.indexOf(a)*3+layer;
      const card=cards[index]??(cards[index]=makeCard(a,layer));
-     const height=(tall?249:219)*(1+r*.31)*u*k*(layer===0?3.12:layer===1?2.29:1.26);
-     trees.push({wx,z:z2,x,y,k,height,card});
+     const {pad,sw,sh}=card;
+     const height=(tall?249:219)*(1+r*.31)*u*k*(layer===0?2.76:layer===1?2.04:1.26);
+     const m=height/sh,hinge=Math.round(sh*(tall?.86:.83)),cut=pad+hinge;
+     const anchor=pad+sw*(tall?.552:.544);
+     const depth=clamp((sh-hinge)*m/(tileWidth*k)*.91,.47,1.22);
+     const [tx,ty]=project(wx,0,z2-depth);
+     trees.push({wx,z:z2,x,y,k,m,cut,anchor,tx,ty,card});
     }
     trees.sort((a,b)=>b.z-a.z);
+    // Project an identical root silhouette for both the stock and its
+    // dark edge. Both start at the fold on the same world ground point.
+    function drawRootFootprint(img,t,offsetX=0,offsetY=0){
+     const {x,y,tx,ty,m,cut,anchor,card:{stamp,pad,sh}}=t;
+     const sy=img.height/stamp.height,hh=sh+pad-cut;
+     if(hh<1)return;
+     c.save();c.transform(1,0,(tx-x)/hh,(ty-y)/hh,x+offsetX,y+offsetY);
+     c.drawImage(img,0,cut*sy,img.width,hh*sy,-anchor*m,0,stamp.width*m,hh);c.restore();
+    }
     c.save();c.globalAlpha=forestDepth;
     for(const t of trees){
-     const {wx,z,x,y,k,height,card:{stamp,pad,sw,sh}}=t,m=height/sh;
-     const root=sw*(sw<300?.552:.544),dx=root+pad,dy=sh+pad;
-     if(layer===2){
-      // Reproject the same alpha silhouette onto y=0 in the common sun direction.
-      const tall=.85*height/(tileWidth*k*.92);
-      const side=project(wx+m/(k*tileWidth),0,z);
-      const tip=project(wx+tall*.57,0,z-tall*.62);
-      const mask=shadowMask(stamp),sx=stamp.width/mask.width,sy=stamp.height/mask.height;
-      c.save();c.globalAlpha*=.45;
-      c.transform((side[0]-x)*sx,(side[1]-y)*sx,(x-tip[0])/sh*sy,(y-tip[1])/sh*sy,x,y);
-      c.drawImage(mask,-dx/sx,-dy/sy);c.restore();
-      const contact=project(wx+.12,0,z-.09);
-      oval(contact[0],contact[1],Math.max(3,(sw<300?.13:.21)*tileWidth*k),1.6*u*k,'#25342669');
-     }
+     const {wx,z,x,y,k,m,cut,anchor,card:{stamp}}=t;
+     const mask=shadowMask(stamp);
+     const trunk=(cut-1)*m/(tileWidth*k*.92);
+     const tip=project(wx+trunk*.51,0,z-trunk*.56);
+     const factorX=stamp.width/mask.width,factorY=stamp.height/mask.height;
+     c.save();c.globalAlpha*=layer===2?.39:layer===1?.28:.22;
+     c.transform(m*factorX,0,(x-tip[0])/cut*factorY,(y-tip[1])/cut*factorY,x,y);
+     c.drawImage(mask,0,0,mask.width,cut/factorY,-anchor/factorX,-cut/factorY,mask.width,cut/factorY);
+     c.restore();
+     // Dark only around the actual laid-out roots, not a floating oval.
+     c.save();c.globalAlpha*=layer===2?.68:.51;
+     drawRootFootprint(mask,t,1.15*u,1.02*u);
+     c.restore();
     }
-    for(const {x,y,height,card:{stamp,pad,sw,sh}} of trees){
-     const m=height/sh,root=sw*(sw<300?.552:.544);
-     c.drawImage(stamp,x-(root+pad)*m,y-(sh+pad)*m,stamp.width*m,stamp.height*m);
+    for(const t of trees){
+     const {x,y,m,cut,anchor,card:{stamp}}=t;
+     drawRootFootprint(stamp,t);
+     c.drawImage(stamp,0,0,stamp.width,cut+.70,x-anchor*m,y-cut*m,stamp.width*m,(cut+.70)*m);
     }
     c.restore();
    }
    const tone=(from,to)=>blend(from,to,forestDepth);
-   forestTrees(0);
-   standingSheet(0,1.34,tone('#a9c183','#5c8274'),tone('#789666','#42675b'),tone('#d2d9a8','#91a288'));
-   if(forestDepth<1){c.globalAlpha=1-forestDepth;trees(0,y-111*u,u);c.globalAlpha=1;}
-   forestTrees(1);
-   standingSheet(1,1.14,tone('#85a66a','#456b5c'),tone('#638651','#35564b'),tone('#bbcc98','#71937a'));
-   if(forestDepth<1){c.globalAlpha=1-forestDepth;trees(1,y-62*u,u);c.globalAlpha=1;}
-   standingSheet(2,.81,tone('#709657','#4c6949'),tone('#5a7d45','#354c37'),tone('#a4bb7f','#789363'));
    const xx=m=>project(m,0,0)[0], edge=x=>2.0*u*Math.sin((x-avatarX()+move)/(16*u));
    const viewReach=w/tileWidth*1.35+4;
    const lo=Math.floor(cameraWorld-viewReach),hi=Math.ceil(cameraWorld+viewReach);
@@ -1980,6 +1987,25 @@ const meadow=(()=>{
    }
    const constant=t=>()=>t;
    const soil=constant(0),yRoad=constant(.003);
+   // The sheets are the back walls of the two distant terraces.
+   // Each terrace is drawn before the trees on it; nearer layers cover it.
+   function forestGroundBand(layer){
+    if(forestDepth<=0)return;
+    const span=Math.ceil(w/tileWidth*[2.5,1.7][layer])+6;
+    const near=constant([9.0,4.56][layer]),far=constant([17.47,9.23][layer]);
+    c.save();c.globalAlpha=forestDepth;
+    board(cameraWorld-span,cameraWorld+span,near,far,soil,soil,['#486857','#4c644e'][layer]);
+    const rim=constant([9.28,4.82][layer]);
+    board(cameraWorld-span,cameraWorld+span,near,rim,soil,soil,['#3d5c50','#3d5846'][layer]);
+    c.restore();
+   }
+   standingSheet(0,1.34,tone('#a9c183','#5c8274'),tone('#789666','#42675b'),tone('#d2d9a8','#91a288'));
+   forestGroundBand(0);forestTrees(0);
+   if(forestDepth<1){c.globalAlpha=1-forestDepth;trees(0,y-111*u,u);c.globalAlpha=1;}
+   standingSheet(1,1.14,tone('#85a66a','#456b5c'),tone('#638651','#35564b'),tone('#bbcc98','#71937a'));
+   forestGroundBand(1);forestTrees(1);
+   if(forestDepth<1){c.globalAlpha=1-forestDepth;trees(1,y-62*u,u);c.globalAlpha=1;}
+   standingSheet(2,.81,tone('#709657','#4c6949'),tone('#5a7d45','#354c37'),tone('#a4bb7f','#789363'));
    const qFar=constant(4.8);
    const below=(h-y+16)/tileWidth,reachGround=below*6.8/(below*.84+6.8*.37);
    const qStop=constant(-Math.min(7.75,Math.max(5.35,reachGround)));
