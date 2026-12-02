@@ -387,14 +387,19 @@ function drawPaper(now,foot,height,transfer=null){
 
 function resize(){const r=canvas.getBoundingClientRect();w=r.width;h=r.height;dpr=Math.min(2,devicePixelRatio||1);const nw=Math.round(w*dpr),nh=Math.round(h*dpr);sceneDpr=Math.min(1.35,dpr);const sw=Math.round(w*sceneDpr),sh=Math.round(h*sceneDpr);if(canvas.width!==sw||canvas.height!==sh){canvas.width=sw;canvas.height=sh;}if(actorCanvas.width!==nw||actorCanvas.height!==nh){actorCanvas.width=nw;actorCanvas.height=nh;}pen.setTransform(dpr,0,0,dpr,0,0);scenePen.setTransform(sceneDpr,0,0,sceneDpr,0,0);if(frontCanvas.width!==sw||frontCanvas.height!==sh){frontCanvas.width=sw;frontCanvas.height=sh;}frontPen.setTransform(sceneDpr,0,0,sceneDpr,0,0);if(paperCanvas.width!==nw||paperCanvas.height!==nh){paperCanvas.width=nw;paperCanvas.height=nh;}paperPen.setTransform(dpr,0,0,dpr,0,0)}
 new ResizeObserver(resize).observe(canvas);
-const TRACK_START=0,TRACK_END=100,BOSS_HP=25;
+const TRACK_START=0,TRACK_END=100,BOSS_HP=80;
 const species={
- slime:{hp:8,size:1,kind:'slime',power:3,wind:370,repeat:850},
- bug:{hp:6,size:.9,kind:'bug',power:4,wind:345,repeat:675},
- rock:{hp:11,size:1.05,kind:'rock',power:6,wind:480,repeat:1000},
- vine:{hp:9,size:.84,kind:'vine',power:5,wind:350,repeat:785},
- boss:{hp:BOSS_HP,size:2.15,kind:'boss',power:12,wind:520,repeat:1200}
+ slime:{hp:9,size:1,kind:'slime',power:3,wind:370,repeat:850},
+ bug:{hp:7,size:.9,kind:'bug',power:4,wind:345,repeat:675},
+ rock:{hp:16,size:1.05,kind:'rock',power:8,wind:480,repeat:1000},
+ vine:{hp:15,size:.84,kind:'vine',power:8,wind:350,repeat:785},
+ boss:{hp:BOSS_HP,size:2.15,kind:'boss',power:20,wind:520,repeat:1200}
 };
+const trailDifficulty=[
+ {hp:0,power:0},{hp:1,power:1},{hp:4,power:2},{hp:6,power:3}
+];
+const enemyMaxHP=(kind,section)=>species[kind].hp+(kind==='boss'?0:trailDifficulty[section]?.hp??0);
+const enemyAttackPower=e=>species[e.kind].power+(e.kind==='boss'?0:trailDifficulty[e.section]?.power??0);
 const packs=[
  ['slime','slime','slime','slime','slime','slime'],
  ['slime','slime','slime','slime','bug','bug'],
@@ -416,7 +421,7 @@ for(const [section,pack] of packs.entries()){
  while(shuffled.length){
   const kind=shuffled.splice((Math.random()*shuffled.length)|0,1)[0];
   const at=roll(spawnOptions(section));
-  const enemy={id:enemies.length-1,section,kind,at,hp:species[kind].hp,respawn:Infinity};
+  const enemy={id:enemies.length-1,section,kind,at,hp:enemyMaxHP(kind,section),respawn:Infinity};
   enemies.push(enemy);atTile.set(at,enemy);
  }
 }
@@ -431,7 +436,7 @@ function refreshEnemies(now){
   if(enemy.hp!==0||now<enemy.respawn)continue;
   const at=roll(spawnOptions(enemy.section,pos,enemy.at));
   if(at===undefined)continue;
-  enemy.at=at;enemy.hp=species[enemy.kind].hp;enemy.respawn=Infinity;enemy.strike=null;enemy.lastSwing=-Infinity;enemy.ready=0;atTile.set(at,enemy);
+  enemy.at=at;enemy.hp=enemyMaxHP(enemy.kind,enemy.section);enemy.respawn=Infinity;enemy.strike=null;enemy.lastSwing=-Infinity;enemy.ready=0;atTile.set(at,enemy);
  }
 }
 function updateEnemyAttacks(now){
@@ -445,7 +450,7 @@ function updateEnemyAttacks(now){
    if(now<e.strike)continue;
    e.strike=null;e.ready=now+style.repeat;e.lastSwing=now;
    playEnemyCue(e.kind,now);
-   const damage=Math.max(1,style.power-defense);
+   const damage=Math.max(1,enemyAttackPower(e)-defense);
    hp=Math.max(0,hp-damage);lastHurt=now;refreshStats();
    pushDamagePop(now,damage,{kind:'player',dir:Math.sign(delta)});
    if(hp===0){downPlayer(now);return;}
