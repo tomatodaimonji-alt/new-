@@ -522,8 +522,23 @@ function drawPaper(now,foot,height,transfer=null){
  lastProjectedPose={f,x,y:foot,dx,dy,dw,dh,amount:Math.max(.05,turnWidth)};
 }
 
-function resize(){const r=canvas.getBoundingClientRect();w=r.width;h=r.height;dpr=Math.min(2,devicePixelRatio||1);const nw=Math.round(w*dpr),nh=Math.round(h*dpr);sceneDpr=Math.min(1.35,dpr);const sw=Math.round(w*sceneDpr),sh=Math.round(h*sceneDpr);if(canvas.width!==sw||canvas.height!==sh){canvas.width=sw;canvas.height=sh;}if(actorCanvas.width!==nw||actorCanvas.height!==nh){actorCanvas.width=nw;actorCanvas.height=nh;}pen.setTransform(dpr,0,0,dpr,0,0);scenePen.setTransform(sceneDpr,0,0,sceneDpr,0,0);if(frontCanvas.width!==sw||frontCanvas.height!==sh){frontCanvas.width=sw;frontCanvas.height=sh;}frontPen.setTransform(sceneDpr,0,0,sceneDpr,0,0);if(paperCanvas.width!==nw||paperCanvas.height!==nh){paperCanvas.width=nw;paperCanvas.height=nh;}paperPen.setTransform(dpr,0,0,dpr,0,0)}
-new ResizeObserver(resize).observe(canvas);
+const stageViewport=document.querySelector('.stage');
+function resize(force=false){
+ // Canvas geometry is transformed by the indoor camera. Measure its
+ // untransformed container, or a layout change can multiply the buffer by zoom.
+ const {width,height}=stageViewport.getBoundingClientRect();
+ if(!Number.isFinite(width)||!Number.isFinite(height)||width<1||height<1)return;
+ const ratio=Math.min(2,devicePixelRatio||1,4096/Math.max(width,height));
+ if(!force&&width===w&&height===h&&ratio===dpr&&canvas.width===Math.round(width*sceneDpr)&&canvas.height===Math.round(height*sceneDpr))return;
+ w=width;h=height;dpr=ratio;sceneDpr=Math.min(1.35,dpr);
+ for(const [layer,ctx,scale] of [[canvas,scenePen,sceneDpr],[frontCanvas,frontPen,sceneDpr],[actorCanvas,pen,dpr],[paperCanvas,paperPen,dpr]]){
+  const bw=Math.round(w*scale),bh=Math.round(h*scale);
+  if(layer.width!==bw)layer.width=bw;
+  if(layer.height!==bh)layer.height=bh;
+  ctx.setTransform(scale,0,0,scale,0,0);
+ }
+ meadow.invalidate();
+}
 const BOSS_HP=80;
 const species={
  slime:{hp:9,size:1,kind:'slime',power:3,wind:370,repeat:850},
@@ -762,6 +777,7 @@ function lifecycle(){
  }
  if(pausedAt===null)return;
  timeOffset+=performance.now()-pausedAt;pausedAt=null;
+ resize(true);
  startBgm();
  if(impactContext&&impactContext.state!=='closed')impactContext.resume().catch(()=>{});
  scheduleFrame();
@@ -2111,7 +2127,10 @@ function render(realNow){
  pen.globalAlpha=1;scheduleFrame();
 }
 Object.defineProperty(window,'hoshiHopSnapshot',{value:()=>({pos,inside,roomPos,roomScroll,doorOpen,frontWallAlpha,homeDoorProgress:houseTransition?clamp((gameTime()-houseTransition.at)/HOUSE_DURATION):0,houseTransition:!!houseTransition,distanceM:pos,courseEnd:TRACK_END,bossAt:boss.at,bossDefeated:boss.hp===0,moveInterval:MOVE_INTERVAL,targetId:snapshotTarget()?.id??-1,targetHP:snapshotTarget()?.hp??0,enemies:enemies.map(({id,kind,at,hp})=>({id,kind,at,hp})),scrapCount:tornEnemies.length,stats:{hp,maxHP,attack,critRank:profile.critRank,hasteRank:profile.hasteRank},autoLearned:profile.autoLearned,autoOn:profile.autoOn,lodgedAt:profile.lodgedAt,shops:shopStops.slice(),earned:profile.legacyEarned,wallet:profile.wallet,gems:profile.gems,runLevel:profile.runLevel,runBest:profile.runBest,frontier:profile.frontier,lastDistance:profile.lastDistance,lastGems:profile.lastGems,hpBought:profile.hpBought,attackBought:profile.attackBought,autoDir,lastCoinCue,playerDown:!!deathState?.fallen,lastHurt,enemyCueCount,lastEnemyCue,damagePops:damagePops.map(d=>({...d})),tapCount,stepCount,avatarX:avatarX(),trailLook,trailAnchor:trailAnchor(),tile:tile(),width:w,paperSlime:!!slimeSheet.width,slimeFace:"paper",paperSlimeReady:!!(sprites.slime?.image.naturalWidth&&sprites.boss?.image.naturalWidth),neckStockReady:!!(skinStock.naturalWidth&&seamLeft.naturalWidth&&seamRight.naturalWidth),paperShadows:true,suspended:pausedAt!==null,bgmPaused:bgm.paused,sfxPaused:sfx.paused,activeVoices:voices.size,visualScroll:scroll,paperFacing,paperReady:paperReady(),meadow:meadow.snapshot(),idlePose,turnWidth,gaitReady:gaitReady(),gaitFrame,limbSwing,rigidMode,fixedError,soleTarget,floorLine,faceMirrored,plantWorld,plantSide,travelFraction,cachedPoses:poseFrames.size,poseCacheCounts:{...poseCacheCounts},queued:pendingHit?1:0,lastWindup,lastImpact,lastSfx,soundCount,stepSoundCount,lastStepSfx,hopAt,deathAudioDecoded:!!deathBuffer,deathCueCount,lastDeathCue,audioDecoded:!!impactBuffer,soilDecoded:stepBuffers.slice(0,2).filter(Boolean).length,woodDecoded:stepBuffers.slice(2).filter(Boolean).length,talkAudioDecoded:!!talkBuffer,footAt,foleyRoute,renderer:'canvas-2d',glError:0})});
-resize();setupReset();startDeviceHud();metres.textContent=pos;
+resize(true);
+new ResizeObserver(()=>{resize();scheduleFrame();}).observe(stageViewport);
+for(const layer of [canvas,actorCanvas,frontCanvas,paperCanvas])layer.addEventListener('contextrestored',()=>{resize(true);scheduleFrame();});
+setupReset();startDeviceHud();metres.textContent=pos;
 if(inside)document.querySelector('.stage').setAttribute('aria-label',profile.lodgedAt?'スキルショップの中':'紙の草原、家の中');
 saveGrowth();lifecycle();startBgm();scheduleFrame();
 })();
