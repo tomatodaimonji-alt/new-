@@ -1188,11 +1188,102 @@ function plantGeometry(progress,scale,walking){
 
 // Rig-space mounts are read from the same articulated wrist and shoulder
 // joints as the paper body; both facings reuse the original flip.
-function drawBodyGear(ctx,id,x,y,wide,height,angle,ax=.5,ay=.5){
+// Exact-size card faces are baked once, then move with the existing rig.
+const laminatedGear=new Map(), ridgeWeapons=new Set(['twig','horn']);
+const paperShieldIds=new Set(['pebble','shell']);
+const stockTone={
+ pebble:{dark:'#40382c',mid:'#89704e',cut:'#c7b690',back:['#94795d','#78654f','#a88b62'],strap:'#664d34',trim:'#bc9870'},
+ shell:{dark:'#29392e',mid:'#55674b',cut:'#acaf82',back:['#687052','#515741','#787d5a'],strap:'#654b35',trim:'#c5a272'},
+ twig:{dark:'#4b3021',mid:'#977345',cut:'#dfbf81'},
+ horn:{dark:'#452c24',mid:'#8f5d3d',cut:'#bd925b'}
+};
+function paperPart(w,h){
+ const c=document.createElement('canvas');c.width=w;c.height=h;return c;
+}
+function paperSilhouette(source,color,pad=0){
+ const w=source.width||source.naturalWidth,h=source.height||source.naturalHeight;
+ const c=paperPart(w+2*pad,h+2*pad),q=c.getContext('2d');
+ q.drawImage(source,pad,pad,w,h);q.globalCompositeOperation='source-in';q.fillStyle=color;q.fillRect(0,0,c.width,c.height);
+ return c;
+}
+function stockFibres(q,w,h,id,back){
+ let seed=781+id.charCodeAt(0)*13+(back?722:0);
+ const r=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+ q.save();
+ for(let i=0;i<(back?2050:760);i++){
+  q.globalAlpha=(i%6===0?.25:.09)*r()+.025;
+  q.fillStyle=i%2?'#ffebc5':'#3a2d21';
+  q.fillRect(r()*w,r()*h,.65+r()*3.3,.62+r()*1.18);
+ }
+ for(let i=0;i<145;i++){
+  const x=r()*w,y=r()*h;
+  q.globalAlpha=.11*r();q.strokeStyle=i%3?'#f5dfb8':'#553829';
+  q.lineWidth=.65+r()*.46;q.beginPath();q.moveTo(x,y);q.lineTo(x+r()*5.5,y+(r()-.51)*2.6);q.stroke();
+ }
+ q.restore();
+}
+function bakeShieldBack(q,w,h,id,tone){
+ const [a,b,c]=tone.back,section=(color,fun)=>{q.fillStyle=color;q.beginPath();fun();q.closePath();q.fill();};
+ // Exposed back is built of overlapping coarse paper sheets, not the decorated face inverted.
+ q.fillStyle=b;q.fillRect(0,0,w,h);
+ section(a,()=>{q.moveTo(0,0);q.lineTo(.64*w,0);q.bezierCurveTo(.58*w,.30*h,.73*w,.43*h,.53*w,h);q.lineTo(0,h);});
+ section(c,()=>{q.moveTo(.45*w,0);q.lineTo(.60*w,0);q.bezierCurveTo(.54*w,.35*h,.66*w,.71*h,.49*w,h);q.lineTo(.37*w,h);q.bezierCurveTo(.52*w,.49*h,.41*w,.39*h,.45*w,0);});
+ section(a,()=>{q.moveTo(.78*w,0);q.lineTo(w,0);q.lineTo(w,h);q.lineTo(.85*w,h);q.bezierCurveTo(.94*w,.66*h,.74*w,.28*h,.78*w,0);});
+ q.strokeStyle='#2d26196a';q.lineWidth=Math.max(1.9,w*.014);
+ q.beginPath();q.moveTo(.245*w,.09*h);q.bezierCurveTo(.31*w,.30*h,.18*w,.72*h,.24*w,.94*h);q.stroke();
+ q.beginPath();q.moveTo(.76*w,.12*h);q.bezierCurveTo(.67*w,.38*h,.83*w,.67*h,.76*w,.91*h);q.stroke();
+ // Upper forearm strap is flattened; the lower grip is an arc of folded paper.
+ const strap=(startY,raised)=>{
+  const x0=(raised?.35:.27)*w,x1=(raised?.76:.78)*w,d=w*(raised?.096:.11);
+  const middle=startY-(raised?.13:.045)*h;
+  const shape=(off,col)=>section(col,()=>{
+   q.moveTo(x0,startY+off);q.bezierCurveTo(x0+.10*w,middle+off,x1-.09*w,middle+off,x1,startY+off);
+   q.lineTo(x1-.026*w,startY+d+off);q.bezierCurveTo(x1-.10*w,middle+d+off,x0+.08*w,middle+d+off,x0+.025*w,startY+d+off);
+  });
+  shape(w*.041,'#302219a0');shape(w*.012,tone.dark);shape(0,tone.strap);
+  q.lineWidth=w*.013;q.strokeStyle=tone.trim;q.beginPath();
+  q.moveTo(x0+.018*w,startY+.01*w);q.bezierCurveTo(x0+.13*w,middle+.015*w,x1-.11*w,middle+.012*w,x1-.014*w,startY+.012*w);q.stroke();
+  for(const x of [x0+.052*w,x1-.052*w]){
+   q.beginPath();q.fillStyle='#30291b';q.ellipse(x+.012*w,startY-.016*h+d*.45,.040*w,.038*w,0,0,Math.PI*2);q.fill();
+   q.beginPath();q.fillStyle=tone.trim;q.ellipse(x,startY-.019*h+d*.42,.035*w,.032*w,0,0,Math.PI*2);q.fill();
+   q.beginPath();q.fillStyle='#f1d2a2';q.ellipse(x-.008*w,startY-.023*h+d*.39,.011*w,.009*w,0,0,Math.PI*2);q.fill();
+  }
+ };
+ strap(.39*h,false);strap(.67*h,true);
+}
+function gearPaperFace(id,back=false){
+ const image=gearSheet[id],tone=stockTone[id];
+ if(!image?.naturalWidth||!tone)return image;
+ const key=id+(back?'/back':'/front');
+ if(laminatedGear.has(key))return laminatedGear.get(key);
+ const w=image.naturalWidth,h=image.naturalHeight,short=Math.min(w,h);
+ const e=Math.max(3,Math.round(short*(paperShieldIds.has(id)?.031:.039))),pad=e*3;
+ const f=paperPart(w+pad*2,h+pad*2),q=f.getContext('2d');
+ const mask=paperSilhouette(image,tone.dark),rim=paperSilhouette(image,tone.cut);
+ const middle=paperSilhouette(image,tone.mid);
+ // Offset paper plies under the face, leaving the worn, pale edge at the bottom and right.
+ q.drawImage(mask,pad+e*1.07,pad+e*1.64);
+ q.drawImage(rim,pad+e*.82,pad+e*1.31);
+ q.drawImage(middle,pad+e*.61,pad+e*1.02);
+ q.drawImage(rim,pad+e*.32,pad+e*.58);
+ const face=paperPart(w,h),p=face.getContext('2d');
+ if(back)bakeShieldBack(p,w,h,id,tone);else p.drawImage(image,0,0);
+ stockFibres(p,w,h,id,back);
+ p.globalCompositeOperation='destination-in';p.drawImage(image,0,0);p.globalCompositeOperation='source-over';
+ q.drawImage(face,pad,pad);
+ // Return the inset so the handle and wrist don't shift when the reverse side is shown.
+ const item={sheet:f,pad,w,h};laminatedGear.set(key,item);return item;
+}
+
+function drawBodyGear(ctx,id,x,y,wide,height,angle,ax=.5,ay=.5,back=false){
  const card=gearSheet[id];if(!card?.naturalWidth)return false;
  ctx.save();ctx.translate(x,y);ctx.rotate(angle);
  ctx.shadowColor='#251f1770';ctx.shadowBlur=4.9;ctx.shadowOffsetX=3.3;ctx.shadowOffsetY=4.4;
- ctx.drawImage(card,-wide*ax,-height*ay,wide,height);
+ const stock=gearPaperFace(id,back);
+ if(stock?.sheet){
+  const dx=stock.pad*wide/stock.w,dy=stock.pad*height/stock.h;
+  ctx.drawImage(stock.sheet,-wide*ax-dx,-height*ay-dy,wide+2*dx,height+2*dy);
+ }else ctx.drawImage(card,-wide*ax,-height*ay,wide,height);
  ctx.restore();return true;
 }
 function drawGearVest(ctx,id,body){
@@ -1205,18 +1296,18 @@ function drawGearVest(ctx,id,body){
  ctx.restore();
  if(plate){drawBodyGear(ctx,id,49,279,54,62,-.24); }
 }
-function putGearInHand(ctx,gear,punch,pre,fire,endN,endF,gait,guard){
+function putGearInHand(ctx,gear,punch,pre,fire,endN,endF,gait,guard,facing){
  if(!gear)return;
  const shield=gear.shield,weapon=gear.weapon;
  if(shield){
-  const heavy=shield==='shell',s=heavy?113:98;
-  const p=[Math.min(252,Math.max(117,endF[0]+5)),endF[1]-(guard?78:57)];
-  drawBodyGear(ctx,shield,p[0],p[1],s,heavy?135:108,guard?-.28:.12+gait*.09);
+  const heavy=shield==='shell',s=heavy?149:132;
+  const p=[Math.min(250,Math.max(143,endF[0]+19)),endF[1]-(guard?80:56)];
+  drawBodyGear(ctx,shield,p[0],p[1],s,heavy?172:145,guard?-.27:.11+gait*.08,.5,.5,facing<0);
  }
  if(weapon){
-  const long=weapon==='horn',s=long?183:146;
+  const long=weapon==='horn',s=long?242:198;
   const cut=pre?1.87+Math.abs(punch)*(long?2.35:1.57):fire?1.87-punch*(long?1.01:1.41):1.87+gait*.16;
-  drawBodyGear(ctx,weapon,endN[0]+4,endN[1]+1,long?50:39,s,cut,.50,.86);
+  drawBodyGear(ctx,weapon,endN[0]+4,endN[1]+1,long?65:51,s,cut,.50,.86);
  }
 }
 function paintLooseGear(now,floor,T){
@@ -1344,7 +1435,7 @@ function drawRigid(ctx,sheet,width,height,{hop,walk,step,attack,impact,facing,ri
   ctx.stroke(new Path2D('M63 52 Q65 21 96 9 M146 58 Q177 50 189 55'));
  }
  arm(nearShoulder,midN,endN,lNear,false);
- putGearInHand(ctx,gear,punch,pre,fire,endN,endF,gait,guard);
+ putGearInHand(ctx,gear,punch,pre,fire,endN,endF,gait,guard,facing);
  ctx.restore();
  const id=reach.profile.support,foot=reach.joints[id][2],o=reach.soleOffsets[id];
  const worldX=foot[0]+o[0],worldY=foot[1]+o[1]+reach.drop;
@@ -1362,11 +1453,11 @@ function bakedPose(sheet,facing,hop,walking,step,attack,impact,rigScale,outfit='
  const strike=impact>=0&&impact<175?Math.min(9,Math.floor(impact/17.5)):-1;
  const key=[facing,t,walking?1:0,wind,strike,qScale,outfit,gearKey,!!(skinStock.naturalWidth&&seamRight.naturalWidth)].join(',');
  let f=poseFrames.get(key);if(f){poseCacheCounts.reuse++;return f;}
- const pose=document.createElement('canvas');pose.width=236;pose.height=397;
+ const pose=document.createElement('canvas');pose.width=gear&&(gear.weapon||gear.shield)?372:236;pose.height=397;const poseCenter=pose.width*.5;
  const p=pose.getContext('2d',{willReadFrequently:true});
- p.setTransform(POSE_SCALE,0,0,POSE_SCALE,118,380);
+ p.setTransform(POSE_SCALE,0,0,POSE_SCALE,poseCenter,380);
  const planted=drawRigid(p,sheet,194,760,{hop:t,walk:walking,step,attack:wind<0?-1:wind*20+10,impact:strike<0?-1:strike*17.5,facing,rigScale:qScale,outfit,gear,guard});
- const fX=118+(planted.x-97)*POSE_SCALE;
+ const fX=poseCenter+(planted.x-97)*POSE_SCALE;
  const fY=380+(planted.y-760)*POSE_SCALE;
  f={pose,soleX:fX,soleY:fY,track:planted.track,t,support:planted.support};
  if(poseFrames.size>=88)poseFrames.delete(poseFrames.keys().next().value);
