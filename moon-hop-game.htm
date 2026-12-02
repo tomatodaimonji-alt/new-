@@ -117,7 +117,7 @@ const growthKey='moon-hop.growth.v1',hpText=document.querySelector('#playerHP'),
 let earned=0;
 try{const data=JSON.parse(localStorage.getItem(growthKey));if(Number.isSafeInteger(data?.earned)&&data.earned>=0&&data.earned<1e12)earned=data.earned;}catch(_){}
 let maxHP=12+Math.floor(earned/2),hp=maxHP,attack=1+Math.floor(earned/8),defense=Math.floor(earned/12);
-let deathState=null,lastHurt=-Infinity,hurtDamage=0,hurtDir=1;
+let deathState=null,lastHurt=-Infinity;
 function refreshStats(){
  hpText.textContent=hp+' / '+maxHP;attackText.textContent=attack;defenseText.textContent=defense;
  hpFill.style.width=100*(hp/maxHP)+'%';
@@ -422,8 +422,9 @@ function updateEnemyAttacks(now){
    if(now<e.strike)continue;
    e.strike=null;e.ready=now+style.repeat;e.lastSwing=now;
    playEnemyCue(e.kind,now);
-   hurtDamage=Math.max(1,style.power-defense);hurtDir=Math.sign(delta);
-   hp=Math.max(0,hp-hurtDamage);lastHurt=now;refreshStats();
+   const damage=Math.max(1,style.power-defense);
+   hp=Math.max(0,hp-damage);lastHurt=now;refreshStats();
+   pushDamagePop(now,damage,{kind:'player',dir:Math.sign(delta)});
    if(hp===0){downPlayer(now);return;}
   }else if(now>=(e.ready??0)){
    e.swingDir=-Math.sign(delta);e.strike=now+style.wind;
@@ -704,9 +705,7 @@ function resolveContact(now){
  if(enemy.hp<=0||atTile.get(x)!==enemy)return;
  hitTarget=id;lastImpact=bumpAt=hitAt=now;
  playImpact(now);enemy.hp=Math.max(0,enemy.hp-attack);
- if(damagePops.length>=20)damagePops.shift();
- const lane=damagePops.filter(p=>p.at===x&&now-p.birth<480).length%3;
- damagePops.push({at:x,birth:now,kind,amount:attack,lane,finisher:enemy.hp===0});
+ pushDamagePop(now,attack,{kind,at:x,finisher:enemy.hp===0});
  if(enemy.hp>0){
   for(let i=0;i<5;i++)motes.push({at:now,x,seed:i+soundCount*18,terminal:false});
  }else{
@@ -1794,27 +1793,37 @@ function drawBossGauge(x,y,s,hp){
  pen.fillStyle='#f2c07a';pen.fillRect(cx-width*.5,y,width*clamp(hp/BOSS_HP),height);
  pen.restore();
 }
-function paintDamagePops(now,cx,floor,T,s,visibility){
+const DAMAGE_POP_MS=570;
+function pushDamagePop(birth,amount,target){
+ if(damagePops.length>=20)damagePops.shift();
+ const lane=damagePops.filter(p=>p.at===target.at&&p.kind===target.kind&&birth-p.birth<DAMAGE_POP_MS*.8).length%3;
+ damagePops.push({...target,birth,amount,lane});
+}
+function paintDamagePops(now,cx,floor,T,s,visibility,playerHeight){
  for(let i=damagePops.length-1;i>=0;i--){
-  const d=damagePops[i],t=clamp((now-d.birth)/680);
+  const d=damagePops[i],t=clamp((now-d.birth)/DAMAGE_POP_MS);
   if(t>=1){damagePops.splice(i,1);continue;}
-  const x=cx+(d.at-scroll)*T+([0,-12,12][d.lane]??0)*s;
+  const player=d.kind==='player';
+  const x=(player?cx+d.dir*12*s:cx+(d.at-scroll)*T)+([0,-12,12][d.lane]??0)*s;
   if(!visibility||x<-40||x>w+40)continue;
-  const sheet=enemySheet(d.kind,false),size=species[d.kind].size;
-  const base=floor-s*spriteWidth[d.kind]*size*sheet.height/sheet.width;
-  const y=base-(d.kind==='boss'?39:12)*s-23*s*t;
-  const text=String(d.amount);
+  let base;
+  if(player)base=floor-playerHeight*.88;
+  else{
+   const sheet=enemySheet(d.kind,false),size=species[d.kind].size;
+   base=floor-s*spriteWidth[d.kind]*size*sheet.height/sheet.width-(d.kind==='boss'?39:12)*s;
+  }
+  const y=base-23*s*t,text=(player?'−':'')+d.amount;
   pen.save();pen.globalAlpha=visibility*(1-clamp((t-.62)/.38));
   pen.textAlign='center';pen.textBaseline='bottom';pen.lineJoin='round';pen.lineWidth=3.4;
-  pen.font='850 '+Math.round((d.finisher?23:19)*s)+'px system-ui,sans-serif';
-  pen.strokeStyle='#4e3029';pen.fillStyle=d.finisher?'#ffe08a':'#fff7e2';
+  pen.font='850 '+Math.round(17*s)+'px system-ui,sans-serif';
+  pen.strokeStyle=player?'#5c302d':'#4e3029';pen.fillStyle=player?'#ffe3ad':d.finisher?'#ffe08a':'#fff7e2';
   pen.strokeText(text,x,y);pen.fillText(text,x,y);pen.restore();
  }
 }
 function render(realNow){
  raf=0;if(pausedAt!==null||document.hidden){lifecycle();return;}
  const now=gameTime(realNow);
- const active=trailLook!==trailLookTo||!!deathState||!!houseTransition||bufferedMove!==0||turnStep!==null||pendingHit||(pointer&&now>=pointer.next)||now-hopAt<strideMs||now-turnAt<PAPER_TURN||now-lastImpact<680||now-lastHurt<460;
+ const active=trailLook!==trailLookTo||!!deathState||!!houseTransition||bufferedMove!==0||turnStep!==null||pendingHit||(pointer&&now>=pointer.next)||now-hopAt<strideMs||now-turnAt<PAPER_TURN||now-lastImpact<680||damagePops.length>0;
  if(!active && now-actorPaintAt<32){scheduleFrame();return;}
  actorPaintAt=now;
  resolveContact(now);
@@ -1873,14 +1882,7 @@ function render(realNow){
   pen.globalAlpha=1-t;glint(x,y,(p.terminal?3.6:2.4)*(1-t*.6),p.seed%2?'#ffdb9e':'#ddffd2');
  }
  pen.globalAlpha=1;
- paintDamagePops(now,cx,floor,T,s,trailActors);
- if(now-lastHurt<460&&hp>0&&!inside){
-  const fade=clamp((now-lastHurt)/460);
-  pen.save();pen.globalAlpha=1-fade;pen.textAlign='center';
-  pen.font='800 '+Math.round(15*s)+'px system-ui,sans-serif';pen.strokeStyle='#5c302d';pen.lineWidth=3;
-  const label='−'+hurtDamage,x=cx+hurtDir*12*s,y=floor-outdoorHeight*.88-fade*24*s;
-  pen.strokeText(label,x,y);pen.fillStyle='#ffe3ad';pen.fillText(label,x,y);pen.restore();
- }
+ paintDamagePops(now,cx,floor,T,s,trailActors,outdoorHeight);
  pen.globalAlpha=1;scheduleFrame();
 }
 Object.defineProperty(window,'hoshiHopSnapshot',{value:()=>({pos,inside,roomPos,roomScroll,doorOpen,frontWallAlpha,homeDoorProgress:houseTransition?clamp((gameTime()-houseTransition.at)/HOUSE_DURATION):0,houseTransition:!!houseTransition,distanceM:pos,courseEnd:TRACK_END,bossAt:boss.at,bossDefeated:boss.hp===0,moveInterval:MOVE_INTERVAL,targetId:snapshotTarget()?.id??-1,targetHP:snapshotTarget()?.hp??0,enemies:enemies.map(({id,kind,at,hp})=>({id,kind,at,hp})),scrapCount:tornEnemies.length,stats:{hp,maxHP,attack,defense},earned,playerDown:!!deathState,lastHurt,enemyCueCount,lastEnemyCue,damagePops:damagePops.map(d=>({...d})),tapCount,stepCount,avatarX:avatarX(),trailLook,trailAnchor:trailAnchor(),tile:tile(),width:w,paperSlime:!!slimeSheet.width,slimeFace:"original",neckStockReady:!!(skinStock.naturalWidth&&seamLeft.naturalWidth&&seamRight.naturalWidth),paperShadows:true,suspended:pausedAt!==null,bgmPaused:bgm.paused,sfxPaused:sfx.paused,activeVoices:voices.size,visualScroll:scroll,paperFacing,paperReady:paperReady(),meadow:meadow.snapshot(),idlePose,turnWidth,gaitReady:gaitReady(),gaitFrame,limbSwing,rigidMode,fixedError,soleTarget,floorLine,faceMirrored,plantWorld,plantSide,travelFraction,cachedPoses:poseFrames.size,poseCacheCounts:{...poseCacheCounts},queued:(turnStep!==null||pendingHit||bufferedMove!==0)?1:0,lastWindup,lastImpact,lastSfx,soundCount,stepSoundCount,lastStepSfx,hopAt,deathAudioDecoded:!!deathBuffer,deathCueCount,lastDeathCue,audioDecoded:!!impactBuffer,soilDecoded:stepBuffers.slice(0,2).filter(Boolean).length,woodDecoded:stepBuffers.slice(2).filter(Boolean).length,talkAudioDecoded:!!talkBuffer,footAt,foleyRoute,renderer:'canvas-2d',glError:0})});
