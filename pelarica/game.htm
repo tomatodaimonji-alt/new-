@@ -80,7 +80,7 @@
 </defs></svg>
 <div id="interactHint" aria-hidden="true" hidden><svg class="speech-paper" viewBox="0 0 160 64" preserveAspectRatio="none"><use href="#hint-fold"/></svg><span class="bubble-content hint-dots"><i></i><i></i><i></i></span></div>
 <aside id="dialog" aria-live="polite" hidden><svg class="speech-paper" viewBox="0 0 580 154" preserveAspectRatio="none" aria-hidden="true"><use href="#dialog-fold"/></svg><div class="bubble-content"><div id="dialogName"></div><div id="dialogLines"><p id="dialogMeasure" aria-hidden="true"></p><p id="dialogText"></p></div></div><span id="dialogTip" aria-hidden="true" hidden>▼</span></aside>
-<div class="control"><span id="dist">02 m</span><div class="glass panel"><h1>ペラリカ</h1><small>和紙の世界 · 試作 44</small><span id="where">旅人 / 和紙のとおり</span></div></div>
+<div class="control"><span id="dist">02 m</span><div class="glass panel"><h1>ペラリカ</h1><small>和紙の世界 · 試作 45</small><span id="where">旅人 / 和紙のとおり</span></div></div>
 <p id="problem" hidden>この端末では3D描画を開始できなかったよ。Android System WebViewを更新して、アプリを開き直してね。</p>
 </main><script>(function(g){
 const J=22,K=31,MAX=40,MIN=-15.32;
@@ -147,14 +147,18 @@ function floor(s,w){
 }
 const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
 const HOME_TIME=1.36, homeCue=Object.freeze({enterOpen:.025,enterClose:.605,leaveOpen:.29,leaveClose:.822});
-function autoEnter(s,next,dz,w){
- const h=w.HOME;
- return dz<-.20&&next.z<s.z&&next.z<=h.front+.50&&next.z>h.front-.08&&Math.abs(next.x-h.doorX)<h.doorWidth*.5+.055;
+function doorIntent(s,next,dx,dz,h,interior){
+ const outward=interior?dz:-dz,depth=(next.z-h.front)*(interior?-1:1);
+ const off=next.x-h.doorX,before=s.x-h.doorX,half=h.doorWidth*.5;
+ if(Math.abs(off)>=half+.055||depth<-.08)return false;
+ // Detect a deliberate push even if collision held the position against the wall.
+ if(outward>.20&&depth<=(interior?.48:.50))return true;
+ // Sliding along the wall only works where a side step is actually into the doorway.
+ if(outward<-.20||depth>(interior?.33:.27)||Math.abs(dx)<.15)return false;
+ return dx*before<0&&Math.abs(off)<Math.abs(before)&&Math.abs(off)<=half-.015;
 }
-function autoExit(s,next,dz,w){
- const h=w.HOME;
- return dz>.20&&next.z>s.z&&next.z>=h.front-.48&&Math.abs(next.x-h.doorX)<h.doorWidth*.5+.055;
-}
+function autoEnter(s,next,dz,w,dx=0){return doorIntent(s,next,dx,dz,w.HOME,false);}
+function autoExit(s,next,dz,w,dx=0){return doorIntent(s,next,dx,dz,w.HOME,true);}
 const speed=a=>3.22+.46*clamp(a,0,1)**2;
 function homeTraverse(start,inside,t,w){
  const h=w.HOME,F=h.front,x=h.doorX,T=clamp(t,0,1);
@@ -2898,10 +2902,10 @@ function update(dt){
   next=(inside?R.insideWalk:loftInside?R.loftWalk:R.walk)(S,delta.x*dt*speed,delta.z*dt*speed,W);
   open=0;fold=inside?1:0;loftOpen=0;loftFold=loftInside?1:0;
   if(!dialog){
-   if(inside){if(R.autoExit(S,next,delta.z,W))beginHouse(false,next);}
-   else if(loftInside){if(!S.level&&!S.stairs&&R.autoExit(S,next,delta.z,loftWorld))beginHouse(false,next,'loft');}
-   else if(R.autoEnter(S,next,delta.z,W))beginHouse(true,next);
-   else if(R.autoEnter(S,next,delta.z,loftWorld))beginHouse(true,next,'loft');
+   if(inside){if(R.autoExit(S,next,delta.z,W,delta.x))beginHouse(false,next);}
+   else if(loftInside){if(!S.level&&!S.stairs&&R.autoExit(S,next,delta.z,loftWorld,delta.x))beginHouse(false,next,'loft');}
+   else if(R.autoEnter(S,next,delta.z,W,delta.x))beginHouse(true,next);
+   else if(R.autoEnter(S,next,delta.z,loftWorld,delta.x))beginHouse(true,next,'loft');
   }
  }
  loadHouse(open,fold);
