@@ -41,7 +41,7 @@
 <div class="actions"><button class="glass" id="minus" aria-label="縮小">−</button><button class="glass" id="plus" aria-label="拡大">＋</button></div>
 <button type="button" id="action" data-mode="attack"><span id="actionMark" aria-hidden="true">A</span><span id="actionLabel">攻撃</span></button>
 <aside id="dialog" class="glass" aria-live="polite" hidden><div id="dialogName"></div><p id="dialogText"></p><span id="dialogTip" aria-hidden="true" hidden>▼</span></aside>
-<div class="control"><span id="dist">02 m</span><div class="glass panel"><h1>ペラリカ</h1><small>和紙の世界 · 試作 30</small><span id="where">旅人 / 和紙のとおり</span></div></div>
+<div class="control"><span id="dist">02 m</span><div class="glass panel"><h1>ペラリカ</h1><small>和紙の世界 · 試作 31</small><span id="where">旅人 / 和紙のとおり</span></div></div>
 <p id="problem" hidden>この端末では3D描画を開始できなかったよ。Android System WebViewを更新して、アプリを開き直してね。</p>
 </main><script>(function(g){
 const J=14,K=31,MAX=40,MIN=-15.32;
@@ -193,6 +193,9 @@ function covers(v,o,actor,camera){
  for(const [x,y] of actorSamples){
   const scale=actor.bodyScale||1,p=[actor.x+x*scale,actor.y+y*scale,actor.z+.014],d=camera.map((e,k)=>e-p[k]);
   if(!rayBox(o,p,d))continue;
+  // A solid curtain has no doorway or crevices wide enough to see through.
+  // The gate is tested against its real arch triangles separately.
+  if(o.kind==='town-wall'||o.kind==='town-wall-sea')return true;
   for(let i=o.first*7,end=i+o.count*7;i<end;i+=21)if(rayTriangle(v,i,p,d))return true;
  }
  return false;
@@ -450,9 +453,10 @@ const HOME={left:-.91,right:5.32,back:-7.36,front:-2.30,wall:.14,y:.080,eave:4.0
  crownFront:2.14,crownBack:1.845,roofHeight:6.08,lamp:{x:.55,y:2.70,z:-6.96},
  props:[[.03,1.60,-6.49,-5.52],[3.44,4.77,-6.81,-5.91],[2.06,3.16,-7.10,-6.61],[.05,.75,-4.71,-4.09]]};
 // The crest of the gate is square; the arch is a true hole through the entire masonry.
-const GATE=Object.freeze({x:-6.02,z:0,width:3.28,depth:3.34,height:8.55,opening:.95,spring:2.03,wallNorth:-12.61,wallDepth:3.34,wallHeight:3.1});
-const GARDEN=Object.freeze({left:-4.02,back:-8.80,front:-2.19,innerFront:-3.24,aisle:-2.72,entrance:-1.75,sidePass:-3.53,trees:[{x:-2.89,z:-4.51,r:.30,s:1.02,kind:0,form:1},{x:-3.41,z:-6.44,r:.25,s:.79,kind:0,form:2},{x:-2.81,z:-7.87,r:.23,s:.83,kind:1,form:0}],nook:{x:2.72,z:-8.16},fence:[
- [-4.02,-2.19,-2.56,-2.19],[-2.68,-3.24,-.97,-3.24],[-1.26,-3.24,-1.23,-1.42],
+const FORT_CROWN=8.55;
+const GATE=Object.freeze({x:-6.02,z:0,width:3.28,depth:3.34,height:FORT_CROWN,opening:.95,spring:2.03,wallNorth:-12.61,wallDepth:3.34,wallHeight:FORT_CROWN});
+const GARDEN=Object.freeze({left:-4.02,back:-8.80,front:-2.19,innerFront:-2.94,aisle:-2.57,entrance:-1.75,sidePass:-3.53,trees:[{x:-2.89,z:-4.51,r:.30,s:1.02,kind:0,form:1},{x:-3.41,z:-6.44,r:.25,s:.79,kind:0,form:2},{x:-2.81,z:-7.87,r:.23,s:.83,kind:1,form:0}],nook:{x:2.72,z:-8.16},fence:[
+ [-4.02,-2.19,-2.56,-2.19],[-2.68,-2.94,-.97,-2.94],
  [-4.02,-2.19,-4.02,-8.80],[-4.02,-8.80,4.73,-8.80],[4.73,-8.80,5.23,-8.55],[5.23,-8.55,5.23,-7.22]
 ]});
 const STORY=Object.freeze({key:{x:4.70,z:8.86},threshold:{x:19.34,z:-11.67}});
@@ -549,6 +553,9 @@ function townStone(m,l,r,z,depth,height,base=0){
   }
  }
  box((l+r)/2,height-.092,z,r-l,.062,depth+.13,'#a99d86');
+ for(const side of [-1,1])box((l+r)/2,height-.019,z+side*(depth*.5+.045),r-l,.066,.151,'#b9ac92');
+ // Match the gate slab's rim on the exposed end; the meeting end is buried in the gate.
+ for(const x of [l,r])box(x,height-.019,z,.114,.066,depth+.12,'#aaa084');
  for(let row=0;row<3;row++){
   const d=(depth+.126)/3,zz=z+(row-1)*d;
   for(let u=l-(row%2)*.34;u<r-.016;u+=.72){
@@ -997,7 +1004,7 @@ for(const [x,z,rx,rz] of [[-2.72,-4.32,1.16,2.02],[-2.46,-6.90,1.34,1.53],[1.51,
 object('town-gate',()=>facingWest(m,()=>paperGate(m)));
 object('town-wall',()=>facingWest(m,()=>townStone(m,A.width/2-.023,-A.wallNorth,0,A.wallDepth,A.wallHeight)));
 object('town-wall-sea',()=>facingWest(m,()=>townStone(m,-coast(A.x),-A.width/2+.023,0,A.wallDepth,A.wallHeight,-.36),true));
-GARDEN.fence.forEach((a,i)=>object(i<3?'garden-entry-fence':'garden-fence',()=>fencePaper(m,...a,i===1?0:i)));
+GARDEN.fence.forEach((a,i)=>object(i<2?'garden-entry-fence':'garden-fence',()=>fencePaper(m,...a,i===1?0:i)));
 // Washi tufts are intentionally clustered at the fences and below the three trees.
 const gardenSeed=simpleRandom(32029);
 const meadow=[
