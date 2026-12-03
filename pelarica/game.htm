@@ -3,7 +3,7 @@
 #scene,#field{position:absolute;inset:0;width:100%;height:100%;overflow:hidden}#scene{isolation:isolate;background:linear-gradient(var(--sky-top,#a7c5bd),var(--sky-horizon,#efddb5) 72%)}#scene.rotate-fit{inset:auto;left:50%;top:50%;width:100vh;height:100vw;transform:translate(-50%,-50%) rotate(90deg);--edge-left:max(14px,env(safe-area-inset-top));--edge-right:max(14px,env(safe-area-inset-bottom));--edge-bottom:max(14px,env(safe-area-inset-left))}#field{display:block;touch-action:none}#music{position:absolute;z-index:3;top:calc(max(10px,env(safe-area-inset-top)) + 38px);left:12px;font-size:12px;pointer-events:auto}
 .glass{background:#273b36ba;border:1px solid #fdedc36a;box-shadow:0 2px 5px #192d342a,inset 0 1px #fff2}
 .top{position:absolute;z-index:2;top:max(10px,env(safe-area-inset-top));left:12px;right:12px;display:flex;justify-content:space-between;align-items:center;pointer-events:none;font-size:13px;font-variant-numeric:tabular-nums}
-.pill{padding:5px 10px;border-radius:7px;white-space:nowrap}.bat{display:inline-flex;align-items:center;gap:6px}.bat svg{display:block}
+.pill{padding:5px 10px;border-radius:7px;white-space:nowrap}.bat{display:inline-flex;align-items:center;gap:6px}.bat svg{display:block}.charge-icon{visibility:hidden}.bat[data-charging="true"] .charge-icon{visibility:visible}.bat[data-charging="true"] #batfill{fill:#c7eb92}
 #place{position:absolute;top:calc(max(10px,env(safe-area-inset-top)) + 42px);right:14px;color:#263d35;font:600 13px system-ui;letter-spacing:.06em;text-shadow:0 1px #f6e6be90;pointer-events:none}
 
 :root{--edge-left:max(14px,env(safe-area-inset-left));--edge-right:max(14px,env(safe-area-inset-right));--edge-bottom:max(14px,env(safe-area-inset-bottom))}
@@ -36,12 +36,12 @@
 #problem{position:absolute;inset:35% 8% auto;padding:16px;color:#fff;background:#343e34;border-radius:8px;text-align:center;z-index:8}
 @media(max-height:400px){.control{gap:5px}.panel{padding:5px 8px}}
 </style></head><body><main id="scene"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
-<div class="top"><span class="glass pill" id="clock">--:--</span><span class="glass pill bat" aria-label="バッテリー"><svg width="22" height="12" viewBox="0 0 22 12" aria-hidden="true"><rect x="1" y="1" width="17" height="10" rx="2" stroke="#f7ebce" fill="none"/><path d="M20 4v4" stroke="#f7ebce"/><rect id="batfill" x="3" y="3" width="0" height="6" rx="1" fill="#c9d9a1"/></svg><span id="battery">—</span></span></div>
+<div class="top"><span class="glass pill" id="clock">--:--</span><span class="glass pill bat" id="power" data-charging="false" aria-label="バッテリー"><svg width="31" height="12" viewBox="0 0 31 12" aria-hidden="true"><rect x="1" y="1" width="17" height="10" rx="2" stroke="#f7ebce" fill="none"/><path d="M20 4v4" stroke="#f7ebce"/><rect id="batfill" x="3" y="3" width="0" height="6" rx="1" fill="#c9d9a1"/><path class="charge-icon" d="M27.5 0.8 22.2 7.1h3.6l-1.3 4.2L30.4 4.6h-3.7z" fill="#e8f5ad"/></svg><span id="battery">—</span></span></div>
 <button class="glass pill" id="music" aria-pressed="true" aria-label="BGMをオフにする">♪ BGM</button><span id="place">和紙のとおり</span><div id="pad" role="group" aria-label="360度移動パッド"><svg aria-hidden="true" class="padmarks" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M47 11l3-3 3 3 M47 89l3 3 3-3 M11 47l-3 3 3 3 M89 47l3 3-3 3"/></svg><span id="knob" aria-hidden="true"></span></div>
 <div class="actions"><button class="glass" id="minus" aria-label="縮小">−</button><button class="glass" id="plus" aria-label="拡大">＋</button></div>
 <button type="button" id="action" data-mode="attack"><span id="actionMark" aria-hidden="true">A</span><span id="actionLabel">攻撃</span></button>
 <aside id="dialog" class="glass" aria-live="polite" hidden><div id="dialogName"></div><p id="dialogText"></p><span id="dialogTip" aria-hidden="true" hidden>▼</span></aside>
-<div class="control"><span id="dist">02 m</span><div class="glass panel"><h1>ペラリカ</h1><small>和紙の世界 · 試作 24</small><span id="where">旅人 / 和紙のとおり</span></div></div>
+<div class="control"><span id="dist">02 m</span><div class="glass panel"><h1>ペラリカ</h1><small>和紙の世界 · 試作 25</small><span id="where">旅人 / 和紙のとおり</span></div></div>
 <p id="problem" hidden>この端末では3D描画を開始できなかったよ。Android System WebViewを更新して、アプリを開き直してね。</p>
 </main><script>(function(g){
 const J=14,K=31,MAX=40;
@@ -261,30 +261,73 @@ function coastSplash(m){
   }
  }
 }
-// Repeated, staggered paper cutouts travel in one direction. They wrap by an
-// exact repeat length, always outside the visible end pieces of the coast.
+// A torn silhouette can be concave. Cut it into ears instead of drawing
+// a fan, which would fill in the openings under the paper crests.
+function paperContour(m,uv,point,face,back,edge,tag){
+ const area=uv.reduce((a,[x,y],i)=>{const [u,v]=uv[(i+1)%uv.length];return a+x*v-y*u;},0);
+ const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+ const pts=uv.map((_,i)=>area>0?i:uv.length-1-i),front=uv.map(([u,v])=>point(u,v,1)),rear=uv.map(([u,v])=>point(u,v,0));
+ for(let tries=0;pts.length>=3&&tries<uv.length*uv.length;tries++){
+  let cut=false;
+  for(let i=0;i<pts.length;i++){
+   const a=pts[(i+pts.length-1)%pts.length],b=pts[i],c=pts[(i+1)%pts.length];
+   if(cross(uv[a],uv[b],uv[c])<.000001)continue;
+   if(pts.some(k=>k!==a&&k!==b&&k!==c&&cross(uv[a],uv[b],uv[k])>=0&&cross(uv[b],uv[c],uv[k])>=0&&cross(uv[c],uv[a],uv[k])>=0))continue;
+   m.tri(front[a],front[b],front[c],face,tag);if(back)m.tri(rear[c],rear[b],rear[a],back,tag);
+   pts.splice(i,1);cut=true;break;
+  }
+  if(!cut)break;
+ }
+ for(let i=0;i<uv.length;i++){
+  const j=(i+1)%uv.length;
+  m.quad(front[i],rear[i],rear[j],front[j],edge,tag);
+ }
+}
 function seaPaper(m){
- const {tri,quad}=m;
- const layers=[
-  [2.12,5.6,0,2.55,.33,'#68a6aa','#82b6b5',-8],
-  [3.47,7.2,2.35,3.10,.43,'#619da6','#7cb1b3',-9],
-  [4.95,8.8,.31,4.05,.52,'#5594a3','#70a7ad',-10],
-  [6.74,7.2,1.2,3.45,.62,'#5292a2','#6ba4ad',-9],
-  [8.38,5.6,3.6,3.15,.47,'#4b8b9d','#649ea8',-8],
+ // Larger pieces in the near rows; each period varies the silhouette and
+ // spacing before repeating, so every layer wraps with the same match.
+ const rows=[
+  [1.61,5.6,.35,1.90,.37,'#569eab','#76b9bd',-8],
+  [2.98,7.2,2.63,2.48,.49,'#518eaa','#70aebb',-9],
+  [4.66,8.8,.12,3.29,.65,'#528fae','#75b5c6',-10],
+  [6.83,7.2,1.09,2.30,.47,'#498ba3','#6fadc0',-9],
+  [8.46,5.6,3.65,2.65,.59,'#528da8','#71aabe',-8],
  ];
- const cutouts=[[0,0],[.12,-.18],[.31,-.26],[.59,-.22],[.83,-.09],[1,0],[.77,.23],[.52,.43],[.29,.54],[.12,.28]];
- for(const [d,period,off,l,w,c,lite,tag] of layers){
-  for(let a=-21+off;a<65;a+=period){
-   for(let k=0;k<2;k++){
-    const cx=a+k*(l+.46), z=COAST_Z+d+k*.45, len=k?l*.37:l, width=k?w*.55:w;
-    const p=cutouts.map(([u,v])=>[cx+u*len,SEA_LEVEL+.049+.034*Math.sin(Math.PI*u),z+v*width*1.35]);
-    const low=p.map(([x,y,z])=>[x,SEA_LEVEL+.019,z]);
-    const mid=[cx+len*.41,SEA_LEVEL+.092,z+.025];
-    for(let i=0;i<p.length;i++){
-     const j=(i+1)%p.length;
-     tri(mid,p[i],p[j],i<5?c:lite,tag);
-     quad(p[i],p[j],low[j],low[i],shade(c,.78),tag);
+ const outlines=[
+  [[0,.12],[.12,.155],[.25,.32],[.36,.51],[.46,.57],[.55,.51],[.64,.64],[.73,.96],[.81,1],[.885,.92],[.91,.77],[.88,.62],[.824,.59],[.80,.47],[.85,.31],[.94,.19],[1,.13],[.87,.044],[.74,.014],[.63,.075],[.57,.09],[.46,.016],[.36,.045],[.31,.10],[.21,.03],[.10,.055]],
+  [[0,.16],[.15,.24],[.23,.47],[.30,.66],[.38,.69],[.453,.58],[.47,.42],[.53,.36],[.65,.47],[.74,.64],[.827,.69],[.88,.57],[.87,.45],[.80,.37],[.84,.25],[.94,.18],[1,.095],[.89,.041],[.78,.015],[.69,.08],[.56,.06],[.44,.014],[.34,.047],[.26,.12],[.17,.09],[.09,.018]],
+ ];
+ const inlays=[
+  [[.045,.126],[.192,.212],[.33,.41],[.46,.47],[.55,.37],[.673,.51],[.725,.75],[.786,.83],[.858,.77],[.826,.65],[.77,.62],[.739,.43],[.793,.27],[.913,.13],[.817,.08],[.73,.054],[.642,.133],[.58,.15],[.46,.076],[.355,.10],[.29,.17],[.175,.078],[.096,.09]],
+  [[.06,.144],[.183,.203],[.244,.40],[.342,.55],[.398,.468],[.43,.329],[.545,.28],[.63,.35],[.756,.525],[.821,.547],[.806,.457],[.742,.349],[.792,.215],[.879,.137],[.81,.069],[.706,.124],[.558,.103],[.442,.061],[.341,.11],[.254,.176],[.16,.119],[.10,.064]],
+ ];
+ const foams=[
+  [
+   [[.581,.365],[.643,.563],[.715,.821],[.772,.92],[.82,.927],[.866,.856],[.878,.776],[.848,.678],[.814,.669],[.797,.743],[.747,.715],[.718,.570],[.676,.470],[.629,.389]],
+   [[.229,.211],[.312,.337],[.387,.434],[.459,.474],[.518,.411],[.514,.356],[.45,.366],[.397,.326],[.340,.249],[.284,.21]]
+  ],
+  [
+   [[.179,.236],[.232,.404],[.281,.547],[.332,.622],[.375,.602],[.408,.517],[.402,.455],[.367,.476],[.341,.503],[.305,.437],[.265,.339],[.221,.260]],
+   [[.548,.237],[.627,.339],[.730,.516],[.792,.600],[.831,.594],[.844,.521],[.813,.480],[.784,.500],[.739,.414],[.67,.33],[.608,.264]]
+  ],
+ ];
+ for(const [row,[d,period,offset,len,height,blue,light,tag]] of rows.entries()){
+  for(let a=-22+offset;a<65;a+=period){
+   const units=[[a,len,height,COAST_Z+d,row%2,0],[a+len+.55,len*.54,height*.68,COAST_Z+d+.48,1-row%2,.093]];
+   for(const [x,w,h,z,variant,shear] of units){
+    const design=(u,v,layer,thick)=>{
+     const cx=x+u*w;
+     // Lean the crests back while letting their paper corners curl toward us.
+     const curl=.033*Math.sin(u*7.9+v*2.2)*v;
+     return [cx,SEA_LEVEL+.016+v*h+layer*.018,z-v*.33+u*shear+curl+layer*.031+thick];
+    };
+    paperContour(m,outlines[variant],(u,v,side)=>design(u,v,0,side*.030),blue,'#477891','#89b8c2',tag);
+    paperContour(m,inlays[variant],(u,v,side)=>design(u,v,1,side*.022),light,null,'#a6c8cb',tag);
+    for(const [i,foam] of foams[variant].entries()){
+     paperContour(m,foam,(u,v,side)=>design(u,v,2,side*.024),i===0?'#f4eee0':'#e4ebdf',null,'#fff4db',tag);
     }
+    const rush=[[.105,.09],[.188,.123],[.258,.172],[.297,.158],[.262,.112],[.194,.087]];
+    paperContour(m,rush,(u,v,side)=>design(u,v,2,side*.020),'#a9cecf',null,'#d1ddd1',tag);
    }
   }
  }
@@ -999,7 +1042,7 @@ vec3 riverColor(vec3 base, vec3 p, float m, float flow){
   float streak=smoothstep(.75,1.,sin(p.z*14.3+warp+sin(p.x*2.45-flow*4.)*.16));
   float broken=smoothstep(.1,.80,sin(phase+sin(p.z*4.5)*.66));
   float swell=.5+.5*sin(p.z*3.55+sin(p.x*.67-flow)*.67);
-  return mix(base*.90,vec3(.53,.76,.75),streak*broken*.23+swell*.13);
+  return mix(base*.90,vec3(.53,.76,.75),streak*broken*.105+swell*.12);
  }
  if(m < -1.5) {
   float hollow=.75+.25*sin(p.x*2.23+sin(p.z*5.8)-flow*2.);
@@ -1016,6 +1059,7 @@ vec3 riverColor(vec3 base, vec3 p, float m, float flow){
 const sheltered=`
 uniform mediump vec4 room;
 uniform mediump float roomHeight;
+uniform mediump float paperGhost;
 uniform mediump vec3 lampPos;
 float indoors(vec3 at){
  return step(room.x+.025,at.x)*step(at.x,room.y-.025)*step(room.z+.025,at.z)*step(at.z,room.w-.035)*step(0.,at.y)*step(at.y,roomHeight);
@@ -1036,7 +1080,7 @@ void main(){
  if(mat < -7.5){
   float period=mat < -9.5?8.8:mat < -8.5?7.2:5.6;
   w.x+=flow*period/6.2831853;
-  w.z+=.06*sin(flow*2.+w.x*6.2831853/period);
+  // White and blue layers share the same rigid lateral slide.
  }else if(mat < -6.5){
   float crest=.5+.5*sin(flow*3.-p.x*2.9);
   w.y+=.047*crest*smoothstep(-1.01,-.88,p.y);
@@ -1109,8 +1153,9 @@ void main(){
  if(M>=5.0){gl_FragColor=vec4(C,opacity*(M-5.));return;}
  vec2 uv=vec2(P.x+P.z*.57,P.y+P.z*.83)*.23;
  float grain=texture2D(paper,uv).r-.5;
+ if(paperGhost>.5){gl_FragColor=vec4(mix(C*daylight,vec3(.65,.72,.69),.40)+grain*.10,opacity);return;}
  if(M>4.1){gl_FragColor=vec4(clamp(C*1.12+grain*.27,0.,1.),opacity);return;}
- vec3 colored=M<-.5?riverColor(C,P,M,flow)+(M<-3.5?grain*.07:0.):C+grain*M*.36;
+ vec3 colored=M<-.5?riverColor(C,P,M,flow)+(M<-7.5?grain*.23:M<-3.5?grain*.07:0.):C+grain*M*.36;
  vec3 actual=P+off;
  if(indoors(actual)>.5){
  vec3 normal=cross(dFdx(actual),dFdy(actual));
@@ -1140,8 +1185,9 @@ void main(){
  if(M>=5.0){gl_FragColor=vec4(C,opacity*(M-5.));return;}
  vec2 uv=vec2(P.x+P.z*.57,P.y+P.z*.83)*.23;
  float grain=texture2D(paper,uv).r-.5;
+ if(paperGhost>.5){gl_FragColor=vec4(mix(C*daylight,vec3(.65,.72,.69),.40)+grain*.10,opacity);return;}
  if(M>4.1){gl_FragColor=vec4(clamp(C*1.12+grain*.27,0.,1.),opacity);return;}
- vec3 colored=M<-.5?riverColor(C,P,M,flow)+(M<-3.5?grain*.07:0.):C+grain*M*.36;
+ vec3 colored=M<-.5?riverColor(C,P,M,flow)+(M<-7.5?grain*.23:M<-3.5?grain*.07:0.):C+grain*M*.36;
  gl_FragColor=vec4(clamp(mix(colored*daylight,hearth(colored,Q,.62,0.),indoors(Q)),0.,1.),opacity);
 }`;
 const out={mainVS,mainFS,depthVS,depthFS,unshadowedFS};
@@ -1465,7 +1511,7 @@ paperImage.onload=()=>{
 paperImage.src=WASHI;
 const p=gl.getAttribLocation(program,'p'),c=gl.getAttribLocation(program,'c'),mat=gl.getAttribLocation(program,'mat');
 const view=gl.getUniformLocation(program,'view'),off=gl.getUniformLocation(program,'off');
-const lighting=Object.fromEntries(['fromSun','daylight','depthMap','strength','stepUV','flow','opacity','room','roomHeight','lampPos','lampMap','fromLamp','lampShadow','lampReceive'].map(n=>[n,gl.getUniformLocation(program,n)]));
+const lighting=Object.fromEntries(['fromSun','daylight','depthMap','strength','stepUV','flow','opacity','room','roomHeight','paperGhost','lampPos','lampMap','fromLamp','lampShadow','lampReceive'].map(n=>[n,gl.getUniformLocation(program,n)]));
 const enableMain=()=>{for(const a of [p,c,mat])gl.enableVertexAttribArray(a)};
 enableMain();
 const buffer=d=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,d,gl.STATIC_DRAW);return [b,d.length/7];};
@@ -1484,16 +1530,31 @@ function animatePlayer(f,walk,hit,narrow){
  return playerBuffer;
 }
 const H=W.HOME,facade=blockers.find(o=>o.kind==='home-front');
-// This cutaway is opened only by the door sequence, never by the overlap effect.
-const waterKind=k=>k==='sea-surface'||k==='sea-paper'||k==='coast-splash';
-const fadeable=blockers.filter(o=>!o.kind.startsWith('home-')&&!waterKind(o.kind));
-const sunRanges=[];
-let nextCaster=0;
-for(const {first,count} of ranges.filter(o=>waterKind(o.kind)||o.kind==='home-front')){
- if(first>nextCaster)sunRanges.push([nextCaster,first-nextCaster]);
- nextCaster=first+count;
+// Cutaway is entry-only. From outside, fade the cottage as one closed paper shell.
+const cottage=blockers.filter(o=>o.kind.startsWith('home-'));
+const shellKinds=new Set(['home-front','home-room','home-roof','home-wall-left','home-wall-right','home-seam-backing']);
+const exterior=cottage.filter(o=>shellKinds.has(o.kind)&&o!==facade);
+const ghostHome={kind:'cottage-shell',alpha:1,mid:[(H.left+H.right)*.5,H.eave*.45,H.front-.45]};
+let houseHold=0;
+function drawShell(){
+ for(const o of exterior)draw(map,0,0,0,o.first,o.count);
+ draw(facadeBuffer);draw(doorBuffer);
 }
-if(nextCaster<map[1])sunRanges.push([nextCaster,map[1]-nextCaster]);
+
+const waterKind=k=>k==='sea-surface'||k==='sea-paper'||k==='coast-splash';
+const waveRange=ranges.find(o=>o.kind==='sea-paper');
+const fadeable=blockers.filter(o=>!o.kind.startsWith('home-')&&!waterKind(o.kind));
+function rangesWithout(exclude){
+ const out=[];let start=0;
+ for(const {first,count} of ranges.filter(exclude)){
+  if(first>start)out.push([start,first-start]);
+  start=first+count;
+ }
+ if(start<map[1])out.push([start,map[1]-start]);
+ return out;
+}
+const sunRanges=rangesWithout(o=>waterKind(o.kind)||o.kind==='home-front');
+const sunNoHouse=rangesWithout(o=>waterKind(o.kind)||o.kind.startsWith('home-'));
 const doorBuffer=[gl.createBuffer(),0], facadeBuffer=[gl.createBuffer(),facade.count];
 const front=terrain.subarray(facade.first*7,(facade.first+facade.count)*7), foldVerts=new Float32Array(front.length);
 let lastDoor=-1,lastDoorFold=-1,lastFold=-1,doorFoldVerts=null;
@@ -1736,14 +1797,14 @@ function castLamp(actor,P,actorInside){
  gl.viewport(0,0,px,py);gl.clearColor(0,0,0,0);gl.useProgram(program);enableMain();
 }
 const light=Sun.period(10.65);
-let shadowMat=Sun.matrix(2,0,light.dir,SIZE), shadowAge=10, shadowReady=false,shadowWasWalking=false,shadowFace=1;
+let shadowMat=Sun.matrix(2,0,light.dir,SIZE), shadowAge=10, shadowReady=false,shadowWasWalking=false,shadowFace=1,lastShadowGhost=false;
 let receiverMat, receiverAt;
 function useSun(shadow,mat){
  if(!shadow)return;
  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,shadow.tex);gl.activeTexture(gl.TEXTURE0);
  gl.uniformMatrix4fv(lighting.fromSun,false,mat);gl.uniform1f(lighting.stepUV,1/shadow.size);
 }
-function castDepth(shadow,matrix,P,actor){
+function castDepth(shadow,matrix,P,actor,houseGhosted){
  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,null);gl.bindFramebuffer(gl.FRAMEBUFFER,shadow.frame);
  gl.viewport(0,0,shadow.size,shadow.size);gl.clearColor(1,1,0,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  gl.useProgram(depthProgram);
@@ -1754,8 +1815,8 @@ function castDepth(shadow,matrix,P,actor){
   gl.bindBuffer(gl.ARRAY_BUFFER,b[0]);gl.vertexAttribPointer(depthP,3,gl.FLOAT,false,28,0);
   gl.uniform3f(depthOff,x,y,z);gl.drawArrays(gl.TRIANGLES,start,count);
  }
- for(const [start,count] of sunRanges)depthDraw(map,0,0,0,start,count);
- depthDraw(facadeBuffer,0,0,0);depthDraw(doorBuffer,0,0,0);
+ for(const [start,count] of houseGhosted?sunNoHouse:sunRanges)depthDraw(map,0,0,0,start,count);
+ if(!houseGhosted){depthDraw(facadeBuffer,0,0,0);depthDraw(doorBuffer,0,0,0);}
  if(actor)depthDraw(actor,P.x,P.y,P.z);
  depthDraw(folk[-1],NPC.x,NPC.y,NPC.z);
  gl.disable(gl.POLYGON_OFFSET_FILL);gl.disableVertexAttribArray(depthP);
@@ -1843,18 +1904,32 @@ function update(dt){
  if(place!==lastBranch){$('where').textContent='旅人 / '+place;lastBranch=place}
  const motion=walking||swing>0, actorFace=swing>0?swingFace:face;
  const l=light, actor=animatePlayer(actorFace,walking?moving:undefined,swing>0?1-swing/Rig.DURATION:0,transit?smoothStep(transit.t,0,.24)*(1-smoothStep(transit.t,.78,1)):0);
- const forceShadow=(!motion&&shadowWasWalking)||actorFace!==shadowFace;
+ const nearHome=1-R.clamp((Math.abs(P.x-2.1)-2.0)/6.0,0,1);
+ const aimY=1+perspective*4+1.42*homeFocus+1.12*nearHome*(1-homeFocus)*(1-coastal)-.46*coastal;
+ const toward=[Math.sin(yaw)*Math.cos(tilt),Math.sin(tilt),Math.cos(yaw)*Math.cos(tilt)];
+ const eye=[center.x+toward[0]/perspective,aimY+toward[1]/perspective,center.z+toward[2]/perspective];
+ const canHideHouse=!inside&&!transit&&P.z<H.front-.20;
+ const housePlayer={...P,bodyScale:Rig.SCALE};
+ if(!canHideHouse)houseHold=0;
+ else if(cottage.some(o=>shellKinds.has(o.kind)&&R.covers(terrain,o,housePlayer,eye)))houseHold=.12;
+ else houseHold=Math.max(0,houseHold-dt);
+ const alphaGoal=houseHold>0?.31:1;
+ ghostHome.alpha=canHideHouse?ghostHome.alpha+(alphaGoal-ghostHome.alpha)*(1-Math.exp(-dt*(houseHold>0?24:13))):1;
+ if(ghostHome.alpha>.995)ghostHome.alpha=1;
+ const houseGhosted=ghostHome.alpha<1;
+ doorAlpha=ghostHome.alpha;
+ const forceShadow=(!motion&&shadowWasWalking)||actorFace!==shadowFace||lastShadowGhost!==houseGhosted;
  if(target&&l.shadow>.001&&(forceShadow||(shadowAge>=1/30&&(motion||Math.abs(open-shadowDoor)>.008||Math.abs(fold-shadowFold)>.007||!shadowReady)))){
   shadowMat=Sun.matrix(P.x,P.z,l.dir,SIZE);
-  castDepth(target,shadowMat,P,actor);shadowAge=0;shadowReady=true;shadowWasWalking=motion;shadowFace=actorFace;shadowDoor=open;shadowFold=fold;
+  castDepth(target,shadowMat,P,actor,houseGhosted);lastShadowGhost=houseGhosted;shadowAge=0;shadowReady=true;shadowWasWalking=motion;shadowFace=actorFace;shadowDoor=open;shadowFold=fold;
  }
  // For the character, cache a smaller shadow map of the environment.
  // It omits its own mesh, which otherwise leaves a one-frame-old silhouette
  // crossing the live face and chest between the scene's 30 Hz updates.
  if(receiver&&(!receiverAt||Math.hypot(P.x-receiverAt.x,P.z-receiverAt.z)>2.5||
-  Math.abs(open-receiverAt.open)>.065||Math.abs(fold-receiverAt.fold)>.040)){
-  receiverMat=Sun.matrix(P.x,P.z,l.dir,RECEIVER_SIZE);receiverAt={x:P.x,z:P.z,open,fold};
-  castDepth(receiver,receiverMat,P,null);
+  Math.abs(open-receiverAt.open)>.065||Math.abs(fold-receiverAt.fold)>.040||receiverAt.houseGhosted!==houseGhosted)){
+  receiverMat=Sun.matrix(P.x,P.z,l.dir,RECEIVER_SIZE);receiverAt={x:P.x,z:P.z,open,fold,houseGhosted};
+  castDepth(receiver,receiverMat,P,null,houseGhosted);
  }
  const nearLamp=Math.abs(P.x-(H.left+H.right)*.5)<13;
  lampAge+=dt;
@@ -1862,10 +1937,9 @@ function update(dt){
  if(lampTarget&&nearLamp&&(!lampReady||(lampMotion&&!lampMoving)||(lampMoving&&lampAge>=1/30))){
   castLamp(actor,P,actorInside);lampReady=true;lampMotion=lampMoving;lampAge=0;
  }
+ gl.uniform1f(lighting.roomHeight,houseGhosted?-1:H.eave-.015);
  gl.uniform1f(lighting.lampShadow,lampReady&&nearLamp?1:0);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
- const nearHome=1-R.clamp((Math.abs(P.x-2.1)-2.0)/6.0,0,1);
- const aimY=1+perspective*4+1.42*homeFocus+1.12*nearHome*(1-homeFocus)*(1-coastal)-.46*coastal;
  const cameraMat=matrix(center.x,aimY,center.z,tilt,yaw,z*(1-.06*homeFocus)/Math.max(9.4+Math.max(0,px/py-.6)*4,px/py*8.8),px/py,perspective);
  placeDialogue(cameraMat);gl.uniformMatrix4fv(view,false,cameraMat);
  useSun(target,shadowMat);gl.uniform3f(lighting.daylight,...l.tint);gl.uniform1f(lighting.flow,flowPhase);
@@ -1873,23 +1947,27 @@ function update(dt){
  gl.uniform1f(lighting.strength,0);
  for(let i=3;i>=0;i--)draw(scenery[i]);
  gl.uniform1f(lighting.strength,target?l.shadow:0);
- const toward=[Math.sin(yaw)*Math.cos(tilt),Math.sin(tilt),Math.cos(yaw)*Math.cos(tilt)];
- const eye=[center.x+toward[0]/perspective,aimY+toward[1]/perspective,center.z+toward[2]/perspective];
  fading=R.fadeOccluders(terrain,fadeable,{...P,bodyScale:Rig.SCALE},eye,dt);
- const hidden=Array.from(new Set([...fading,facade])).sort((a,b)=>a.first-b.first);
+ // Skip the offshore paper mesh when it is entirely below the camera.
+ // The bound includes all sizes, row offsets and the maximum slide distance.
+ let offshoreCropped=true;
+ for(const x of [-23,80])for(const y of [W.SEA_LEVEL,W.SEA_LEVEL+.74])for(const zz of [W.COAST_Z+1.23,W.COAST_Z+9.4]){
+  const c=cameraMat, screenY=c[1]*x+c[5]*y+c[9]*zz+c[13], w=c[3]*x+c[7]*y+c[11]*zz+c[15];
+  if(screenY+w>=0)offshoreCropped=false;
+ }
+ const hidden=Array.from(new Set([...fading,...(houseGhosted?cottage:[facade]),...(waveRange&&offshoreCropped?[waveRange]:[])])).sort((a,b)=>a.first-b.first);
  let start=0;
  for(const o of hidden){
   if(start!==o.first)draw(map,0,0,0,start,o.first-start);
   start=o.first+o.count;
  }
  if(start<map[1])draw(map,0,0,0,start,map[1]-start);
- draw(facadeBuffer);
- draw(doorBuffer);
+ if(!houseGhosted){draw(facadeBuffer);draw(doorBuffer);}
  gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
  gl.depthMask(false);
  draw(softShadow,P.x,P.y+.004,P.z);
  draw(softShadow,NPC.x,NPC.y+.004,NPC.z);
- if(Math.abs(P.x-H.doorX)<10){
+ if(!houseGhosted&&Math.abs(P.x-H.doorX)<10){
   for(const [l,r,b,f] of H.props)for(const x of [l+.1,r-.1])for(const zz of [b+.09,f-.10])draw(softShadow,x,H.y+.004,zz);
  }
  gl.depthMask(true);gl.disable(gl.BLEND);
@@ -1904,6 +1982,7 @@ function update(dt){
   gl.depthMask(true);gl.disable(gl.BLEND);gl.uniform1f(lighting.opacity,1);
  }
  const transparent=fading.filter(o=>o.alpha>.005);
+ if(houseGhosted)transparent.push(ghostHome);
  if(transparent.length){
   // Each obstacle contributes only its nearest surface, not all its internal paper layers.
   // Render far to near, with opaque scenery and the player already in the depth buffer.
@@ -1911,10 +1990,12 @@ function update(dt){
   gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
   for(const o of transparent.sort((a,b)=>depth(a)-depth(b))){
    gl.colorMask(false,false,false,false);
-   draw(o.buffer||map,0,0,0,o.first,o.count);
+   const shell=o===ghostHome;
+   if(shell)drawShell();else draw(map,0,0,0,o.first,o.count);
    gl.colorMask(true,true,true,true);gl.depthFunc(gl.EQUAL);gl.depthMask(false);
    gl.uniform1f(lighting.opacity,o.alpha);
-   draw(o.buffer||map,0,0,0,o.first,o.count);
+   if(shell){gl.uniform1f(lighting.paperGhost,1);drawShell();gl.uniform1f(lighting.paperGhost,0);}
+   else draw(map,0,0,0,o.first,o.count);
    gl.depthMask(true);gl.depthFunc(gl.LEQUAL);
   }
   gl.disable(gl.BLEND);
@@ -1990,8 +2071,16 @@ canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();resetInputs();
 canvas.addEventListener('webglcontextrestored',()=>location.reload());
 function clock(){const d=new Date();$('clock').textContent=[d.getHours(),d.getMinutes()].map(x=>String(x).padStart(2,'0')).join(':')}
 clock();setInterval(clock,10000);
-if(navigator.getBattery)navigator.getBattery().then(b=>{const sync=()=>{const pct=Math.round(b.level*100);$('battery').textContent=pct+'%';$('batfill').setAttribute('width',13*b.level);};sync();b.addEventListener('levelchange',sync)}).catch(()=>{});
-window.PelaricaPreview={inspect:()=>({x:S.x,z:S.z,walking,swing,actionMode,spoken:dialogueIndex,speaking:!!dialog&&dialogueIndex<dialoguePlan.length,inside,transit:!!transit,open,fold,doorAlpha,sunBlocked:inside,padAnchor:anchor?{...anchor}:null,viewMode,tilt,perspective,yaw,occluders:fading.map(o=>({kind:o.kind,alpha:o.alpha})),shadowMode:!!target,edge:W.PAPER_EDGE,zoom:z,zoomTarget:zGoal,vertices:map[1]}),matrix};
+if(navigator.getBattery)navigator.getBattery().then(b=>{
+ const sync=()=>{
+  const pct=Math.round(b.level*100);
+  $('battery').textContent=pct+'%';$('batfill').setAttribute('width',13*b.level);
+  $('power').setAttribute('data-charging',b.charging===true?'true':'false');
+  $('power').setAttribute('aria-label','バッテリー '+pct+'%'+(b.charging===true?'、充電中':''));
+ };
+ sync();b.addEventListener('levelchange',sync);b.addEventListener('chargingchange',sync);
+}).catch(()=>{});
+window.PelaricaPreview={inspect:()=>({x:S.x,z:S.z,walking,swing,actionMode,spoken:dialogueIndex,speaking:!!dialog&&dialogueIndex<dialoguePlan.length,inside,transit:!!transit,open,fold,doorAlpha,homeContentsVisible:ghostHome.alpha===1,sunBlocked:inside,padAnchor:anchor?{...anchor}:null,viewMode,tilt,perspective,yaw,occluders:fading.map(o=>({kind:o.kind,alpha:o.alpha})),shadowMode:!!target,edge:W.PAPER_EDGE,zoom:z,zoomTarget:zGoal,vertices:map[1]}),matrix};
 requestAnimationFrame(frame);
 })();
 </script></body></html>
