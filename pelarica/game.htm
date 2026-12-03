@@ -41,7 +41,7 @@
 <div class="actions"><button class="glass" id="minus" aria-label="縮小">−</button><button class="glass" id="plus" aria-label="拡大">＋</button></div>
 <button type="button" id="action" data-mode="attack"><span id="actionMark" aria-hidden="true">A</span><span id="actionLabel">攻撃</span></button>
 <aside id="dialog" class="glass" aria-live="polite" hidden><div id="dialogName"></div><p id="dialogText"></p><span id="dialogTip" aria-hidden="true" hidden>▼</span></aside>
-<div class="control"><span id="dist">02 m</span><div class="glass panel"><h1>ペラリカ</h1><small>和紙の世界 · 試作 23</small><span id="where">旅人 / 和紙のとおり</span></div></div>
+<div class="control"><span id="dist">02 m</span><div class="glass panel"><h1>ペラリカ</h1><small>和紙の世界 · 試作 24</small><span id="where">旅人 / 和紙のとおり</span></div></div>
 <p id="problem" hidden>この端末では3D描画を開始できなかったよ。Android System WebViewを更新して、アプリを開き直してね。</p>
 </main><script>(function(g){
 const J=14,K=31,MAX=40;
@@ -1680,25 +1680,29 @@ actionBtn.addEventListener('pointerdown',e=>{
 });
 actionBtn.onclick=e=>{if(!e?.detail)pressAction();};
 function draw(b,x=0,y=0,z=0,first=0,count=b[1]){gl.bindBuffer(gl.ARRAY_BUFFER,b[0]);gl.vertexAttribPointer(p,3,gl.FLOAT,false,28,0);gl.vertexAttribPointer(c,3,gl.FLOAT,false,28,12);gl.vertexAttribPointer(mat,1,gl.FLOAT,false,28,24);gl.uniform3f(off,x,y,z);gl.drawArrays(gl.TRIANGLES,first,count);}
-const SIZE=1024;
-let target=null,shadowTex=null,dep=null;
+const SIZE=1024, RECEIVER_SIZE=512;
 const depthP=depthProgram?gl.getAttribLocation(depthProgram,'p'):-1;
 const depthView=depthProgram?gl.getUniformLocation(depthProgram,'fromSun'):null;
 const depthOff=depthProgram?gl.getUniformLocation(depthProgram,'off'):null;
-if(depthProgram){
- target=gl.createFramebuffer();shadowTex=gl.createTexture();dep=gl.createRenderbuffer();
- gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,shadowTex);
- gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,SIZE,SIZE,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+function sunTarget(size){
+ if(!depthProgram)return null;
+ const frame=gl.createFramebuffer(),tex=gl.createTexture(),dep=gl.createRenderbuffer();
+ gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,tex);
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,size,size,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
  for(const item of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,item,gl.NEAREST);
  for(const item of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,item,gl.CLAMP_TO_EDGE);
- gl.bindRenderbuffer(gl.RENDERBUFFER,dep);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,SIZE,SIZE);
- gl.bindFramebuffer(gl.FRAMEBUFFER,target);
- gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,shadowTex,0);
+ gl.bindRenderbuffer(gl.RENDERBUFFER,dep);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,size,size);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,frame);
+ gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);
  gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,dep);
- if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)target=null;
- gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.activeTexture(gl.TEXTURE0);
- gl.uniform1i(lighting.depthMap,1);gl.uniform1f(lighting.stepUV,1/SIZE);
+ const complete=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.bindRenderbuffer(gl.RENDERBUFFER,null);
+ gl.bindTexture(gl.TEXTURE_2D,null);gl.activeTexture(gl.TEXTURE0);
+ if(!complete){gl.deleteFramebuffer(frame);gl.deleteRenderbuffer(dep);gl.deleteTexture(tex);return null;}
+ return {frame,tex,size};
 }
+const target=sunTarget(SIZE), receiver=target?sunTarget(RECEIVER_SIZE):null;
+if(target)gl.uniform1i(lighting.depthMap,1);
 const LAMP_SIZE=512;
 let lampTarget=null,lampTexture=null,lampDepth=null,lampReady=false,lampMotion=false,lampAge=1;
 if(depthProgram){
@@ -1733,23 +1737,29 @@ function castLamp(actor,P,actorInside){
 }
 const light=Sun.period(10.65);
 let shadowMat=Sun.matrix(2,0,light.dir,SIZE), shadowAge=10, shadowReady=false,shadowWasWalking=false,shadowFace=1;
-function castDepth(P,actor,clock){
- shadowMat=Sun.matrix(P.x,P.z,clock.dir,SIZE);
- gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,null);gl.bindFramebuffer(gl.FRAMEBUFFER,target);
- gl.viewport(0,0,SIZE,SIZE);gl.clearColor(1,1,0,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+let receiverMat, receiverAt;
+function useSun(shadow,mat){
+ if(!shadow)return;
+ gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,shadow.tex);gl.activeTexture(gl.TEXTURE0);
+ gl.uniformMatrix4fv(lighting.fromSun,false,mat);gl.uniform1f(lighting.stepUV,1/shadow.size);
+}
+function castDepth(shadow,matrix,P,actor){
+ gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,null);gl.bindFramebuffer(gl.FRAMEBUFFER,shadow.frame);
+ gl.viewport(0,0,shadow.size,shadow.size);gl.clearColor(1,1,0,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  gl.useProgram(depthProgram);
  for(const a of [p,c,mat])gl.disableVertexAttribArray(a);
  gl.enableVertexAttribArray(depthP);
- gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1.18,1.35);gl.uniformMatrix4fv(depthView,false,shadowMat);
+ gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1.18,1.35);gl.uniformMatrix4fv(depthView,false,matrix);
  function depthDraw(b,x,y,z,start=0,count=b[1]){
   gl.bindBuffer(gl.ARRAY_BUFFER,b[0]);gl.vertexAttribPointer(depthP,3,gl.FLOAT,false,28,0);
   gl.uniform3f(depthOff,x,y,z);gl.drawArrays(gl.TRIANGLES,start,count);
  }
  for(const [start,count] of sunRanges)depthDraw(map,0,0,0,start,count);
  depthDraw(facadeBuffer,0,0,0);depthDraw(doorBuffer,0,0,0);
- depthDraw(actor,P.x,P.y,P.z);depthDraw(folk[-1],NPC.x,NPC.y,NPC.z);
+ if(actor)depthDraw(actor,P.x,P.y,P.z);
+ depthDraw(folk[-1],NPC.x,NPC.y,NPC.z);
  gl.disable(gl.POLYGON_OFFSET_FILL);gl.disableVertexAttribArray(depthP);
- gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.bindTexture(gl.TEXTURE_2D,shadowTex);gl.activeTexture(gl.TEXTURE0);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.activeTexture(gl.TEXTURE0);
  gl.viewport(0,0,px,py);gl.clearColor(0,0,0,0);gl.useProgram(program);enableMain();
 }
 let S={x:2,z:0},center={x:2,z:0},z=1,zGoal=1,face=1,moving=0,walking=false,last=0,lastM=-1,lastX='',lastBranch='';
@@ -1835,7 +1845,16 @@ function update(dt){
  const l=light, actor=animatePlayer(actorFace,walking?moving:undefined,swing>0?1-swing/Rig.DURATION:0,transit?smoothStep(transit.t,0,.24)*(1-smoothStep(transit.t,.78,1)):0);
  const forceShadow=(!motion&&shadowWasWalking)||actorFace!==shadowFace;
  if(target&&l.shadow>.001&&(forceShadow||(shadowAge>=1/30&&(motion||Math.abs(open-shadowDoor)>.008||Math.abs(fold-shadowFold)>.007||!shadowReady)))){
-  castDepth(P,actor,l);shadowAge=0;shadowReady=true;shadowWasWalking=motion;shadowFace=actorFace;shadowDoor=open;shadowFold=fold;
+  shadowMat=Sun.matrix(P.x,P.z,l.dir,SIZE);
+  castDepth(target,shadowMat,P,actor);shadowAge=0;shadowReady=true;shadowWasWalking=motion;shadowFace=actorFace;shadowDoor=open;shadowFold=fold;
+ }
+ // For the character, cache a smaller shadow map of the environment.
+ // It omits its own mesh, which otherwise leaves a one-frame-old silhouette
+ // crossing the live face and chest between the scene's 30 Hz updates.
+ if(receiver&&(!receiverAt||Math.hypot(P.x-receiverAt.x,P.z-receiverAt.z)>2.5||
+  Math.abs(open-receiverAt.open)>.065||Math.abs(fold-receiverAt.fold)>.040)){
+  receiverMat=Sun.matrix(P.x,P.z,l.dir,RECEIVER_SIZE);receiverAt={x:P.x,z:P.z,open,fold};
+  castDepth(receiver,receiverMat,P,null);
  }
  const nearLamp=Math.abs(P.x-(H.left+H.right)*.5)<13;
  lampAge+=dt;
@@ -1849,7 +1868,7 @@ function update(dt){
  const aimY=1+perspective*4+1.42*homeFocus+1.12*nearHome*(1-homeFocus)*(1-coastal)-.46*coastal;
  const cameraMat=matrix(center.x,aimY,center.z,tilt,yaw,z*(1-.06*homeFocus)/Math.max(9.4+Math.max(0,px/py-.6)*4,px/py*8.8),px/py,perspective);
  placeDialogue(cameraMat);gl.uniformMatrix4fv(view,false,cameraMat);
- gl.uniformMatrix4fv(lighting.fromSun,false,shadowMat);gl.uniform3f(lighting.daylight,...l.tint);gl.uniform1f(lighting.flow,flowPhase);
+ useSun(target,shadowMat);gl.uniform3f(lighting.daylight,...l.tint);gl.uniform1f(lighting.flow,flowPhase);
  gl.uniform1f(lighting.opacity,1);gl.uniform1f(lighting.lampReceive,1);
  gl.uniform1f(lighting.strength,0);
  for(let i=3;i>=0;i--)draw(scenery[i]);
@@ -1875,7 +1894,9 @@ function update(dt){
  }
  gl.depthMask(true);gl.disable(gl.BLEND);
  draw(folk[P.x<NPC.x?-1:1],NPC.x,NPC.y,NPC.z);
+ if(receiverMat)useSun(receiver,receiverMat);else gl.uniform1f(lighting.strength,0);
  gl.uniform1f(lighting.lampReceive,0);draw(actor,P.x,P.y,P.z);gl.uniform1f(lighting.lampReceive,1);
+ if(receiverMat)useSun(target,shadowMat);else gl.uniform1f(lighting.strength,target?l.shadow:0);
  if(swing/Rig.DURATION<.64&&swing/Rig.DURATION>.31){
   gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
   gl.depthMask(false);gl.uniform1f(lighting.opacity,Math.sin(Math.PI*(swing/Rig.DURATION-.31)/.33)*.62);
