@@ -15,11 +15,18 @@
 .actions button:active{background:#466257eb}
 .panel{border-radius:9px;padding:7px 10px;display:grid;gap:4px}
 .panel h1{font-size:13px;margin:0;letter-spacing:.05em}.panel small{font-size:10px;color:#f7e5ba}.panel span{font-size:11px}
+#hopperAlert{position:absolute;z-index:4;transform:translate(-50%,-90%) rotate(-8deg);pointer-events:none;min-width:24px;text-align:center;background:#efdfb6;color:#943e30;font:900 20px/25px system-ui,sans-serif;border:1px solid #c7a47b;border-radius:48% 45% 42% 38%;box-shadow:1px 2px 0 #b99672,1px 3px 4px #302b3f44}#hopperAlert[hidden]{display:none}
 #dist{position:absolute;right:1px;top:-26px;font:700 16px Georgia,serif;color:#fff1ca;text-shadow:0 1px 2px #223d35,0 1px 6px #24352d}
 #pad{position:absolute;z-index:4;bottom:var(--edge-bottom);left:var(--edge-left);width:clamp(80px,28vmin,124px);aspect-ratio:1;border-radius:50%;background:#223b37a6;border:1px solid #fff2c094;box-shadow:inset 0 1px #fef7d455,0 3px 14px #22383145;touch-action:none;user-select:none;pointer-events:none;opacity:.33}
 #pad{left:14.5%;bottom:33%;transform:translate(-50%,50%)}
+#pad .padmarks{position:absolute;inset:0;width:100%;height:100%;color:#faedce86}
+#pad::before{content:"";position:absolute;inset:13%;border:1px solid #f5e1b85b;border-radius:50%;pointer-events:none}
+#pad{opacity:.65;background:#273a35a8}
+#knob{position:absolute;z-index:1;left:50%;top:50%;width:28%;height:28%;margin:-14% 0 0 -14%;display:block;border-radius:50%;background:#e2d9b5;border:1px solid #fff4d9;box-shadow:0 2px 3px #142b2690,inset 0 -3px 0 #9e947360;pointer-events:none}
+#pad.engaged #knob{background:#f1e6c9;border-color:#fff7e0}
 #pad.engaged{bottom:auto;opacity:1;transform:translate(-50%,-50%)}
 #action{position:absolute;z-index:5;right:16%;bottom:29%;transform:translate(50%,50%);width:clamp(65px,21vmin,88px);aspect-ratio:1;border-radius:50%;touch-action:manipulation;display:grid;justify-items:center;align-content:center;gap:2px;font-size:13px;font-weight:750;border:1px solid #eddfbca1;background:#2e4841dc;box-shadow:0 3px 9px #1e362b74,inset 0 0 0 4px #efe3bd29}
+#action[data-mode=attack]{bottom:32%;width:clamp(72px,23vmin,98px)}
 #action:disabled{opacity:.38;cursor:default}
 #action:active{background:#51694e;transform:translate(50%,50%) scale(.94)}
 #actionMark{display:grid;place-items:center;border:1px solid #fbf0d176;border-radius:50%;width:23px;height:23px;font:700 14px Georgia,serif;color:#fff0c5}
@@ -79,9 +86,10 @@
   <path d="M133 56Q142 49 144 39Q150 42 155 36Q153 48 133 56Z" fill="#debf93"/>
  </g>
 </defs></svg>
+<div id="hopperAlert" aria-hidden="true" hidden>!</div>
 <div id="interactHint" aria-hidden="true" hidden><svg class="speech-paper" viewBox="0 0 160 64" preserveAspectRatio="none"><use href="#hint-fold"/></svg><span class="bubble-content hint-dots"><i></i><i></i><i></i></span></div>
 <aside id="dialog" aria-live="polite" hidden><svg class="speech-paper" viewBox="0 0 580 154" preserveAspectRatio="none" aria-hidden="true"><use href="#dialog-fold"/></svg><div class="bubble-content"><div id="dialogName"></div><div id="dialogLines"><p id="dialogMeasure" aria-hidden="true"></p><p id="dialogText"></p></div></div><span id="dialogTip" aria-hidden="true" hidden>▼</span></aside>
-<div class="control"><span id="dist">02 m</span><div class="glass panel"><h1>ペラリカ</h1><small>和紙の世界 · 試作 58</small><span id="where">旅人 / 和紙のとおり</span></div></div>
+<div class="control"><span id="dist">02 m</span><div class="glass panel"><h1>ペラリカ</h1><small>和紙の世界 · 試作 59</small><span id="where">旅人 / 和紙のとおり</span></div></div>
 <p id="problem" hidden>この端末では3D描画を開始できなかったよ。Android System WebViewを更新して、アプリを開き直してね。</p>
 </main><script>(function(g){
 const J=22,K=31,MAX=95.50,MIN=-15.32;
@@ -399,7 +407,67 @@ function cameraX(x,w,playerX,zoom=1){
  const high=g&&playerX!=null&&!inPrairie(playerX,w)?g.x-g.depth*.5-1.32-5*Math.max(0,1/zoom-1):MAX-.7;
  return clamp(x,low,high);
 }
-const R={cameraX,inPrairie,shopDoorIntent,shopTraverse,surfGain,autoExit,speed,stepBeat,farEdge,autoEnter,HOME_TIME,homeCue,homeTraverse,insideWalk,loftWalk,loftY,tallWalk,tallY,npcPatrol,NPC_LOOP,childPatrol,CHILD_LOOP,shelter,covers,fadeOccluders,direction,pad,walk,floor,clamp,point,turn,step,zoom:(a,b)=>clamp(a*b,.62,1.7),J,K,MIN,MAX};
+// The opening grassland encounter: facing is a world-space vector, never
+// derived from the camera or the sprite's mirror state.
+const HOPPER_SIGHT=4.1,HOPPER_ARC=Math.cos(Math.PI*54/180);
+function makeHopper(w){
+ const points=[[69.73,-.33],[72.12,-.53],[72.44,1.10],[69.49,1.16]]
+  .map(([x,v])=>({x,z:w.trailZ(x)+v}));
+ return {x:points[0].x,z:points[0].z,points,next:1,heading:2.91,state:'patrol',warning:0,hold:.38,lost:0,phase:0,moving:false};
+}
+function hopperSight(e,p,w){
+ if(!inPrairie(p.x,w))return false;
+ const x=p.x-e.x,z=p.z-e.z,d=Math.hypot(x,z);
+ if(d<.0001||d>HOPPER_SIGHT||(Math.cos(e.heading)*x+Math.sin(e.heading)*z)/d<HOPPER_ARC)return false;
+ for(let i=1,n=Math.ceil(d/.24);i<n;i++){
+  if(!pass(e.x+x*i/n,e.z+z*i/n,w))return false;
+ }
+ return true;
+}
+function updateHopper(e,p,dt,w){
+ dt=clamp(dt,0,.07);e.warning=Math.max(0,e.warning-dt);e.moving=false;
+ const active=inPrairie(p.x,w),dist=Math.hypot(p.x-e.x,p.z-e.z),home=e.points[0];
+ function face(a,snap=false){
+  const f=Math.atan2(a.z-e.z,a.x-e.x),d=Math.atan2(Math.sin(f-e.heading),Math.cos(f-e.heading));
+  e.heading+=snap?d:clamp(d,-dt*7.1,dt*7.1);
+  e.heading=Math.atan2(Math.sin(e.heading),Math.cos(e.heading));
+ }
+ function advance(a,speed,stop=0){
+  const x=a.x-e.x,z=a.z-e.z,d=Math.hypot(x,z);
+  if(d<stop+.012)return true;
+  face(a);
+  // A hop takes the same route as player feet, so fenced geometry, river
+  // and sea boundaries remain solid even if the target changes direction.
+  const stride=(.46+.79*Math.sin(Math.PI*e.phase))*Math.min(d-stop,dt*speed);
+  const q=walk(e,x/d*stride,z/d*stride,w);
+  if(!inPrairie(q.x,w))return false;
+  e.moving=Math.hypot(q.x-e.x,q.z-e.z)>.0002;
+  e.x=q.x;e.z=q.z;
+  return d<stop+.09;
+ }
+ if(e.state==='patrol'&&hopperSight(e,p,w)){
+  e.state='alert';e.warning=.78;e.hold=.18;e.lost=0;face(p,true);
+ }
+ if(e.state==='alert'){
+  e.hold-=dt;
+  if(!active)e.state='return';else if(e.hold<=0)e.state='chase';
+ }
+ if(e.state==='chase'){
+  if(dist>5.5)e.lost+=dt;else e.lost=0;
+  if(!active||e.lost>.88||Math.hypot(e.x-home.x,e.z-home.z)>6.9)e.state='return';
+  else{face(p);advance(p,2.65,.77);}
+ }
+ if(e.state==='return'){
+  if(advance(home,1.65,.04)){e.state='patrol';e.hold=.62;e.next=1;e.lost=0;e.warning=0;}
+ }else if(e.state==='patrol'){
+  if(e.hold>0)e.hold-=dt;
+  else if(advance(e.points[e.next],1.36,.039)){e.next=(e.next+1)%e.points.length;e.hold=.26;}
+ }
+ if(e.moving)e.phase=(e.phase+dt*(e.state==='chase'?2.85:2.13))%1;
+ else e.phase=Math.max(0,e.phase-dt*4.5);
+ return e;
+}
+const R={cameraX,inPrairie,makeHopper,hopperSight,updateHopper,shopDoorIntent,shopTraverse,surfGain,autoExit,speed,stepBeat,farEdge,autoEnter,HOME_TIME,homeCue,homeTraverse,insideWalk,loftWalk,loftY,tallWalk,tallY,npcPatrol,NPC_LOOP,childPatrol,CHILD_LOOP,shelter,covers,fadeOccluders,direction,pad,walk,floor,clamp,point,turn,step,zoom:(a,b)=>clamp(a*b,.62,1.7),J,K,MIN,MAX};
 if(typeof module!=='undefined')module.exports=R;else g.PelRoute=R;
 })(globalThis);
 </script><script>(function(root){
@@ -1269,8 +1337,19 @@ object('prairie-wall-sea',()=>facingWest(m,()=>townStone(m,P.z-coast(P.x),-P.wid
 object('prairie-wall-back',()=>townStone(m,D.rear.left,D.rear.right,D.rear.z,D.rear.depth,D.rear.height-.006));
 shoreFence(m,object,D.fence,'prairie-district-fence');
 districtHouse(m,object,D.house);
+object('prairie-house-side-props',()=>{
+ const {box,sheetPoly}=m,x=(F.x+F.wallDepth/2+D.house.left)*.5;
+ // Slivers of wood and stacked clay pots tucked into the sliver of shade.
+ const z=-2.42;
+ box(x,.006,z,.20,.23,.43,'#916e51');
+ box(x,.228,z,.235,.039,.47,'#bf9c70');
+ for(const [i,d] of [[0,-.10],[1,-.30],[2,-.48]]){
+  const u=x+.03+i*.018;
+  sheetPoly([[u,0,z+d],[u+.035,0,z+d-.22],[u-.012,.67+i*.09,z+d-.29],[u-.05,.75+i*.09,z+d-.035]],['#a9825c','#b59669','#8b7354'][i],[.036,0,0],.95,'#ddbf92');
+ }
+});
 for(const [i,rail] of D.garden.rails.entries())object('prairie-garden-fence',()=>fencePaper(m,...rail,i+13));
-for(const [i,z] of [-.97,-1.46,-1.98,-2.53,-3.03,-3.61,-4.20].entries()){
+for(const [i,z] of [-.97,-1.46,-1.98,-2.53,-3.03,-3.61,-4.20,-4.84,-5.46,-6.07,-6.67].entries()){
  const x=D.garden.entryX+.066*Math.sin(i*2.1), y=floorY(x,z);
  object('detail',()=>disc(x,Math.max(y,.031)+.008,z,.30-.036*(i%3),.18+.015*(i%2),i%3===0?'#c8b393':'#d4c3a1',0,7,i*.47,.88));
 }
@@ -1497,7 +1576,7 @@ function tree(x,z,s,kind=0,form=0){
 for(const {x,z,s,kind,form} of GARDEN.trees)object('garden-tree',tree,x,z,s,kind,form);
 const dg=EAST_DISTRICT.garden;
 object('prairie-garden-tree',tree,dg.tree.x,dg.tree.z,.65,0,2);
-for(const [i,[x,z,rx,rz]] of [[54.35,-5.24,.62,1.02],[57.94,-6.02,.57,.79],[58.54,-3.33,.53,.90]].entries()){
+for(const [i,[x,z,rx,rz]] of [[53.86,-5.24,.62,1.02],[57.98,-7.98,.73,1.06],[58.54,-3.33,.65,.97]].entries()){
  object('prairie-garden-bed',()=>{
   disc(x,.009,z,rx,rz,'#a5a473',0,11,.12*i,.88);
   disc(x-.017,.016,z+.016,rx*.85,rz*.91,'#b8a17b',0,11,.12*i,.94);
@@ -1601,12 +1680,12 @@ const TOWN_BACK=Object.freeze({left:GATE.x+GATE.wallDepth/2-.095,right:EAST_GATE
 const SHORE_FENCE=Object.freeze({left:GATE.x+GATE.wallDepth/2-.10,right:EAST_GATE.x-EAST_GATE.wallDepth/2+.10,z:2.30,barrier:.225});
 const districtBounds={left:FAR_EAST_GATE.x+FAR_EAST_GATE.wallDepth*.5-.063,right:PRAIRIE_GATE.x-PRAIRIE_GATE.wallDepth*.5+.063};
 const districtGarden=(()=>{
- const left=53.03,right=59.52,back=-7.14,front=-1.65,entryX=55.45,half=.54;
- return Object.freeze({left,right,back,front,entryX,half,tree:Object.freeze({x:54.33,z:-6.66,r:.24}),
+ const left=51.80,right=60.27,back=townRearFront+.20,front=-1.65,entryX=55.45,half=.54;
+ return Object.freeze({left,right,back,front,entryX,half,tree:Object.freeze({x:54.10,z:-8.84,r:.24}),
   rails:Object.freeze([[left,front,entryX-half,front],[entryX+half,front,right,front],[right,front,right,back],[right,back,left,back],[left,back,left,front]].map(Object.freeze))});
 })();
 const EAST_DISTRICT=Object.freeze({
- house:Object.freeze({left:45.08,right:51.52,back:-7.11,front:-2.05,eave:3.38,peak:4.88}),
+ house:Object.freeze({left:44.59,right:51.52,back:townRearFront+.275,front:-2.05,eave:3.38,peak:4.88}),
  garden:districtGarden,
  rear:Object.freeze({...TOWN_BACK,...districtBounds}),
  fence:Object.freeze({...SHORE_FENCE,...districtBounds})
@@ -1618,12 +1697,13 @@ function districtHouse(m,object,h){
  const g=(x,y,z=F)=>[x,y,z];
  const front=(a,b,y,j,c,d=.052,k=.02,edge=paper)=>sheetPoly([g(a+.032,y,F+k),g(b-.025,y+.013,F+k),g(b,j-.043,F+k+.014),g(a+.037,j,F+k+.02)],c,[0,0,d],.92,edge);
  object('prairie-district-house',()=>{
+  const meshStart=m.a.length;
   box(X,-.047,(F+B)/2,R-L,.19,F-B,'#a4977d');
   for(const [a,b,c,d] of [[[L,F],[R,F],[R,F],[L,F]],[[R,B],[L,B],[L,B],[R,B]],[[L,B],[L,F],[L,F],[L,B]],[[R,F],[R,B],[R,B],[R,F]]]){
    quad(g(a[0],.11,a[1]),g(b[0],.11,b[1]),g(c[0],E,c[1]),g(d[0],E,d[1]),wall);
   }
-  for(let i=0;i<13;i++){
-   const a=L+.05+i*.491,b=a+.479;
+  for(let i=0;i<14;i++){
+   const step=(R-L-.10)/14,a=L+.045+i*step,b=a+step-.012;
    front(a,b,.19,2.26-((i%4)*.012),['#dcbf94','#ebd3ab','#e4c79e'][i%3],.046,.038);
   }
   for(let i=0;i<4;i++)front(L+.07,R-.07,2.25+i*.255,2.54+i*.253,['#d9bb92','#ebd1a8','#e4cba0','#eddbb6'][i],.053,.054);
@@ -1646,17 +1726,25 @@ function districtHouse(m,object,h){
   const zMid=(B+F)*.5-.31;
   for(const x of [L,R])tri(g(x,E,B),g(x,E,F),g(x,H,zMid),'#c0a583',.96);
   for(const dir of [-1,1]){
-   const edge=dir<0?B-.22:F+.28;
-   const q=(u,t,k=0)=>[L-.23+(R-L+.49)*u,H+(E-H)*t+k+.039*Math.sin(u*7.2+t),zMid+(edge-zMid)*t+.065*Math.sin(u*5.75)*t];
+   const edge=dir<0?B-.12:F+.28;
+   const q=(u,t,k=0)=>[L-.18+(R-L+.41)*u,H+(E-H)*t+k+.039*Math.sin(u*7.2+t),zMid+(edge-zMid)*t+.065*Math.sin(u*5.75)*t];
    for(let i=0;i<8;i++)sheetPoly([q(i/8,0,-.035),q((i+1)/8,0,-.035),q((i+1)/8,1,-.035),q(i/8,1,-.035)],'#476661',[0,.10,0],.88,'#9ea18b');
    for(let j=0;j<5;j++)for(let i=0;i<9;i++){
     const a=i/9+.002,b=(i+1)/9-.004,t=j/5,v=Math.min(1,(j+1)/5+.036),k=.020+(5-j)*.019;
     sheetPoly([q(a,t,k),q(b,t,k),q(b,v,k+.006),q(a,v,k+.018+((i+j)%5===0?.026:0))],roof[(i+2*j+(dir+1))%5],[0,.046,0],.93,'#a5b29a');
    }
   }
-  box(X,H+.058,zMid,R-L+.48,.108,.148,'#7b978b');
+  box(X,H+.058,zMid,R-L+.38,.108,.148,'#7b978b');
   box(L+1.03,3.59,B+1.13,.49,1.11,.43,'#95695d');
   box(L+1.03,4.67,B+1.13,.59,.12,.51,'#b18b76');
+  // Offset the corners and let the walls lean like thick hand-cut paper.
+  // Transform the complete shell as one piece so paper seams stay joined.
+  for(let i=meshStart;i<m.a.length;i+=7){
+   const x=m.a[i],y=m.a[i+1],z=m.a[i+2];
+   const u=Math.max(0,Math.min(1,(x-L)/(R-L))),v=Math.max(0,Math.min(1,(z-B)/(F-B))),h=Math.max(0,Math.min(1,y/E));
+   m.a[i]+=(1-u)*(.073*v-.096*h)+u*(.051*(1-v)+.018*h)+.026*Math.sin(y*1.35+z*.56)*Math.sin(u*Math.PI);
+   m.a[i+2]+=(.136*(1-u)-.037*u)*v+.026*Math.sin(2*x+y)*v;
+  }
  });
 }
 function shoreFence(m,object,fence=SHORE_FENCE,kind='town-shore-fence'){
@@ -3242,7 +3330,48 @@ function townChild(face=1,foot=0){
  for(let i=0;i<v.length;i+=7)v[i]*=face;
  return v;
 }
-const R={SCALE,DURATION,make,pose,townChild};
+// Layered cut-paper grasshopper with hare ears and a frayed dandelion puff.
+// Its near leg, wing, eyes and ears each have their own paper thickness.
+function hopperPaper(stretch=0,heading=0){
+ const m=paperModel(({cut,disc})=>{
+  const fiber='#e3cf9e',edge='#afba77',green='#849f5e';
+  const ears=[[-.04,.9],[.035,.935],[.123,1.30+stretch*.035],[.084,1.415],[.016,1.381],[-.045,1.181]];
+  cut(ears.map(([x,y])=>[x+.19,y-.105]),'#83a469','#59754b',edge,.017,-.048);
+  cut([[-.55,.33],[-.15,.29],[.22,.38],[.30,.56],[.13,.65],[-.24,.65],[-.58,.55],[-.66,.44]],'#8c9e57','#65754a','#c4c88b',.083,-.090);
+  for(let i=0;i<3;i++){
+   const x=-.48+i*.102;
+   cut([[x,.365],[x+.035,.354],[x+.111,.545],[x+.073,.566]],'#778c4f','#677f44',edge,.091,.079);
+  }
+  // Bent cricket hock, broad upper segment and the pointed little front feet.
+  cut([[-.29,.42],[-.05,.409],[-.12-stretch*.09,.19],[-.44+stretch*.14,.087],[-.28,.068],[-.31,.025],[-.57,.025],[-.56,.109],[-.30,.26],[-.397,.325]],'#5b7950','#4b643f',edge,.02,-.112);
+  cut([[-.11,.49],[.03,.404],[-.17,.235],[-.45+stretch*.13,.11],[-.26+stretch*.06,.092],[-.26,.04],[-.61,.04],[-.58,.124],[-.35,.27],[-.37,.417]],'#749757','#526d48',edge,.147,.061);
+  cut([[.191,.409],[.265,.406],[.34+stretch*.045,.16],[.44+stretch*.12,.115],[.405,.073],[.286,.088],[.21,.192]],'#809d5d','#526e44',edge,.129,.068);
+  cut([[-.52,.45],[-.32,.66],[-.08,.709],[.19,.637],[.106,.529],[-.148,.458],[-.46,.403]],'#a8b978','#718a52','#d4d39b',.157,.10);
+  cut([[-.454,.452],[-.119,.585],[.101,.617],[-.089,.547],[-.45,.429]],'#849d60','#687a48',edge,.163,.151);
+  cut(ears.map(([x,y])=>[x+.28,y]),'#aabf77','#779257',fiber,.146,.044);
+  cut([[.280,.954],[.347,.999],[.368,1.193],[.369,1.327],[.339,1.353],[.309,1.293]],'#ceaa83','#ac9e70',fiber,.153,.141);
+  cut([[.104,.629],[.174,.815],[.342,.923],[.530,.874],[.604,.724],[.570,.544],[.415,.471],[.233,.497]],green,'#6a8851','#c7ca87',.162,.008);
+  disc(.430,.749,.100,.116,'#eee7c5','#c5c4a1',fiber,.187,.16);
+  disc(.460,.755,.043,.063,'#3c4836','#394b32','#696f50',.199,.183);
+  disc(.476,.783,.015,.021,'#faf0d1','#ddcfa6',fiber,.205,.199);
+  disc(.535,.614,.042,.027,'#be9d72','#a48463',fiber,.181,.169);
+  cut([[.515,.564],[.568,.570],[.564,.551],[.519,.549]],'#4d5c3d','#4d5c3d',edge,.179,.159);
+  cut([[-.63,.515],[-.73,.606],[-.69,.639],[-.553,.562]],'#799251','#647a48',edge,.074,.003);
+  const cx=-.756,cy=.652+stretch*.022;
+  for(let i=0;i<8;i++){
+   const q=i*Math.PI/4;
+   disc(cx+Math.cos(q)*.086,cy+Math.sin(q)*.075,.064,.045,i%2?'#f4eacf':'#dfdfbe','#b5b191','#efdfb3',.099+.006*(i%3),.018);
+  }
+  disc(cx,cy,.071,.055,'#eee4c6','#cbc1a1',fiber,.123,.073);
+ });
+ const side=Math.cos(heading)>=0?1:-1, lean=Math.atan2(Math.sin(heading),Math.abs(Math.cos(heading)))*.46;
+ const c=Math.cos(lean),s=Math.sin(lean);
+ for(let i=0;i<m.length;i+=7){
+  const x=m[i]*side,z=m[i+2];m[i]=x*c-z*s;m[i+2]=x*s+z*c;
+ }
+ return m;
+}
+const R={SCALE,DURATION,make,pose,townChild,hopperPaper};
 if(typeof module!=='undefined')module.exports=R;else root.PelRig=R;
 })(globalThis);
 </script><!-- Door open: stephan (public domain), https://commons.wikimedia.org/wiki/File:Door_handle_creaking.ogg ; Door close: ezwa (public domain), https://commons.wikimedia.org/wiki/File:Closing_an_old_door.ogg . Both trimmed and leveled. -->
@@ -3706,6 +3835,34 @@ if(AudioType){
 const NPC={...R.npcPatrol(0),y:.032};
 const npcOriginal=Talk.talks.find(t=>t.kind==='talk'),npcTalk={...npcOriginal};
 const child={...R.childPatrol(0),y:.004},childTalk=Talk.townChild({x:child.x,z:child.z,y:1.29});
+const hopper=R.makeHopper(W),hopperAlert=$('hopperAlert');
+const hopperBuffer=buffer(Rig.hopperPaper(0,hopper.heading));
+let hopperKey='', hopperY=0, hopperGround=0, hopperVisible=false;
+function updatePrairieEnemy(dt){
+ R.updateHopper(hopper,S,dt,W);
+ hopperVisible=R.inPrairie(S.x,W)&&Math.abs(hopper.x-S.x)<16&&Math.abs(hopper.z-S.z)<12;
+ if(!hopperVisible)return;
+ const hop=Math.sin(Math.PI*hopper.phase);
+ hopperGround=R.floor(hopper,W);
+ hopperY=hopperGround+.21*hop;
+ const direction=Math.round(hopper.heading*10),bent=Math.min(6,Math.floor(hopper.phase*7));
+ const key=direction+':'+bent;
+ if(key!==hopperKey){
+  const v=Rig.hopperPaper(bent/6,direction/10);
+  gl.bindBuffer(gl.ARRAY_BUFFER,hopperBuffer[0]);gl.bufferData(gl.ARRAY_BUFFER,v,gl.DYNAMIC_DRAW);
+  hopperBuffer[1]=v.length/7;hopperKey=key;
+ }
+}
+function placeHopperAlert(matrix){
+ hopperAlert.hidden=true;
+ if(!hopperVisible||hopper.warning<=0)return;
+ const h=Talk.project(matrix,hopper.x,hopperY+1.54,hopper.z,cssW,cssH);
+ if(h.x<14||h.y<18||h.x>cssW-14||h.y>cssH-6)return;
+ hopperAlert.hidden=false;
+ hopperAlert.style.left=h.x+'px';
+ hopperAlert.style.top=h.y+'px';
+ hopperAlert.style.opacity=Math.min(1,hopper.warning/.21);
+}
 const folk={},childPoses={},arcs={};
 for(const f of [-1,1]){
  folk[f]=Array.from({length:9},(_,i)=>buffer(W.hero(false,f,(i-4)/4,true)));arcs[f]=buffer(W.swipe(f));
@@ -3924,6 +4081,7 @@ function castDepth(shadow,matrix,P,actor,houseGhosted,loftMode){
  if(actor)depthDraw(actor,P.x,P.y,P.z);
  depthDraw(npcPose,NPC.x,NPC.y,NPC.z);
  if(Math.abs(P.x-child.x)<11)depthDraw(childPose,child.x,child.y,child.z);
+ if(hopperVisible)depthDraw(hopperBuffer,hopper.x,hopperY,hopper.z);
  gl.disable(gl.POLYGON_OFFSET_FILL);gl.disableVertexAttribArray(depthP);
  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.activeTexture(gl.TEXTURE0);
  gl.viewport(0,0,px,py);gl.clearColor(0,0,0,0);gl.useProgram(program);enableMain();
@@ -4008,7 +4166,7 @@ function update(dt){
   if(Math.abs(next.x-S.x)>length*.22)face=next.x>S.x?1:-1;
  }
  S=next;
- updateNpc(dt);
+ updateNpc(dt);updatePrairieEnemy(dt);
  syncAction();tickDialogue(dt);updateSurf(dt);
  const onPorch=Math.abs(S.x-H.doorX)<H.doorWidth*.5+.13&&S.z<H.front+.37&&S.z>H.front-.22;
  const stepY=S.z<H.front+.115?H.y:.038;
@@ -4090,7 +4248,7 @@ function update(dt){
  loadLoft(loftOpen,loftLowerFold,loftUpperFold);
  const loftShadow=[loftMode,loftUpperVisible,Math.round(loftLowerFold*25),Math.round(loftUpperFold*25),Math.round(loftOpen*15),Math.round(shopFold*30),Math.round(shopOpen*20),tallLevel,Math.round(tallFold*24),Math.round(tallOpen*20)].join(':');
  const forceShadow=sceneChanged||(!motion&&shadowWasWalking)||actorFace!==shadowFace||NPC.face!==lastNpcShadowFace||lastShadowGhost!==houseGhosted||lastLoftShadow!==loftShadow;
- if(target&&l.shadow>.001&&(forceShadow||(shadowAge>=1/30&&(motion||NPC.walking||child.walking&&Math.abs(P.x-child.x)<10||Math.abs(open-shadowDoor)>.008||Math.abs(fold-shadowFold)>.007||!shadowReady)))){
+ if(target&&l.shadow>.001&&(forceShadow||(shadowAge>=1/30&&(motion||NPC.walking||hopperVisible&&hopper.moving||child.walking&&Math.abs(P.x-child.x)<10||Math.abs(open-shadowDoor)>.008||Math.abs(fold-shadowFold)>.007||!shadowReady)))){
   shadowMat=Sun.matrix(P.x,P.z,l.dir,SIZE);
   castDepth(target,shadowMat,P,actor,houseGhosted,loftMode);lastLoftShadow=loftShadow;lastShadowGhost=houseGhosted;lastNpcShadowFace=NPC.face;shadowAge=0;shadowReady=true;shadowWasWalking=motion;shadowFace=actorFace;shadowDoor=open;shadowFold=fold;
  }
@@ -4120,7 +4278,7 @@ function update(dt){
  gl.uniform1f(lighting.lampShadow,lampReady&&nearLamp?1:0);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  const cameraMat=matrix(center.x,aimY,center.z,lookTilt,yaw,z*(1-.06*homeFocus-.09*loftFocus)/Math.max(9.4+Math.max(0,px/py-.6)*4,px/py*8.8),px/py,perspective);
- placeDialogue(cameraMat);gl.uniformMatrix4fv(view,false,cameraMat);
+ placeDialogue(cameraMat);placeHopperAlert(cameraMat);gl.uniformMatrix4fv(view,false,cameraMat);
  useSun(target,shadowMat);gl.uniform3f(lighting.daylight,...l.tint);gl.uniform1f(lighting.flow,flowPhase);
  gl.uniform1f(lighting.opacity,1);gl.uniform1f(lighting.lampReceive,1);
  gl.uniform1f(lighting.strength,0);
@@ -4153,12 +4311,14 @@ function update(dt){
  draw(softShadow,P.x,P.y+.004,P.z);
  draw(softShadow,NPC.x,NPC.y+.004,NPC.z);
  draw(softShadow,child.x,child.y+.004,child.z);
+ if(hopperVisible)draw(softShadow,hopper.x,hopperGround+.004,hopper.z);
  if(!houseGhosted&&Math.abs(P.x-H.doorX)<10){
   for(const [l,r,b,f] of H.props)for(const x of [l+.1,r-.1])for(const zz of [b+.09,f-.10])draw(softShadow,x,H.y+.004,zz);
  }
  gl.depthMask(true);gl.disable(gl.BLEND);
  draw(npcPose,NPC.x,NPC.y,NPC.z);
  draw(childPose,child.x,child.y,child.z);
+ if(hopperVisible)draw(hopperBuffer,hopper.x,hopperY,hopper.z);
  if(receiverMat)useSun(receiver,receiverMat);else gl.uniform1f(lighting.strength,0);
  gl.uniform1f(lighting.lampReceive,0);draw(actor,P.x,P.y,P.z);gl.uniform1f(lighting.lampReceive,1);
  if(receiverMat)useSun(target,shadowMat);else gl.uniform1f(lighting.strength,target?l.shadow:0);
@@ -4273,7 +4433,7 @@ if(navigator.getBattery)navigator.getBattery().then(b=>{
  };
  sync();b.addEventListener('levelchange',sync);b.addEventListener('chargingchange',sync);
 }).catch(()=>{});
-window.PelaricaPreview={inspect:()=>({x:S.x,z:S.z,cameraX:center.x,inPrairie:prairieShown,child:{...child},npcFace:NPC.face,npcX:NPC.x,npcZ:NPC.z,npcWalking:NPC.walking,walking,swing,actionMode,spoken:dialogueIndex,speaking:!!dialog&&dialogueIndex<dialoguePlan.length,inside,loftInside,loftFloor:S.level??0,loftStairs:!!S.stairs,loftY:loftInside?R.loftY(S,W):null,loftFold,transit:!!transit,open,fold,loftOpen,loftUpperVisible,loftLowerVisible,loftLowerFold,loftUpperFold,loftRoofVisible,loftRoofLift,loftThresholdFloorVisible,doorAlpha,homeContentsVisible:ghostHome.alpha===1,sunBlocked:inside,padAnchor:anchor?{...anchor}:null,shopInside,shopFold,shopOpen,tallInside,tallFloor:tallInside?S.level:null,tallFlight:tallInside?S.flight:null,tallY:tallInside?R.tallY(S,W):null,tallLevel,tallFold,tallOpen,viewMode,tilt,perspective,yaw,occluders:fading.map(o=>({kind:o.kind,alpha:o.alpha})),shadowMode:!!target,edge:W.PAPER_EDGE,zoom:z,zoomTarget:zGoal,vertices:map[1]}),matrix};
+window.PelaricaPreview={inspect:()=>({x:S.x,z:S.z,cameraX:center.x,inPrairie:prairieShown,hopper:{x:hopper.x,z:hopper.z,heading:hopper.heading,state:hopper.state,warning:hopper.warning,visible:hopperVisible},child:{...child},npcFace:NPC.face,npcX:NPC.x,npcZ:NPC.z,npcWalking:NPC.walking,walking,swing,actionMode,spoken:dialogueIndex,speaking:!!dialog&&dialogueIndex<dialoguePlan.length,inside,loftInside,loftFloor:S.level??0,loftStairs:!!S.stairs,loftY:loftInside?R.loftY(S,W):null,loftFold,transit:!!transit,open,fold,loftOpen,loftUpperVisible,loftLowerVisible,loftLowerFold,loftUpperFold,loftRoofVisible,loftRoofLift,loftThresholdFloorVisible,doorAlpha,homeContentsVisible:ghostHome.alpha===1,sunBlocked:inside,padAnchor:anchor?{...anchor}:null,shopInside,shopFold,shopOpen,tallInside,tallFloor:tallInside?S.level:null,tallFlight:tallInside?S.flight:null,tallY:tallInside?R.tallY(S,W):null,tallLevel,tallFold,tallOpen,viewMode,tilt,perspective,yaw,occluders:fading.map(o=>({kind:o.kind,alpha:o.alpha})),shadowMode:!!target,edge:W.PAPER_EDGE,zoom:z,zoomTarget:zGoal,vertices:map[1]}),matrix};
 requestAnimationFrame(frame);
 })();
 </script></body></html>
