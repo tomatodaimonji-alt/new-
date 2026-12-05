@@ -211,7 +211,7 @@
  filter:drop-shadow(.3px 1px 1.2px #39291a4b) saturate(.63);
 }
 
-</style></head><body><main id="scene" data-control-skin="a" data-release="試作 103"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
+</style></head><body><main id="scene" data-control-skin="a" data-release="試作 104"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
 <div id="boot" role="status" aria-live="polite">
  <div class="boot-postcard">
   <svg viewBox="0 0 260 133" class="boot-picture" aria-hidden="true">
@@ -237,7 +237,7 @@
 <div class="top"><span class="glass pill" id="clock">--:--</span><span class="glass pill bat" id="power" data-charging="false" aria-label="バッテリー"><svg width="31" height="12" viewBox="0 0 31 12" aria-hidden="true"><rect x="1" y="1" width="17" height="10" rx="2" stroke="#f7ebce" fill="none"/><path d="M20 4v4" stroke="#f7ebce"/><rect id="batfill" x="3" y="3" width="0" height="6" rx="1" fill="#c9d9a1"/><path class="charge-icon" d="M27.5 0.8 22.2 7.1h3.6l-1.3 4.2L30.4 4.6h-3.7z" fill="#e8f5ad"/></svg><span id="battery">—</span></span></div>
 <div class="dev-stack left" aria-label="試作情報">
  <button class="glass pill" id="warpRevision" type="button">改修地点付近にワープ</button>
- <span class="glass pill" id="currentVersion">現在 v103</span>
+ <span class="glass pill" id="currentVersion">現在 v104</span>
 </div>
 <div class="dev-stack right" aria-label="ツール">
  <button class="glass pill" id="noteToggle" type="button" aria-pressed="false">メモ</button>
@@ -2467,6 +2467,7 @@ object('prairie-scenery',()=>{
    if(q===2&&i%3===1)stonePaper(m,u,dy,v-.27,.42+prairieRand()*.43,-.23);
   }
  }
+ denAppendProps(m,null,'prairie-edge');
 });
 
 }
@@ -3770,13 +3771,13 @@ function battleDeck(){
 }
 // Three broad stacked sheets, each roughly the usable footprint of the prairie.
 const denEastBank=Object.freeze({
- front:3.34,back:denFootprint.back+.30,right:denFootprint.right-.31,
+ front:4.44,back:denFootprint.back+.30,right:denFootprint.right-.31,
  left(z){return denFootprint.right-(4.72+.32*Math.sin(z*.96)+.22*Math.cos(z*1.65))+(Math.max(0,z-.7)*.30);},
  height(x,z){
   if(z<this.back||z>=this.front)return 0;
   const l=this.left(z),q=(x-l)/(this.right-l);
   if(q<=0||q>1.14)return 0;
-  const near=easing((this.front-z)/3.45),
+  const near=easing((this.front-z)/4.55),
    shoulder=easing(q/.71),crest=1+.069*Math.sin(z*1.28+.66)+.024*Math.sin(z*3.2),
    taper=1-.13*easing((q-.80)/.29);
   return 4.24*near*shoulder*crest*taper;
@@ -4260,7 +4261,7 @@ function denCandleMounts(f,group='fixed'){
  }
  const list=group==='front'?DEN_FRONT_SCONCES:group==='west'?DEN_WEST_SCONCES:DEN_CANDLES;
  const offset=group==='front'?11:group==='west'?16:0;
- return list.map(([p,height,s,east],j)=>{
+ return list.flatMap(([p,height,s,east],j)=>{
   const i=offset+j,front=group==='front',west=group==='west';
   // The folding sides border the playable path: keep both bracket and
   // cup above the paper traveller's head rather than shrinking the aisle.
@@ -4270,8 +4271,15 @@ function denCandleMounts(f,group='fixed'){
    Z=west||east?p:front?D.front-.025:along(X,backLine),
    normal=west?[1,0]:east?[-1,0]:front?[0,-1]:[0,1],tangent=west||east?[0,1]:[1,0];
   const flameDepth=.833+(i%3===0?.035:0),flameY=y+(.070+.300+.128)*s;
-  return {x:X,z:Z,y,s,i,east:!!east,group,normal,tangent,
-   light:[X+normal[0]*flameDepth,flameY,Z+normal[1]*flameDepth],flameDepth};
+  const light=[X+normal[0]*flameDepth,flameY,Z+normal[1]*flameDepth];
+  if(f===0){
+   const mound=D.eastExit.bank;
+   // Remove complete fixtures where the dumping ground reaches the east
+   // and back walls. Also leave its newly extended foreground toe unlit.
+   if(east||mound.height(light[0],light[2])>.20||
+      front&&X>mound.left(mound.front-.60)+.36)return [];
+  }
+  return [{x:X,z:Z,y,s,i,east:!!east,group,normal,tangent,light,flameDepth}];
  });
 }
 function denCandleWallMesh(m,f,group){
@@ -4504,6 +4512,83 @@ function denApproach(ridgeOnly=false,scenePart=null,ranges=null){
   }
   if(skull)cranium(x+q*.11,y+.018,z-q*.075,q*(.61+.15*rng()),-.70+(rng()-.5)*.66,color(),(rng()-.5)*.31);
  }
+ // A second scatter pass gives both banks a silhouette, not just the
+ // two strips along the road. Every miniature has local clearance;
+ // skeletal traces begin small and become easier to read near the keep.
+ if(scenePart==='prairie-edge'||scenePart==='entry'){
+  const D=DEN,entry=scenePart==='entry',turn=entry?D.left-GX:GX-(PRAIRIE.entry+28),
+   start=entry?GX+.38:PRAIRIE.entry+27.7,end=entry?D.left-.64:GX-1.15;
+  const groupSeed=entry?12831:795030;
+  const banks=entry?[
+   [.16,2.55,.58,.61],[.19,7.35,.72,.49],[.33,-11.1,.72,.49],[.36,-15.14,.73,.64],
+   [.45,.02,.86,.50],[.49,5.11,.64,.48],[.50,-8.7,.72,.49],[.51,-17.52,.69,.74],
+   [.66,3.57,.51,.56],[.70,-12.08,.57,.74],[.74,7.80,.67,.62],
+   [.82,-8.62,.52,.44],[.87,-17.67,.48,.52],[.87,-6.50,.53,.58]
+  ]:[
+   [.08,2.25,1.34,.56],[.10,-13.1,1.35,.69],[.18,-.72,.95,.47],[.20,8.0,1.25,.61],
+   [.24,-16.97,1.50,.64],[.34,3.47,1.27,.62],[.37,-14.28,1.31,.53],
+   [.47,-15.93,1.58,.65],[.47,7.08,1.01,.59],[.52,.61,1.13,.56],
+   [.65,-12.75,1.21,.47],[.65,3.22,1.04,.58],[.70,-16.46,1.22,.59],
+   [.80,.31,.93,.55],[.82,7.50,1.20,.57],[.84,-14.06,1.42,.63],
+   [.92,3.72,.69,.51],[.93,-16.88,.76,.69]
+  ];
+  const at=t=>(entry?GX:PRAIRIE.entry+28)+turn*t;
+  const colors=entry?['#81855d','#737c50','#8d8c5d','#939066','#6d7750']:['#889660','#758957','#91a267','#85945f','#829767'];
+  const dry=(x,z,pad)=>{
+   if(x-pad<start||x+pad>end||Math.abs(z-trailZ(x))<1.62+pad||z-pad<HILLS[0].depth+.9)return false;
+   const y=floorY(x,z);
+   for(const [dx,dz] of [[0,0],[-pad,0],[pad,0],[0,-pad],[0,pad],[-pad,-pad],[pad,pad]]){
+    const X=x+dx,Z=z+dz;
+    if(Z>coast(X)-.43||Z>=river(X)-.31&&Z<=river(X)+riverWidth(X)+.31||Math.abs(floorY(X,Z)-y)>.040)return false;
+   }
+   return true;
+  };
+  const chips=['#aaa184','#8e866a','#bcaf8b','#9d9777'];
+  const earth=(x,y,z,w,d,rot)=>{
+   const c=Math.cos(rot),s=Math.sin(rot),P=(u,v,k=0)=>[x+c*u*w-s*v*d,y+k,z+s*u*w+c*v*d];
+   m.sheetPoly([P(-.53,-.16),P(-.32,-.42,.006),P(.14,-.45,.011),P(.47,-.24,.004),P(.52,.06),P(.22,.37,.004),P(-.10,.44,.012),P(-.46,.18)],
+    chips[Math.floor(Math.abs(x)*1.77)%4],[0,.026,0],.71,'#b3a78b');
+  };
+  for(const [i,[t,bz,rx,rz]] of banks.entries()){
+   const bx=at(t),r=simpleRandom(groupSeed+i*433);
+   for(let j=0;j<8+(i%3)*2;j++){
+    const a=j*2.39996+r()*.58,rad=Math.sqrt((j+.45)/(10+i%3*2)),x=bx+Math.cos(a)*rx*rad,z=bz+Math.sin(a)*rz*rad;
+    if(!dry(x,z,.22))continue;
+    const y=floorY(x,z),h=.145+r()*((j%3===0)?.40:.21),rot=r()*2.4-1.2;
+    denProp(m,ranges,()=>{
+     if(j===1)stonePaper(m,x,y,z,.41+r()*.47,rot);
+     else if(j===4)earth(x,y+.009,z,.39+r()*.42,.36+r()*.28,rot);
+     else if(j===8&&!entry&&i%3===1)bloomPaper(m,x,y+.008,z,h*.90,'#d9d3a8');
+     else grassPaper(m,x,y+.008,z,h,colors[(i+j*3)%5],rot);
+    });
+   }
+  }
+  const traces=entry?[
+   [.20,2.45,.60,2,false],[.29,-15.90,.72,3,true],[.36,6.77,.70,3,false],
+   [.46,-8.48,.80,3,true],[.52,1.40,.78,4,true],[.63,-12.56,.89,4,true],
+   [.71,5.61,.84,4,false],[.76,-17.33,.86,4,true],[.82,-6.53,.97,6,true],[.82,2.81,1.02,5,true]
+  ]:[
+   [.21,2.94,.45,1,false],[.36,-14.05,.46,1,false],[.53,6.78,.52,2,false],
+   [.57,-16.48,.62,2,false],[.61,1.76,.62,2,true],[.70,-13.63,.64,2,false],
+   [.76,3.91,.72,3,true],[.81,-15.63,.67,3,true],[.88,-6.97,.76,4,false],
+   [.90,6.76,.76,4,true],[.88,-12.12,.82,4,true],[.865,1.70,.80,4,true]
+  ];
+  for(const [i,[t,bz,s,n,skull]] of traces.entries()){
+   const x=at(t),r=simpleRandom(groupSeed+3200+i*199);
+   const choices=[bz,bz+.43,bz-.51,bz+.91,bz-1.08];
+   const pad=.42+.40*s,z=choices.find(k=>dry(x,k,pad));
+   if(z===undefined)continue;
+   denProp(m,ranges,()=>{
+    const old=m.a.length;
+    loose(x,z,s,n,skull);
+    // Nudge cut-paper fragments into their bit of earth; the corners
+    // remain irregular and cast small grounded shadows.
+    for(let j=old+1;j<m.a.length;j+=7)m.a[j]-=.018+r()*.008;
+   });
+   if(ranges)Object.assign(ranges.at(-1),{kind:'remains',n,skull});
+  }
+  if(scenePart==='prairie-edge')return new Float32Array(m.a);
+ }
  if(scenePart){
   const D=DEN,between=scenePart==='entry';
   const mats=['#7e8c50','#84945a','#99a267','#92945e','#718658'];
@@ -4548,11 +4633,12 @@ function denApproach(ridgeOnly=false,scenePart=null,ranges=null){
   // Two irregular ribbons of interlocking human remains, not masonry.
   // Break where open water already forms the landscape boundary.
   for(const side of [-1,1]){
+   const start=m.a.length/7,cells=[];
    let z=GZ+side*2.85,j=0;
    while(side>0?z<coast(GX)+.01:z>HILLS[0].depth-.40){
     const x=GX+.18+.21*Math.sin(j*1.72)+(rng()-.5)*.38,step=.55+rng()*.41;
     if(z>=river(x)-.65&&z<=river(x)+riverWidth(x)+.65){z+=step*side;j++;continue;}
-    const y=floorY(x,z)+.014;
+    const first=m.a.length/7,y=floorY(x,z)+.014;
     const profile=(side<0?3.46:3.23)+.42*Math.sin(j*.66)+.26*Math.cos(j*1.63)+(rng()-.5)*.35;
     stackBones(x,z,.59,.65,profile*.95,side,true);
     for(let k=0;k<13;k++){
@@ -4570,8 +4656,10 @@ function denApproach(ridgeOnly=false,scenePart=null,ranges=null){
      if((k+j)%7===3)cranium(front-.20,h+.04,z+(rng()-.5)*.31,.48+rng()*.22,-.65+(rng()-.5)*1.14,color(),(rng()-.5)*.65);
     }
     if(j%5===2)cranium(x+.18,y+.038,z+.29,.48,-1.24,color(),-.23);
+    if(ranges)cells.push({first,count:m.a.length/7-first});
     z+=step*side;j++;
    }
+   if(ranges)ranges.push({side,first:start,count:m.a.length/7-start,cells});
   }
   return new Float32Array(m.a);
  }
@@ -4584,11 +4672,13 @@ function denApproach(ridgeOnly=false,scenePart=null,ranges=null){
   [111.82,-1.80,.95,4,true],[112.33,-7.02,1.16,5,true],[112.75,-2.16,.82,4,false],
   [113.53,-6.42,1.27,6,true],[113.85,-1.29,1.20,6,true],[114.1,-7.14,.82,4,true]
  ])loose(95.5+(x-95.5)*.807,z,q,n,skull);
+ if(ranges)ranges.push({side:0,first:0,count:m.a.length/7});
  // Two slumped heaps rather than pillars: the low foreground fan has a wide
  // ground apron, while the inland heap has a taller broken ridge farther off.
  for(const [dir,cx,cz,w,d,h,amount] of [
   [-1,GX-.14,GZ-2.47,1.49,.93,1.45,44],[1,GX-.23,GZ+2.37,1.82,.78,.81,34]
  ]){
+  const first=m.a.length/7;
   for(let j=0;j<amount;j++){
    const phi=j*2.39996+(rng()-.5)*.26,r=Math.sqrt((j+.5)/amount);
    let x=cx+Math.cos(phi)*w*r,z=cz+Math.sin(phi)*d*r;
@@ -4640,10 +4730,11 @@ function denApproach(ridgeOnly=false,scenePart=null,ranges=null){
   }
   loose(cx-w*.77,cz+.45*dir,1.03,5,false);
   loose(cx+w*.55,cz+.63*dir,.84,3,true);
+  if(ranges)ranges.push({side:dir,first,count:m.a.length/7-first});
  }
  return new Float32Array(m.a);
 }
-function denRidge(){return denApproach(true);}
+function denRidge(parts){return denApproach(true,null,parts);}
 function denThreshold(ranges=null){
  const m=mesh(),B=BONE_GATE,D=DEN,r=simpleRandom(538403),z=B.z;
  const l=B.x+.006,rgt=D.left+.24,base='#c9b990';
@@ -4973,7 +5064,15 @@ vec3 candleRoom(vec3 ink,vec3 at,vec3 n){
  at.y=mod(at.y-(${(den.base-.16).toFixed(3)}),${den.story.toFixed(3)})-.16;
  float pool=0.;
  ${candleCode}
- return clamp(ink*(vec3(.462,.431,.398)+min(pool,1.17)*vec3(.99,.67,.36)),0.,1.);
+ // The deep 1F pile falls into shadow gradually as we leave the sconces.
+ // Keep every upper floor and the entrance light unchanged.
+ float heapShade=0.;
+ if(floorIndex<.5){
+  heapShade=smoothstep(${(den.right-den.left-6.4).toFixed(3)},${(den.right-den.left-2.05).toFixed(3)},at.x)*
+   (1.-smoothstep(${(den.eastExit.bank.front-.80).toFixed(3)},${(den.eastExit.bank.front+.84).toFixed(3)},at.z));
+ }
+ vec3 ambient=mix(vec3(.462,.431,.398),vec3(.300,.286,.277),heapShade);
+ return clamp(ink*(ambient+min(pool,1.17)*(1.-.55*heapShade)*vec3(.99,.67,.36)),0.,1.);
 }
 `;
 const mainVS=`attribute vec3 p;attribute vec3 c;attribute float mat;
@@ -5751,10 +5850,38 @@ const den=W.DEN,boneGate=W.BONE_GATE,denPanelData=[0,1,2].map(W.denPanel),
  denDoorData=W.denDoors(),denDoorWork=new Float32Array(denDoorData.length),denDoorSideWork=new Float32Array(denDoorData.length),
  denWestData=[0,1,2].map(W.denWestWall),denWestWork=denWestData.map(d=>new Float32Array(d.length));
 const denOutsideSpans=[],denThresholdSpans=[];
+const boneApproachRanges=[],boneRidgeRanges=[],boneApproachData=W.denApproach(false,null,boneApproachRanges),
+ boneRidgeData=W.denRidge(boneRidgeRanges);
+const bonePassageSides=[-1,1].map(side=>({
+ side,alpha:1,hold:0,
+ sources:[[boneApproachData,boneApproachRanges],[boneRidgeData,boneRidgeRanges]].map(([vertices,ranges])=>({
+  vertices,spans:ranges.filter(o=>o.side===side).flatMap(o=>o.cells||[o])
+   .map(o=>R.shelter(vertices,{...o,kind:'gate-bones'}))
+ }))
+}));
+function updateBonePassage(P,eye,toward,dt){
+ const side=toward[2]<0?-1:1,near=Math.abs(P.x-boneGate.x)<6&&Math.abs(P.z-boneGate.z)<2.95;
+ for(const o of bonePassageSides){
+  if(o.side!==side){o.alpha=1;o.hold=0;continue;}
+  // Trace the real layered bones, not a box that also hides the open path.
+  if(near&&o.sources.some(({vertices,spans})=>spans.some(s=>R.covers(vertices,s,{...P,bodyScale:Rig.SCALE},eye))))o.hold=.105;
+  else o.hold=near?Math.max(0,o.hold-dt):0;
+  const target=o.hold>0?.34:1;
+  o.alpha+=(target-o.alpha)*(1-Math.exp(-dt*(target===1?13:25)));
+  if(o.alpha>.998)o.alpha=1;
+ }
+}
+function emitBonePassage(emit,wantedSide=0){
+ for(const [buf,spans] of [[denVbos.approach,boneApproachRanges],[denVbos.ridge,boneRidgeRanges]]){
+  for(const r of spans)if(wantedSide?r.side===wantedSide:!bonePassageSides.some(o=>o.side===r.side&&o.alpha<1))
+   emit(buf,0,0,0,r.first,r.count);
+ }
+}
+
 const denVbos={shell:[0,1,2].map(f=>buffer(W.denRoom(f))),panel:denPanelData.map(buffer),west:denWestData.map(buffer),
  props:[0,1,2].map(f=>buffer(W.denProps(f))),stairs:[0,1].map(i=>buffer(W.denStairs(i))),
  roof:buffer(W.denCrown()),outside:buffer(W.denExterior(false,denOutsideSpans)),shoreWing:buffer(W.denShoreWing()),monster:buffer(W.denMonster(-1)),
- door:buffer(denDoorData),eastDoor:buffer(W.denEastDoor()),eastBones:buffer(W.denEastBones()),ridge:buffer(W.denRidge()),threshold:buffer(W.denThreshold(denThresholdSpans)),approach:W.denApproach?buffer(W.denApproach()):null};
+ door:buffer(denDoorData),eastDoor:buffer(W.denEastDoor()),eastBones:buffer(W.denEastBones()),ridge:buffer(boneRidgeData),threshold:buffer(W.denThreshold(denThresholdSpans)),approach:buffer(boneApproachData)};
 const denFoldData=denPanelData.map(d=>new Float32Array(d.length));
 let denLevel=-1,denView=-1,denAmount=0,denTran=null,denFocus=0,denAltitude=0,denOpen=0,denDoorLast=0,denDoorFoldLast=0,denWestHold=0,denWingAlpha=1,denZone=false,denZoom=0,denTime=0,denTitleTime=0;
 const DEN_SLIDE_TIME=.82;
@@ -5772,8 +5899,8 @@ function denDrawProps(emit,buf,ranges){
 function denDraw(emit,at,color=false){
  if(color)denHiddenProps=0;
  if(at<boneGate.x-28)return;
- if(denVbos.approach)emit(denVbos.approach,0,0,0);
- emit(denVbos.ridge,0,0,0);
+ if(color)emitBonePassage(emit);
+ else{emit(denVbos.approach,0,0,0);emit(denVbos.ridge,0,0,0);}
  // The foreground route and its small props stay continuous through the gate.
  // Only the building reveal is tied to crossing the area boundary.
  denDrawProps(emit,denVbos.threshold,denThresholdSpans);
@@ -6913,6 +7040,7 @@ function update(dt){
  const toward=[Math.sin(cameraYaw)*Math.cos(lookTilt),Math.sin(lookTilt),Math.cos(cameraYaw)*Math.cos(lookTilt)];
  const denPerspective=perspective;
  const eye=[visualX+toward[0]/denPerspective,aimY+toward[1]/denPerspective,cameraZ+toward[2]/denPerspective];
+ updateBonePassage(drawP,eye,toward,dt);
  // The side holding the gate only falls while the upright masonry would
  // obscure the actor. Keep it upright during the actual door swing.
  const cutWest=denView>=0&&(!denTran||(denTran.kind==='door'&&denTran.enter&&denTran.t>.82));
@@ -7073,6 +7201,15 @@ function update(dt){
   gl.depthMask(false);gl.uniform1f(lighting.opacity,Math.sin(Math.PI*(slash-.31)/.33)*.62);
   draw(arcs[actorFace],drawP.x+(1-slash)*.24*actorFace,drawP.y+.10,drawP.z+.08);
   gl.depthMask(true);gl.disable(gl.BLEND);gl.uniform1f(lighting.opacity,1);
+ }
+ for(const passage of bonePassageSides)if(passage.alpha<1){
+  // The pillar and its seaward/inland ridge share one nearest-face mask,
+  // so many layers never add up to an opaque blob or alter the shadow pass.
+  gl.colorMask(false,false,false,false);emitBonePassage(draw,passage.side);gl.colorMask(true,true,true,true);
+  gl.depthMask(false);gl.depthFunc(gl.EQUAL);gl.enable(gl.BLEND);
+  gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+  gl.uniform1f(lighting.opacity,passage.alpha);emitBonePassage(draw,passage.side);gl.uniform1f(lighting.opacity,1);
+  gl.disable(gl.BLEND);gl.depthFunc(gl.LEQUAL);gl.depthMask(true);
  }
  if(denReveal>.992&&denWingAlpha<1){
   // Only the closest face contributes opacity, including the trim and cap.
@@ -7311,7 +7448,7 @@ if(navigator.getBattery)navigator.getBattery().then(b=>{
  sync();b.addEventListener('levelchange',sync);b.addEventListener('chargingchange',sync);
 }).catch(()=>{});
 resumeProgress();captureProgress();
-window.PelaricaPreview={inspect:()=>({x:S.x,z:S.z,items,toolMode,marks:marks.length,skin,bgmLevel,seLevel,denLevel,denView,denWingAlpha,denHiddenProps,denHeight:S.denHeight??null,denStair:S.denStair??-1,denFalling:!!S.denFalling,denZone,denZoom,denCameraMix:denFocus,denReveal,denCameraX,denCameraScale,renderYaw:previousDenCamera?.yaw??yaw,denSliding:!!denSlide,denOpen,musicKey:currentMusicKey(),denFold:denAmount,denTransit:denTran?.kind??null,denMonster:denView===2,denWallFolds:denLastFold.slice(),denWestFolds:denWestFold.slice(),cameraX:center.x,gateSlide:gateSlide?.elapsed??null,prairieReveal,inPrairie:prairieShown,hopper:{...hoppers[0],visible:hopperActors[0].visible},enemies:hoppers.map(h=>({id:h.id,x:h.x,z:h.z,state:h.state,respawn:h.respawn,visible:hopperActors[h.id].visible})),hp:heroHp,battle:battle?{phase:battle.phase,t:battle.t,hp:battle.hp,foe:battle.enemy,id:battleTarget.id,first:battle.first,qty:battle.items,command,timed:battle.timed,accepted:battle.queue.filter(s=>s.tap!==null).length,timing:R.counterOnBeat(battle),counterHit:R.counterTarget(battle)?.hit??null,counterReady:R.counterTarget(battle)?.ready??null,counterDeadline:R.counterTarget(battle)?.deadline??null,crouch:battleStage.crouch,glow:battleStage.counterGlow,swing:battleStage.swing,hits:battle.hits,style:battleStage.style,roll:battleStage.roll,positions:{heroX:battleStage.heroX,foeX:battleStage.foeX},wind:battleStage.wind,heroY:battleStage.heroY,bladeExposure:playerSockets?.bladeExposure,lineup:battleStage.entryHero?{hero:battleStage.entryHero,foe:battleStage.entryFoe}:null,cameraScale:battleStage.cameraScale,counterRate:battleStage.counterRate,counterScene:battleStage.counterScene,defeat:battleStage.defeat}:null,child:{...child},npcFace:NPC.face,npcX:NPC.x,npcZ:NPC.z,npcWalking:NPC.walking,walking,swing,actionMode,spoken:dialogueIndex,speaking:!!dialog&&dialogueIndex<dialoguePlan.length,inside,loftInside,loftFloor:S.level??0,loftStairs:!!S.stairs,loftY:loftInside?R.loftY(S,W):null,loftFold,transit:!!transit,open,fold,loftOpen,loftUpperVisible,loftLowerVisible,loftLowerFold,loftUpperFold,loftRoofVisible,loftRoofLift,loftThresholdFloorVisible,doorAlpha,homeContentsVisible:ghostHome.alpha===1,sunBlocked:inside,padAnchor:anchor?{...anchor}:null,shopInside,shopFold,shopOpen,tallInside,tallFloor:tallInside?S.level:null,tallFlight:tallInside?S.flight:null,tallY:tallInside?R.tallY(S,W):null,tallLevel,tallFold,tallOpen,viewMode,tilt,perspective,yaw,occluders:fading.map(o=>({kind:o.kind,alpha:o.alpha})),shadowMode:!!target,edge:W.PAPER_EDGE,zoom:z,zoomTarget:zGoal,vertices:map[1]}),matrix,viewMatrix:()=>lastCameraMat};
+window.PelaricaPreview={inspect:()=>({x:S.x,z:S.z,items,toolMode,marks:marks.length,skin,bgmLevel,seLevel,denLevel,denView,denWingAlpha,denHiddenProps,denHeight:S.denHeight??null,denStair:S.denStair??-1,denFalling:!!S.denFalling,denZone,denZoom,denCameraMix:denFocus,denReveal,denCameraX,denCameraScale,renderYaw:previousDenCamera?.yaw??yaw,denSliding:!!denSlide,denOpen,musicKey:currentMusicKey(),denFold:denAmount,bonePassageAlpha:bonePassageSides.map(o=>o.alpha),denTransit:denTran?.kind??null,denMonster:denView===2,denWallFolds:denLastFold.slice(),denWestFolds:denWestFold.slice(),cameraX:center.x,gateSlide:gateSlide?.elapsed??null,prairieReveal,inPrairie:prairieShown,hopper:{...hoppers[0],visible:hopperActors[0].visible},enemies:hoppers.map(h=>({id:h.id,x:h.x,z:h.z,state:h.state,respawn:h.respawn,visible:hopperActors[h.id].visible})),hp:heroHp,battle:battle?{phase:battle.phase,t:battle.t,hp:battle.hp,foe:battle.enemy,id:battleTarget.id,first:battle.first,qty:battle.items,command,timed:battle.timed,accepted:battle.queue.filter(s=>s.tap!==null).length,timing:R.counterOnBeat(battle),counterHit:R.counterTarget(battle)?.hit??null,counterReady:R.counterTarget(battle)?.ready??null,counterDeadline:R.counterTarget(battle)?.deadline??null,crouch:battleStage.crouch,glow:battleStage.counterGlow,swing:battleStage.swing,hits:battle.hits,style:battleStage.style,roll:battleStage.roll,positions:{heroX:battleStage.heroX,foeX:battleStage.foeX},wind:battleStage.wind,heroY:battleStage.heroY,bladeExposure:playerSockets?.bladeExposure,lineup:battleStage.entryHero?{hero:battleStage.entryHero,foe:battleStage.entryFoe}:null,cameraScale:battleStage.cameraScale,counterRate:battleStage.counterRate,counterScene:battleStage.counterScene,defeat:battleStage.defeat}:null,child:{...child},npcFace:NPC.face,npcX:NPC.x,npcZ:NPC.z,npcWalking:NPC.walking,walking,swing,actionMode,spoken:dialogueIndex,speaking:!!dialog&&dialogueIndex<dialoguePlan.length,inside,loftInside,loftFloor:S.level??0,loftStairs:!!S.stairs,loftY:loftInside?R.loftY(S,W):null,loftFold,transit:!!transit,open,fold,loftOpen,loftUpperVisible,loftLowerVisible,loftLowerFold,loftUpperFold,loftRoofVisible,loftRoofLift,loftThresholdFloorVisible,doorAlpha,homeContentsVisible:ghostHome.alpha===1,sunBlocked:inside,padAnchor:anchor?{...anchor}:null,shopInside,shopFold,shopOpen,tallInside,tallFloor:tallInside?S.level:null,tallFlight:tallInside?S.flight:null,tallY:tallInside?R.tallY(S,W):null,tallLevel,tallFold,tallOpen,viewMode,tilt,perspective,yaw,occluders:fading.map(o=>({kind:o.kind,alpha:o.alpha})),shadowMode:!!target,edge:W.PAPER_EDGE,zoom:z,zoomTarget:zGoal,vertices:map[1]}),matrix,viewMatrix:()=>lastCameraMat};
 if(boot)await boot.stage(92,'冒険を開いています');
 requestAnimationFrame(frame);
 }
