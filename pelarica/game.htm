@@ -321,7 +321,7 @@
  box-shadow:0 2px #8d6945,0 3px 3px #62452e67,inset 0 0 0 2px #f3d1a66e,inset 0 -2px 0 #a87c4d57;
 }
 
-</style></head><body><main id="scene" data-control-skin="a" data-release="試作 147"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
+</style></head><body><main id="scene" data-control-skin="a" data-release="試作 148"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
 <div id="boot" role="status" aria-live="polite">
  <div class="boot-postcard">
   <svg viewBox="0 0 260 133" class="boot-picture" aria-hidden="true">
@@ -353,7 +353,7 @@
  </section><span class="glass pill bat" id="power" data-charging="false" aria-label="バッテリー"><svg width="31" height="12" viewBox="0 0 31 12" aria-hidden="true"><rect x="1" y="1" width="17" height="10" rx="2" stroke="#f7ebce" fill="none"/><path d="M20 4v4" stroke="#f7ebce"/><rect id="batfill" x="3" y="3" width="0" height="6" rx="1" fill="#c9d9a1"/><path class="charge-icon" d="M27.5 0.8 22.2 7.1h3.6l-1.3 4.2L30.4 4.6h-3.7z" fill="#e8f5ad"/></svg><span id="battery">—</span></span></div>
 <div class="dev-stack left" aria-label="試作情報">
  <button class="glass pill" id="warpRevision" type="button">改修地点付近にワープ</button>
- <span class="glass pill" id="currentVersion">現在 v147</span>
+ <span class="glass pill" id="currentVersion">現在 v148</span>
 </div>
 <div class="dev-stack right" aria-label="ツール">
  <button class="glass pill" id="noteToggle" type="button" aria-controls="noteLayer" aria-pressed="false">メモ</button>
@@ -1270,8 +1270,9 @@ function battleMotion(b){
   h.hop=Math.sin(Math.PI*curve(v,.009,.58))*.115;
   h.roll=-.44*curve(v,.010,.22)*(1-curve(v,.36,.82));
   h.foePose=.69*curve(v,.016,.22)*(1-curve(v,.35,.82));
+  h.foeHitEye=v<.25; // recoil from the parry itself, before any counter
   if(landed){
-   h.foeHitEye=t-landed.hit<.18;
+   h.foeHitEye ||= t-landed.hit<.18;
    const after=v-counterTime(b,landed.hit);
    h.roll-=.20*curve(after,0,.032)*(1-curve(after,.038,.17));
    h.hop+=.08*Math.sin(Math.PI*curve(after,0,.16));
@@ -1353,8 +1354,8 @@ function battleMotion(b){
   const age=t-recoil.at,beat=curve(age,0,.035)*(1-curve(age,.041,.19));
   if(recoil.side==='enemy'){
    h.foeHitEye=age>=0&&age<.18;
-   h.foeX+=(recoil.critical?.164:.108)*beat;
-   h.roll-=(recoil.critical?.139:.086)*beat;
+   h.foeX+=(recoil.parried?.080:recoil.critical?.164:.108)*beat;
+   h.roll-=(recoil.parried?.073:recoil.critical?.139:.086)*beat;
   }else{
    h.heroX-=.079*beat;
    h.crouch+=.085*beat;
@@ -1383,6 +1384,7 @@ function enemyHit(b,guarded=false,lag=0){
  const damage=b.defending?Math.max(0,Math.ceil(strike/2)-(guarded?1:0)):guarded?Math.ceil(strike/2):strike;
  b.hp=Math.max(0,b.hp-damage);
  if(!guarded&&!b.defending)b.recoil={side:'hero',at:b.t};
+ else if(guarded&&b.defending)b.recoil={side:'enemy',at:b.t,parried:true};
  if(guarded&&!b.defending&&b.hp>0){phase(b,'counter');b.t=lag;addCounter(b,0,COUNTER_OPEN);}
  signal(b,guarded||b.defending?'parry':'hurt',{side:'hero',text:'−'+damage});
 }
@@ -5497,7 +5499,7 @@ function denCrown(){
  for(const [i,[a,c,z,h]] of [[l,l+3.8,f-.24,.67],[l+5.2,l+7.15,f-.29,.48],[r-9.0,r-6.3,f-.03,.42],[r-3.4,r-.18,f-.18,.83],[r-4.1,r-.47,b+.43,1.23]].entries())denMasonry(m,a,z,c,z+.071,y+.12,h,910+i,.56);
  return new Float32Array(m.a);
 }
-function denMonster(face=-1,partRanges=null,feral=true,hitEyes=false){
+function denMonster(face=-1,partRanges=null,feral=true,expression='normal'){
  const m=mesh(),M=DEN.monster,Y=denY(2),side=face<0?1:-1;
  const W=p=>[M.x+side*p[0],Y+p[1],M.z+p[2]];
  const part=(kind,pivot)=>{
@@ -5634,12 +5636,16 @@ function denMonster(face=-1,partRanges=null,feral=true,hitEyes=false){
   c(shape(0,0,.221,.177,0),.109,'#947064','#c7a889');
   const blinkFirst=m.a.length;
   const line=(p)=>p.map(([a,b,h])=>[x+a*size,y+b*size,z+h*which]);
-  if(hitEyes){
+  if(expression!=='normal'){
    c(shape(-.02,-.012,.171,.123,.034),.032,'#d0ab80','#ba9477');
-   for(const stroke of [
+   const strokes=expression==='knockout'?[
     [[-.155,.071,.119],[-.122,.100,.119],[.102,-.081,.119],[.069,-.111,.119]],
     [[-.149,-.071,.123],[-.118,-.101,.123],[.100,.078,.123],[.069,.109,.123]]
-   ])c(line(stroke),.010,'#4b3239','#99674d',.82);
+   ]:[
+    [[.123,.087,.119],[.098,.114,.119],[-.159,.010,.119],[-.144,-.022,.119]],
+    [[-.159,.010,.123],[-.144,.042,.123],[.111,-.074,.123],[.090,-.105,.123]]
+   ];
+   for(const stroke of strokes)c(line(stroke),.010,'#4b3239','#99674d',.82);
   }else{
   c(shape(-.015,-.012,.178,feral?.099:.129,.027),.032,'#4e3a40','#926d64');
   c(shape(-.034,-.003,.133,feral?.052:.081,.048),.021,feral?'#c89967':'#e2bd92','#a98167');
@@ -5667,8 +5673,8 @@ function denMonster(face=-1,partRanges=null,feral=true,hitEyes=false){
  if(Array.isArray(partRanges))for(let i=0;i<partRanges.length;i++)partRanges[i].count=(partRanges[i+1]?.first??out.length)-partRanges[i].first;
  return out;
 }
-function denMonsterParts(face=-1,feral=true,hitEyes=false){
- const spans=[],body=denMonster(face,spans,feral,hitEyes);
+function denMonsterParts(face=-1,feral=true,expression='normal'){
+ const spans=[],body=denMonster(face,spans,feral,expression);
  // Keep each part replaceable, with its own pivot. The fixed field model
  // is still submitted as one batch so this costs no extra draw calls.
  return Object.fromEntries(spans.map(({kind,pivot,first,count,eyes})=>{
@@ -6412,9 +6418,14 @@ function hopperPaper(stretch=0,heading=0,roll=0,knocked=false,fall=0,sideHint=nu
   cut([[.234,.702],[.245,.903],[.381,1.004],[.522,.956],[.575,.811],[.509,.687],[.349,.654]],'#656446','#4f5140','#9f9664',.171,.145);
   disc(.429,.831,.139,.143,'#d7a965','#976346','#b77e53',.18,.166);
   disc(.435,.837,.112,.118,'#f1d878','#c6ac66',fiber,.191,.177);
-  if(knocked||hitEyes){
+  if(knocked){
    cut([[.357,.899],[.382,.917],[.510,.782],[.487,.762]],'#493633','#493633',fiber,.211,.199);
    cut([[.363,.777],[.386,.759],[.509,.896],[.485,.914]],'#493633','#493633',fiber,.217,.204);
+  }else if(hitEyes){
+   // The closed wink follows the mirrored body, unlike the knockout crosses.
+   const ink='#493633';
+   cut([[.345,.899],[.367,.921],[.521,.850],[.506,.824]],ink,ink,fiber,.212,.200);
+   cut([[.521,.850],[.505,.879],[.348,.775],[.371,.750]],ink,ink,fiber,.215,.203);
   }else{
   disc(.466,.838,.057,.082,'#513a36','#413432','#79594b',.201,.189);
   cut([[.451,.771],[.474,.780],[.501,.863],[.490,.899],[.471,.864]],'#382d2b','#382d2b','#83624b',.207,.200);
@@ -7224,7 +7235,7 @@ function placeCoinPickup(matrix,p){
  coinPickup.style.opacity=Math.min(1,coinNoticeAge/.18);
 }
 function showHopper(a,x,y,z,ground,direction,phase,roll=0,down=false,fall=0,alpha=1,side=null,sway=0,hitEyes=false){
- Object.assign(a,{x,y,z,ground,alpha,down,fall,hitEyes:hitEyes||down});
+ Object.assign(a,{x,y,z,ground,alpha,down,fall,hitEyes:!down&&hitEyes,eyePose:down?'cross':hitEyes?'squeeze':'normal'});
  const dir=Math.round(direction*42),bent=Math.round(R.clamp(phase,0,1)*30),lean=Math.round(roll*45),key=[dir,bent,lean,down,fall,side,sway,hitEyes].join(':');
  if(key!==a.key){
   const v=Rig.hopperPaper(bent/30,dir/42,lean/45,down,fall,side,sway,hitEyes);
@@ -7266,12 +7277,12 @@ function updatePrairieEnemy(dt){
 }
 // Reuse the exact paper parts of the field symbol, animated around their own
 // pivots. One dynamic batch; no extra overlapping layers or image cutouts.
-const bossParts=[[true,false],[false,false],[true,true]].map(([feral,hitEyes])=>Object.entries(W.denMonsterParts(-1,feral,hitEyes)));
-function poseDenBoss(out,gentle=false,roll=0,gait=null,wind=0,strike=0,fall=0,sway=0,idle=null,hitEyes=false){
+const bossParts=[[true,'normal'],[false,'normal'],[true,'squeeze'],[true,'knockout']].map(([feral,expression])=>Object.entries(W.denMonsterParts(-1,feral,expression)));
+function poseDenBoss(out,gentle=false,roll=0,gait=null,wind=0,strike=0,fall=0,sway=0,idle=null,eyePose=+gentle){
  let cursor=0;
  const theta=-fall*1.54+sway, ct=Math.cos(theta),st=Math.sin(theta);
  const swing=gait===null?0:Math.sin(gait), bob=.044*Math.abs(swing);
- for(const [kind,{data,pivot,eyes}] of bossParts[hitEyes?2:+gentle]){
+ for(const [kind,{data,pivot,eyes}] of bossParts[eyePose]){
   const foot=kind==='nearLeg'?(idle?.near??0):kind==='farLeg'?(idle?.far??0):0;
   const breathing=kind.endsWith('Leg')?0:.019*(idle?.breath??0);
   const angle=kind==='nearArm'?-.12*swing-.57*wind+.87*strike+(idle?.nearArm??0):kind==='farArm'?.12*swing-.19*wind+.30*strike+(idle?.farArm??0):
@@ -7294,12 +7305,12 @@ function poseDenBoss(out,gentle=false,roll=0,gait=null,wind=0,strike=0,fall=0,sw
  }
  return out;
 }
-const bossMesh=(gentle,hitEyes=false)=>new Float32Array(bossParts[hitEyes?2:+gentle].reduce((n,[,{data}])=>n+data.length,0));
-const fallenBossModel=buffer(poseDenBoss(bossMesh(true),true,0,null,0,0,1));
-const bossWork=[bossMesh(false),bossMesh(true),bossMesh(false,true)];
+const bossMesh=eyePose=>new Float32Array(bossParts[eyePose].reduce((n,[,{data}])=>n+data.length,0));
+const fallenBossModel=buffer(poseDenBoss(bossMesh(1),true,0,null,0,0,1));
+const bossWork=[0,1,2,3].map(bossMesh);
 const bossActor={buffer:buffer(poseDenBoss(bossWork[0])),key:'',visible:false,alpha:1};
 const bossTalk=Talk.denWatcher({x:denBoss.x-.86,y:W.denY(2)+3.52,z:denBoss.z,r:2.64});
-const bossIdle={work:bossMesh(false),phase:0,active:false,time:0,pose:null};
+const bossIdle={work:bossMesh(0),phase:0,active:false,time:0,pose:null};
 bossIdle.buffer=buffer(poseDenBoss(bossIdle.work));
 function updateBossIdle(dt){
  bossIdle.active=!battle&&!denBossDefeated&&denView===2&&Math.hypot(S.x-denBoss.x,S.z-denBoss.z)<15;
@@ -7321,12 +7332,13 @@ function updateDenBoss(){
  const strike=enemy?smoothStep(t,p.spring,p.hit)*(1-smoothStep(t,p.hit,p.back)):0;
  const gait=entryFoe?.gait??(enemy&&t>p.go&&t<p.arrive?(t-p.go)/(p.arrive-p.go)*Math.PI*4:null);
  const dip=enemy?(wind||0):0,fall=down?(defeat?.fall??0):0,sway=down?(defeat?.sway??0):0,lean=-(roll||0)*.7;
- const gentle=down&&fall>=.995,hitEyes=!down&&battleStage.foeHitEye,work=bossWork[hitEyes?2:+gentle];
- a.gentle=gentle;a.hitEyes=!!hitEyes;
+ const gentle=down&&fall>=.995;
+ const eyePose=down?(gentle?1:3):battleStage.foeHitEye?2:0,work=bossWork[eyePose];
+ a.eyePose=['feral','gentle','squeeze','cross'][eyePose];
  const idle=battleStage.foeIdle;
- const key=[gentle,hitEyes,lean,gait,dip,strike,fall,sway,idle?.breath,idle?.blink,idle?.nearArm,idle?.farArm].map(v=>typeof v==='number'?Math.round(v*180):v).join(':');
+ const key=[eyePose,lean,gait,dip,strike,fall,sway,idle?.breath,idle?.blink,idle?.nearArm,idle?.farArm].map(v=>typeof v==='number'?Math.round(v*180):v).join(':');
  if(key!==a.key){
-  poseDenBoss(work,gentle,lean,gait,dip,strike,fall,sway,idle,hitEyes);
+  poseDenBoss(work,gentle,lean,gait,dip,strike,fall,sway,idle,eyePose);
   gl.bindBuffer(gl.ARRAY_BUFFER,a.buffer[0]);gl.bufferData(gl.ARRAY_BUFFER,work,gl.DYNAMIC_DRAW);a.buffer[1]=work.length/7;a.key=key;
  }
  const progress=entryFoe?.progress??q;
@@ -9097,7 +9109,7 @@ if(navigator.getBattery)navigator.getBattery().then(b=>{
 }).catch(()=>{});
 resumeProgress();captureProgress();
 const stageCarryInspect=()=>battleStage?.carry??fieldCarry;
-window.PelaricaPreview={inspect:()=>({x:S.x,z:S.z,items:pack.length,pack:[...pack],coins,exp:R.expProgress(totalExp),totalExp,coinDrops:coinDrops.map(c=>({...c,...{position:R.coinDropPose(c,W)}})),coinNoticeCount,respawnReveal,trade:dialog?.sale??null,buyChoice,reward,bagTab,bagCursor,bagPage:bagPage+1,clerk:{x:clerk.x,z:clerk.z,face:clerk.face},omamori:R.charmSummary(charmPack),charms:charmPack.map(row=>({...row})),shopSold:[...shopSold],shopStockKey,toolMode,marks:marks.length,skin,bgmLevel,seLevel,denLevel,denView,denWingAlpha,denHiddenProps,denHeight:S.denHeight??null,denStair:S.denStair??-1,denFalling:!!S.denFalling,denZone,denZoom,denCameraMix:denFocus,denReveal,denCameraX,denCameraScale,renderYaw:previousDenCamera?.yaw??yaw,denSliding:!!denSlide,denOpen,musicKey:currentMusicKey(),denFold:denAmount,bonePassageAlpha:bonePassageSides.map(o=>o.alpha),denTransit:denTran?.kind??null,denMonster:denView===2,denBossDefeated,bossFoeVisible:bossActor.visible,bossIdle:bossIdle.active?bossIdle.pose:null,bossEyes:bossActor.visible&&bossActor.hitEyes?'cross':(bossActor.visible?bossActor.gentle:denBossDefeated)?'gentle':'feral',fieldImpact:fieldImpact?{id:fieldImpact.foe.id,t:fieldImpact.t}:null,denWallFolds:denLastFold.slice(),denWestFolds:denWestFold.slice(),cameraX:center.x,gateSlide:gateSlide?.elapsed??null,prairieReveal,inPrairie:prairieShown,hopper:{...hoppers[0],visible:hopperActors[0].visible},enemies:hoppers.map(h=>({id:h.id,x:h.x,z:h.z,state:h.state,respawn:h.respawn,visible:hopperActors[h.id].visible,hitEyes:!!hopperActors[h.id].hitEyes,visualX:hopperActors[h.id].x})),hp:heroHp,mp:heroMp,attack:R.PLAYER_ATTACK,battle:battle?{phase:battle.phase,t:battle.t,hp:battle.hp,mp:battle.mp,foe:battle.enemy,id:battleTarget.id,boss:battle.boss,maxEnemy:battle.maxEnemy,first:battle.first,qty:battle.items,command,menuScreen:battleChoiceScreen,menuPage:battleChoicePage+1,foeHitEye:!!battleStage.foeHitEye,idle:battleStage.idle,defending:battle.defending,chainStrike:battle.chainStrike,timed:battle.timed,accepted:battle.queue.filter(s=>s.tap!==null).length,timing:R.counterOnBeat(battle),counterHit:R.counterTarget(battle)?.hit??null,counterReady:R.counterTarget(battle)?.ready??null,counterDeadline:R.counterTarget(battle)?.deadline??null,crouch:battleStage.crouch,glow:battleStage.counterGlow,swing:battleStage.swing,hits:battle.hits,style:battleStage.style,roll:battleStage.roll,positions:{heroX:battleStage.heroX,foeX:battleStage.foeX},wind:battleStage.wind,heroY:battleStage.heroY,bladeExposure:playerSockets?.bladeExposure,lineup:battleStage.entryHero?{hero:battleStage.entryHero,foe:battleStage.entryFoe}:null,cameraScale:battleStage.cameraScale,counterRate:battleStage.counterRate,counterScene:battleStage.counterScene,defeat:battleStage.defeat}:null,child:{...child},npcFace:NPC.face,npcX:NPC.x,npcZ:NPC.z,npcWalking:NPC.walking,walking,swing,gearCarry:stageCarryInspect(),gearQueued:queuedSwing,actionMode,spoken:dialogueIndex,speaking:!!dialog&&dialogueIndex<dialoguePlan.length,inside,loftInside,loftFloor:S.level??0,loftStairs:!!S.stairs,loftY:loftInside?R.loftY(S,W):null,loftFold,transit:!!transit,open,fold,loftOpen,loftUpperVisible,loftLowerVisible,loftLowerFold,loftUpperFold,loftRoofVisible,loftRoofLift,loftThresholdFloorVisible,doorAlpha,homeContentsVisible:ghostHome.alpha===1,sunBlocked:inside,padAnchor:anchor?{...anchor}:null,shopInside,shopFold,shopOpen,tallInside,tallFloor:tallInside?S.level:null,tallFlight:tallInside?S.flight:null,tallY:tallInside?R.tallY(S,W):null,tallLevel,tallFold,tallOpen,viewMode,tilt,perspective,yaw,occluders:fading.map(o=>({kind:o.kind,alpha:o.alpha})),shadowMode:!!target,edge:W.PAPER_EDGE,zoom:z,zoomTarget:zGoal,vertices:map[1]}),matrix,viewMatrix:()=>lastCameraMat};
+window.PelaricaPreview={inspect:()=>({x:S.x,z:S.z,items:pack.length,pack:[...pack],coins,exp:R.expProgress(totalExp),totalExp,coinDrops:coinDrops.map(c=>({...c,...{position:R.coinDropPose(c,W)}})),coinNoticeCount,respawnReveal,trade:dialog?.sale??null,buyChoice,reward,bagTab,bagCursor,bagPage:bagPage+1,clerk:{x:clerk.x,z:clerk.z,face:clerk.face},omamori:R.charmSummary(charmPack),charms:charmPack.map(row=>({...row})),shopSold:[...shopSold],shopStockKey,toolMode,marks:marks.length,skin,bgmLevel,seLevel,denLevel,denView,denWingAlpha,denHiddenProps,denHeight:S.denHeight??null,denStair:S.denStair??-1,denFalling:!!S.denFalling,denZone,denZoom,denCameraMix:denFocus,denReveal,denCameraX,denCameraScale,renderYaw:previousDenCamera?.yaw??yaw,denSliding:!!denSlide,denOpen,musicKey:currentMusicKey(),denFold:denAmount,bonePassageAlpha:bonePassageSides.map(o=>o.alpha),denTransit:denTran?.kind??null,denMonster:denView===2,denBossDefeated,bossFoeVisible:bossActor.visible,bossIdle:bossIdle.active?bossIdle.pose:null,bossEyes:bossActor.visible?bossActor.eyePose:denBossDefeated?'gentle':'feral',fieldImpact:fieldImpact?{id:fieldImpact.foe.id,t:fieldImpact.t}:null,denWallFolds:denLastFold.slice(),denWestFolds:denWestFold.slice(),cameraX:center.x,gateSlide:gateSlide?.elapsed??null,prairieReveal,inPrairie:prairieShown,hopper:{...hoppers[0],visible:hopperActors[0].visible},enemies:hoppers.map(h=>({id:h.id,x:h.x,z:h.z,state:h.state,respawn:h.respawn,visible:hopperActors[h.id].visible,hitEyes:!!hopperActors[h.id].hitEyes,eyePose:hopperActors[h.id].eyePose??'normal',visualX:hopperActors[h.id].x})),hp:heroHp,mp:heroMp,attack:R.PLAYER_ATTACK,battle:battle?{phase:battle.phase,t:battle.t,hp:battle.hp,mp:battle.mp,foe:battle.enemy,id:battleTarget.id,boss:battle.boss,maxEnemy:battle.maxEnemy,first:battle.first,qty:battle.items,command,menuScreen:battleChoiceScreen,menuPage:battleChoicePage+1,foeHitEye:!!battleStage.foeHitEye,idle:battleStage.idle,defending:battle.defending,chainStrike:battle.chainStrike,timed:battle.timed,accepted:battle.queue.filter(s=>s.tap!==null).length,timing:R.counterOnBeat(battle),counterHit:R.counterTarget(battle)?.hit??null,counterReady:R.counterTarget(battle)?.ready??null,counterDeadline:R.counterTarget(battle)?.deadline??null,crouch:battleStage.crouch,glow:battleStage.counterGlow,swing:battleStage.swing,hits:battle.hits,style:battleStage.style,roll:battleStage.roll,positions:{heroX:battleStage.heroX,foeX:battleStage.foeX},wind:battleStage.wind,heroY:battleStage.heroY,bladeExposure:playerSockets?.bladeExposure,lineup:battleStage.entryHero?{hero:battleStage.entryHero,foe:battleStage.entryFoe}:null,cameraScale:battleStage.cameraScale,counterRate:battleStage.counterRate,counterScene:battleStage.counterScene,defeat:battleStage.defeat}:null,child:{...child},npcFace:NPC.face,npcX:NPC.x,npcZ:NPC.z,npcWalking:NPC.walking,walking,swing,gearCarry:stageCarryInspect(),gearQueued:queuedSwing,actionMode,spoken:dialogueIndex,speaking:!!dialog&&dialogueIndex<dialoguePlan.length,inside,loftInside,loftFloor:S.level??0,loftStairs:!!S.stairs,loftY:loftInside?R.loftY(S,W):null,loftFold,transit:!!transit,open,fold,loftOpen,loftUpperVisible,loftLowerVisible,loftLowerFold,loftUpperFold,loftRoofVisible,loftRoofLift,loftThresholdFloorVisible,doorAlpha,homeContentsVisible:ghostHome.alpha===1,sunBlocked:inside,padAnchor:anchor?{...anchor}:null,shopInside,shopFold,shopOpen,tallInside,tallFloor:tallInside?S.level:null,tallFlight:tallInside?S.flight:null,tallY:tallInside?R.tallY(S,W):null,tallLevel,tallFold,tallOpen,viewMode,tilt,perspective,yaw,occluders:fading.map(o=>({kind:o.kind,alpha:o.alpha})),shadowMode:!!target,edge:W.PAPER_EDGE,zoom:z,zoomTarget:zGoal,vertices:map[1]}),matrix,viewMatrix:()=>lastCameraMat};
 if(boot)await boot.stage(92,'冒険を開いています');
 requestAnimationFrame(frame);
 }
