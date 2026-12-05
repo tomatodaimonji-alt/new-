@@ -150,7 +150,7 @@
 </section>
 <div id="battleWipe" aria-hidden="true" hidden><i id="battleSheet0"></i><i id="battleSheet1"></i><i id="battleSheet2"></i></div>
 
-<div class="control"><span id="dist">25 m</span><div class="glass panel"><h1>ペラリカ</h1><small>和紙の世界 · 試作 70</small><span id="where">旅人 / 和紙のとおり</span></div></div>
+<div class="control"><span id="dist">25 m</span><div class="glass panel"><h1>ペラリカ</h1><small>和紙の世界 · 試作 71</small><span id="where">旅人 / 和紙のとおり</span></div></div>
 <p id="problem" hidden>この端末では3D描画を開始できなかったよ。Android System WebViewを更新して、アプリを開き直してね。</p>
 </main><script>(function(g){
 const J=22,K=31,MAX=95.50,MIN=-15.32;
@@ -563,8 +563,12 @@ function encounter(es,p,w,first,aim){
 // Small integer combat. Inputs are optional bonuses; each phase resolves once.
 const BATTLE_HP=12,BATTLE_ENEMY_HP=5,ENEMY_STRIKE_DAMAGE=2;
 const BATTLE_HALF=1.76, STRIKE_GAP=.83, SWORD_GAP=2.14, SHIELD_GAP=1.29;
-const COUNTER_WINDOW=2, COUNTER_MAX=3;
-const COUNTER_STROKES=[{dur:.36,hit:.17},{dur:.36,hit:.18},{dur:.45,hit:.24}];
+const COUNTER_WINDOW=2, COUNTER_MAX=3, COUNTER_SLOW=.24, COUNTER_BEAT=.18;
+const COUNTER_STROKES=[
+ {dash:.17,swing:.30,contact:.25,gap:1.69},
+ {dash:.13,swing:.29,contact:.45,gap:1.75},
+ {dash:.16,swing:.31,contact:.52,gap:1.76}
+];
 const curve=(v,a,z)=>{const u=clamp((v-a)/(z-a),0,1);return u*u*(3-2*u);};
 const SWORD_SWEEP=.34, SWORD_CONTACT_POSE=.44;
 const bladeContact=start=>start+SWORD_SWEEP*SWORD_CONTACT_POSE;
@@ -582,8 +586,37 @@ function onBeat(phase,t){
  const k=battlePeak(phase),w=battleWindow(phase);
  return k>0&&t>=k-w.before-1e-8&&t<=k+w.after+1e-8;
 }
+function lastCounter(b,t,at='start'){
+ for(let i=b.queue.length-1;i>=0;i--){
+  const s=b.queue[i];if(!s.cancelled&&s[at]<=t)return s;
+ }
+ return null;
+}
 function counterEnd(b){
- return Math.max(COUNTER_WINDOW+.22,(b.queue?.[b.queue.length-1]?.end??0)+.23);
+ const last=lastCounter(b,Infinity);
+ return Math.max(COUNTER_WINDOW+.22,(last?.hit??0)+.41);
+}
+function counterTime(b,t=b.t){
+ // The two-second input window uses real time. Only the scene clock changes rate.
+ let live=0;
+ for(const s of b.queue)if(!s.cancelled)live+=Math.max(0,Math.min(t,s.hit)-s.start);
+ return t*COUNTER_SLOW+(1-COUNTER_SLOW)*live;
+}
+function counterFoe(b,v,t){
+ const shove=curve(v,.008,.275)*.64+curve(v,.10,.76)*.36;
+ const follow=b.queue.reduce((sum,s)=>{
+  if(s.cancelled||s.hit>t)return sum;
+  return sum+.09*curve(v,counterTime(b,s.hit),counterTime(b,s.hit)+.085);
+ },0);
+ return Math.min(BATTLE_HALF+.22,(-BATTLE_HALF+SHIELD_GAP)+(2*BATTLE_HALF-SHIELD_GAP)*shove+follow);
+}
+function counterStrikeX(b,s){
+ const v=counterTime(b,s.hit);
+ return Math.max(-BATTLE_HALF,counterFoe(b,v,s.hit)-s.gap);
+}
+function counterResetX(b,s,v){
+ const hit=counterTime(b,s.hit);
+ return Math.max(-BATTLE_HALF,counterStrikeX(b,s)-.28*curve(v,hit,hit+.052)-.22*curve(v,hit+.055,hit+.22));
 }
 function canCounter(b){
  return b.phase==='counter'&&b.t<COUNTER_WINDOW&&b.queue.length<COUNTER_MAX&&b.enemy>0;
@@ -592,26 +625,57 @@ function battleMotion(b){
  const p=BATTLE_PATH[b.phase],t=b.t;
  const h={heroX:-BATTLE_HALF,heroY:0,heroZ:0,foeX:BATTLE_HALF,hop:0,foePose:0,roll:0,swing:0,style:0,guard:0,deflect:0,wind:0,stride:null,step:-1};
  if(b.phase==='counter'){
-  const last=b.queue[b.queue.length-1],live=b.queue.find(s=>t>=s.start&&t<s.end);
-  const retreat=curve(t,counterEnd(b)-.23,counterEnd(b));
-  // Immediate light knock-back, then the body and ears unwind in slow motion.
-  const drift=curve(t,.035,.50)*.59+curve(t,.18,COUNTER_WINDOW)*.41;
-  h.foeX=(-BATTLE_HALF+SHIELD_GAP)+(2*BATTLE_HALF-SHIELD_GAP)*drift;
-  h.hop=Math.sin(Math.PI*curve(t,.025,1.95))*.22;
-  h.roll=-.62*curve(t,.018,.37)*(1-curve(t,.64,COUNTER_WINDOW));
-  h.foePose=.72*curve(t,.035,.48)*(1-curve(t,.63,COUNTER_WINDOW));
-  h.guard=1-curve(t,.045,.29);h.deflect=Math.sin(Math.PI*curve(t,0,.19))*.58+(1-curve(t,.035,.13))*.28;
-  if(b.queue.length){
-   const ready=curve(t,.16,b.queue[0].start+.10)*(1-retreat);
-   const close=Math.max(-BATTLE_HALF,h.foeX-2.10);
-   const lunge=live?Math.sin(Math.PI*curve(t,live.start,live.end))*(live.index===2?.19:.10):0;
-   h.heroX+=(close+BATTLE_HALF+lunge)*ready;
-   if(live){
-    h.style=live.index+1;h.swing=clamp((t-live.start)/(live.end-live.start),0,1);
-    h.heroZ=(live.index===1?-.10:.08)*Math.sin(Math.PI*h.swing);
-    if(live.index===2)h.heroY=.14*Math.sin(Math.PI*h.swing);
-   }else if(t<last.start||retreat>0)h.stride=Math.PI*3*(t<last.start?ready:retreat);
+  const active=lastCounter(b,t),landed=lastCounter(b,t,'hit');
+  const v=counterTime(b),live=active&&t<active.hit;
+  const retreat=curve(t,counterEnd(b)-.26,counterEnd(b));
+  h.counterRate=live?1:COUNTER_SLOW;
+  h.counterScene=v;
+  h.foeX=counterFoe(b,v,t);
+  h.hop=Math.sin(Math.PI*curve(v,.009,.78))*.19;
+  h.roll=-.62*curve(v,.010,.22)*(1-curve(v,.36,.82));
+  h.foePose=.69*curve(v,.016,.22)*(1-curve(v,.35,.82));
+  if(landed){
+   const after=v-counterTime(b,landed.hit);
+   h.roll-=.20*curve(after,0,.032)*(1-curve(after,.038,.17));
+   h.hop+=.08*Math.sin(Math.PI*curve(after,0,.16));
   }
+  h.guard=(1-curve(v,.020,.115))*(1-retreat);h.deflect=(Math.sin(Math.PI*curve(v,0,.11))*.58+(1-curve(v,.020,.08))*.28)*(1-retreat);
+  if(active){
+   const prev=active.index?b.queue[active.index-1]:null;
+   const startPose=prev?counterResetX(b,prev,counterTime(b,active.start)):-BATTLE_HALF;
+   const elapsed=t-active.start,stroke=COUNTER_STROKES[active.index];
+   if(live){
+    const ready=curve(elapsed,0,stroke.dash),closing=curve(elapsed,stroke.dash*.65,active.hit-active.start);
+    const target=counterStrikeX(b,active),near=Math.max(startPose,target-.13);
+    h.heroX=startPose+(near-startPose)*ready+(target-near)*closing;
+    if(elapsed<stroke.dash){
+     h.stride=ready*Math.PI*(active.index?3:4);h.step=active.index*8+Math.floor(ready*(active.index?3:4));
+     // Finish the last swing smoothly as a buffered follow-up steps in.
+     if(prev&&elapsed<.075){
+      const old=COUNTER_STROKES[prev.index];
+      const after=counterTime(b,active.start)-counterTime(b,prev.hit);
+      const oldProgress=old.contact+(1-old.contact)*clamp(after/.088,0,1);
+      h.swing=oldProgress+(1-oldProgress)*curve(elapsed,0,.075);
+      h.style=h.swing<1?prev.index+1:0;
+     }
+    }else{
+     h.style=active.index+1;h.swing=clamp((elapsed-stroke.dash)/stroke.swing,0,stroke.contact);
+    }
+    h.guard*=1-curve(elapsed,0,.09);
+    h.wind=.45*curve(elapsed,0,stroke.dash*.85)*(1-curve(elapsed,stroke.dash,active.hit-active.start));
+   }else{
+    const after=v-counterTime(b,active.hit);
+    h.heroX=counterResetX(b,active,v);
+    h.style=active.index+1;h.swing=stroke.contact+(1-stroke.contact)*clamp(after/.088,0,1);
+    if(h.swing>=1){h.swing=0;h.style=0;}
+   }
+   if(h.style){
+    h.heroZ=(h.style===2?-.10:.08)*Math.sin(Math.PI*h.swing);
+    if(h.style===3)h.heroY=.11*Math.sin(Math.PI*h.swing);
+   }
+  }
+  h.heroX+=(-BATTLE_HALF-h.heroX)*retreat;h.foeX+=(BATTLE_HALF-h.foeX)*retreat;
+  h.heroZ*=1-retreat;h.heroY*=1-retreat;h.hop*=1-retreat;h.roll*=1-retreat;h.foePose*=1-retreat;
   return h;
  }
  if(!p)return h;
@@ -681,8 +745,9 @@ function battleInput(b,input){
  }
  if(canCounter(b)){
   const index=b.queue.length,stroke=COUNTER_STROKES[index],last=b.queue[b.queue.length-1];
-  const start=Math.max(.23,b.t,last?last.end+.035:0);
-  b.queue.push({index,start,end:start+stroke.dur,hit:start+stroke.hit,landed:false});
+  const start=Math.max(b.t,last?last.hit+COUNTER_BEAT:0);
+  const hit=start+stroke.dash+stroke.swing*stroke.contact;
+  b.queue.push({index,start,hit,gap:stroke.gap,landed:false,cancelled:false});
   return true;
  }
  return false;
@@ -701,10 +766,11 @@ function battleTick(b,dt){
   if(b.t>=at&&b.timed&&!b.resolved){enemyHit(b,true,b.t-at);if(b.phase==='counter')return b;}
   if(!b.resolved&&b.t>at+battleWindow(name).after+1e-8)enemyHit(b);
  }else if(name==='counter'){
-  for(const hit of b.queue)if(!hit.landed&&b.t>=hit.hit){
-   hit.landed=true;b.hits++;
-   const damage=Math.min(1,b.enemy);b.enemy-=damage;
-   signal(b,'counter'+(hit.index+1),damage?{side:'enemy',text:'−'+damage}:null);
+  for(const hit of b.queue)if(!hit.landed&&!hit.cancelled&&b.t>=hit.hit){
+   if(!b.enemy){hit.cancelled=true;continue;}
+   hit.landed=true;b.hits++;b.enemy--;
+   signal(b,'counter'+(hit.index+1),{side:'enemy',text:'−1'});
+   if(!b.enemy)for(const later of b.queue)if(!later.landed)later.cancelled=true;
   }
   if(b.t>=counterEnd(b)){phase(b,b.enemy?'menu':'win');if(!b.enemy)signal(b,'win');}
   return b;
@@ -722,7 +788,7 @@ function battleTick(b,dt){
  else if(name==='win'||name==='lose'||name==='escape'){b.outcome=name;}
  return b;
 }
-const R={cameraX,inPrairie,makeHopper,hopperSight,updateHopper,tickHopperSpawn,downHopper,encounter,startBattle,battleInput,battleTick,battleMotion,battlePeak,battleWindow,onBeat,canCounter,COUNTER_WINDOW,COUNTER_MAX,BATTLE_PATH,BATTLE_HALF,BATTLE_WINDOW,BATTLE_HP,BATTLE_ENEMY_HP,BATTLE_DUR,HOPPER_RESPAWN,shopDoorIntent,shopTraverse,surfGain,autoExit,speed,stepBeat,farEdge,autoEnter,HOME_TIME,homeCue,homeTraverse,insideWalk,loftWalk,loftY,tallWalk,tallY,npcPatrol,NPC_LOOP,childPatrol,CHILD_LOOP,shelter,covers,fadeOccluders,direction,pad,walk,floor,clamp,point,turn,step,zoom:(a,b)=>clamp(a*b,.62,1.7),J,K,MIN,MAX};
+const R={cameraX,inPrairie,makeHopper,hopperSight,updateHopper,tickHopperSpawn,downHopper,encounter,startBattle,battleInput,battleTick,battleMotion,battlePeak,battleWindow,onBeat,canCounter,COUNTER_WINDOW,COUNTER_MAX,COUNTER_SLOW,COUNTER_BEAT,BATTLE_PATH,BATTLE_HALF,BATTLE_WINDOW,BATTLE_HP,BATTLE_ENEMY_HP,BATTLE_DUR,HOPPER_RESPAWN,shopDoorIntent,shopTraverse,surfGain,autoExit,speed,stepBeat,farEdge,autoEnter,HOME_TIME,homeCue,homeTraverse,insideWalk,loftWalk,loftY,tallWalk,tallY,npcPatrol,NPC_LOOP,childPatrol,CHILD_LOOP,shelter,covers,fadeOccluders,direction,pad,walk,floor,clamp,point,turn,step,zoom:(a,b)=>clamp(a*b,.62,1.7),J,K,MIN,MAX};
 if(typeof module!=='undefined')module.exports=R;else g.PelRoute=R;
 })(globalThis);
 </script><script>(function(root){
@@ -4674,7 +4740,7 @@ function matrix(aimX,aimY,aimZ,t,yaw,scale,aspect,p=0){
 function update(dt){
  battleGrace=Math.max(0,battleGrace-dt);
  const battleWas=!!battle;if(battle)battleFrame(dt);
- shadowAge+=dt;flowPhase=(flowPhase+dt*.65*(battle?.phase==='counter'&&battle.t<R.COUNTER_WINDOW?.25:1))%(2*Math.PI);
+ shadowAge+=dt;flowPhase=(flowPhase+dt*.65*(battle?.phase==='counter'?(battleStage?.counterRate??R.COUNTER_SLOW):1))%(2*Math.PI);
  const oldSwing=swing;
  swing=Math.max(0,swing-dt);
  const contact=oldSwing>Rig.DURATION*.62&&swing<=Rig.DURATION*.62;
@@ -5018,7 +5084,7 @@ if(navigator.getBattery)navigator.getBattery().then(b=>{
  };
  sync();b.addEventListener('levelchange',sync);b.addEventListener('chargingchange',sync);
 }).catch(()=>{});
-window.PelaricaPreview={inspect:()=>({x:S.x,z:S.z,cameraX:center.x,inPrairie:prairieShown,hopper:{...hoppers[0],visible:hopperActors[0].visible},enemies:hoppers.map(h=>({id:h.id,x:h.x,z:h.z,state:h.state,respawn:h.respawn,visible:hopperActors[h.id].visible})),hp:heroHp,battle:battle?{phase:battle.phase,t:battle.t,hp:battle.hp,foe:battle.enemy,id:battleTarget.id,first:battle.first,qty:battle.items,command,timed:battle.timed,accepted:battle.queue.length,hits:battle.hits,style:battleStage.style,roll:battleStage.roll,positions:{heroX:battleStage.heroX,foeX:battleStage.foeX},wind:battleStage.wind,cameraScale:battleStage.cameraScale}:null,child:{...child},npcFace:NPC.face,npcX:NPC.x,npcZ:NPC.z,npcWalking:NPC.walking,walking,swing,actionMode,spoken:dialogueIndex,speaking:!!dialog&&dialogueIndex<dialoguePlan.length,inside,loftInside,loftFloor:S.level??0,loftStairs:!!S.stairs,loftY:loftInside?R.loftY(S,W):null,loftFold,transit:!!transit,open,fold,loftOpen,loftUpperVisible,loftLowerVisible,loftLowerFold,loftUpperFold,loftRoofVisible,loftRoofLift,loftThresholdFloorVisible,doorAlpha,homeContentsVisible:ghostHome.alpha===1,sunBlocked:inside,padAnchor:anchor?{...anchor}:null,shopInside,shopFold,shopOpen,tallInside,tallFloor:tallInside?S.level:null,tallFlight:tallInside?S.flight:null,tallY:tallInside?R.tallY(S,W):null,tallLevel,tallFold,tallOpen,viewMode,tilt,perspective,yaw,occluders:fading.map(o=>({kind:o.kind,alpha:o.alpha})),shadowMode:!!target,edge:W.PAPER_EDGE,zoom:z,zoomTarget:zGoal,vertices:map[1]}),matrix};
+window.PelaricaPreview={inspect:()=>({x:S.x,z:S.z,cameraX:center.x,inPrairie:prairieShown,hopper:{...hoppers[0],visible:hopperActors[0].visible},enemies:hoppers.map(h=>({id:h.id,x:h.x,z:h.z,state:h.state,respawn:h.respawn,visible:hopperActors[h.id].visible})),hp:heroHp,battle:battle?{phase:battle.phase,t:battle.t,hp:battle.hp,foe:battle.enemy,id:battleTarget.id,first:battle.first,qty:battle.items,command,timed:battle.timed,accepted:battle.queue.length,hits:battle.hits,style:battleStage.style,roll:battleStage.roll,positions:{heroX:battleStage.heroX,foeX:battleStage.foeX},wind:battleStage.wind,cameraScale:battleStage.cameraScale,counterRate:battleStage.counterRate,counterScene:battleStage.counterScene}:null,child:{...child},npcFace:NPC.face,npcX:NPC.x,npcZ:NPC.z,npcWalking:NPC.walking,walking,swing,actionMode,spoken:dialogueIndex,speaking:!!dialog&&dialogueIndex<dialoguePlan.length,inside,loftInside,loftFloor:S.level??0,loftStairs:!!S.stairs,loftY:loftInside?R.loftY(S,W):null,loftFold,transit:!!transit,open,fold,loftOpen,loftUpperVisible,loftLowerVisible,loftLowerFold,loftUpperFold,loftRoofVisible,loftRoofLift,loftThresholdFloorVisible,doorAlpha,homeContentsVisible:ghostHome.alpha===1,sunBlocked:inside,padAnchor:anchor?{...anchor}:null,shopInside,shopFold,shopOpen,tallInside,tallFloor:tallInside?S.level:null,tallFlight:tallInside?S.flight:null,tallY:tallInside?R.tallY(S,W):null,tallLevel,tallFold,tallOpen,viewMode,tilt,perspective,yaw,occluders:fading.map(o=>({kind:o.kind,alpha:o.alpha})),shadowMode:!!target,edge:W.PAPER_EDGE,zoom:z,zoomTarget:zGoal,vertices:map[1]}),matrix};
 requestAnimationFrame(frame);
 })();
 </script></body></html>
