@@ -150,7 +150,7 @@
 </section>
 <div id="battleWipe" aria-hidden="true" hidden><i id="battleSheet0"></i><i id="battleSheet1"></i><i id="battleSheet2"></i></div>
 
-<div class="control"><span id="dist">25 m</span><div class="glass panel"><h1>ペラリカ</h1><small>和紙の世界 · 試作 74</small><span id="where">旅人 / 和紙のとおり</span></div></div>
+<div class="control"><span id="dist">25 m</span><div class="glass panel"><h1>ペラリカ</h1><small>和紙の世界 · 試作 75</small><span id="where">旅人 / 和紙のとおり</span></div></div>
 <p id="problem" hidden>この端末では3D描画を開始できなかったよ。Android System WebViewを更新して、アプリを開き直してね。</p>
 </main><script>(function(g){
 const J=22,K=31,MAX=95.50,MIN=-15.32;
@@ -462,10 +462,14 @@ function fadeOccluders(vertices,objects,actor,camera,dt){
 const surfGain=(at,w)=>.34*smooth((at.z-(w.coast(at.x)-5.2))/4.9);
 const stepBeat=phase=>Math.floor(.43+phase/Math.PI);
 const inPrairie=(x,w)=>!!w.PRAIRIE&&x>=w.PRAIRIE.entry;
-function cameraX(x,w,playerX,zoom=1){
- const low=w.WEST_GUARD?.cameraMin??-Infinity,g=w.PRAIRIE_GATE;
- // Hold the view on the town side even when the player is still in the arch.
- const high=g&&playerX!=null&&!inPrairie(playerX,w)?g.x-g.depth*.5-1.32-5*Math.max(0,1/zoom-1):MAX-.7;
+const prairieTownEntry=w=>w.PRAIRIE_GATE.x-w.PRAIRIE_GATE.depth*.5-.18;
+function prairieSide(x,w,wasPrairie=false){
+ return !!w.PRAIRIE&&(wasPrairie? x>prairieTownEntry(w):inPrairie(x,w));
+}
+function cameraX(x,w,playerX,zoom=1,onPrairie=inPrairie(playerX,w)){
+ const g=w.PRAIRIE_GATE,pad=1.32+5*Math.max(0,1/zoom-1);
+ const low=g&&onPrairie?g.x+g.depth*.5+pad:w.WEST_GUARD?.cameraMin??-Infinity;
+ const high=g&&playerX!=null&&!onPrairie?g.x-g.depth*.5-pad:MAX-.7;
  return clamp(x,low,high);
 }
 // The opening grassland encounter: facing is a world-space vector, never
@@ -788,7 +792,7 @@ function battleTick(b,dt){
  else if(name==='win'||name==='lose'||name==='escape'){b.outcome=name;}
  return b;
 }
-const R={cameraX,inPrairie,makeHopper,hopperSight,updateHopper,tickHopperSpawn,downHopper,encounter,startBattle,battleInput,battleTick,battleMotion,battlePeak,battleWindow,onBeat,canCounter,COUNTER_WINDOW,COUNTER_MAX,COUNTER_SLOW,COUNTER_BEAT,BATTLE_PATH,BATTLE_HALF,BATTLE_WINDOW,BATTLE_HP,BATTLE_ENEMY_HP,BATTLE_DUR,HOPPER_RESPAWN,shopDoorIntent,shopTraverse,surfGain,autoExit,speed,stepBeat,farEdge,autoEnter,HOME_TIME,homeCue,homeTraverse,insideWalk,loftWalk,loftY,tallWalk,tallY,npcPatrol,NPC_LOOP,childPatrol,CHILD_LOOP,shelter,covers,fadeOccluders,direction,pad,walk,floor,clamp,point,turn,step,zoom:(a,b)=>clamp(a*b,.62,1.7),J,K,MIN,MAX};
+const R={cameraX,inPrairie,prairieTownEntry,prairieSide,makeHopper,hopperSight,updateHopper,tickHopperSpawn,downHopper,encounter,startBattle,battleInput,battleTick,battleMotion,battlePeak,battleWindow,onBeat,canCounter,COUNTER_WINDOW,COUNTER_MAX,COUNTER_SLOW,COUNTER_BEAT,BATTLE_PATH,BATTLE_HALF,BATTLE_WINDOW,BATTLE_HP,BATTLE_ENEMY_HP,BATTLE_DUR,HOPPER_RESPAWN,shopDoorIntent,shopTraverse,surfGain,autoExit,speed,stepBeat,farEdge,autoEnter,HOME_TIME,homeCue,homeTraverse,insideWalk,loftWalk,loftY,tallWalk,tallY,npcPatrol,NPC_LOOP,childPatrol,CHILD_LOOP,shelter,covers,fadeOccluders,direction,pad,walk,floor,clamp,point,turn,step,zoom:(a,b)=>clamp(a*b,.62,1.7),J,K,MIN,MAX};
 if(typeof module!=='undefined')module.exports=R;else g.PelRoute=R;
 })(globalThis);
 </script><script>(function(root){
@@ -3483,7 +3487,7 @@ uniform sampler2D lampMap;uniform mat4 fromLamp;uniform float lampShadow;uniform
 uniform vec3 daylight;
 uniform float strength;
 uniform float stepUV;
-uniform mediump float flow;uniform mediump float opacity;
+uniform mediump float flow;uniform mediump float opacity;uniform mediump float hideTownAt;
 ${waterInk}
 ${sheltered}
 // Compare each texel to where the receiving plane actually crosses it, not
@@ -3522,6 +3526,7 @@ float lampOcclusion(vec3 s,float clipW,float facing,vec2 slope,vec3 at){
  return shade/16.;
 }
 void main(){
+ if(hideTownAt>0.&&Q.x<hideTownAt)discard;
  if(M>=5.0){gl_FragColor=vec4(C,opacity*(M-5.));return;}
  vec2 uv=vec2(P.x+P.z*.57,P.y+P.z*.83)*.23;
  float grain=texture2D(paper,uv).r-.5;
@@ -3549,12 +3554,13 @@ void main(){
  }
  gl_FragColor=vec4(clamp(colored*daylight*(1.0-sh*strength),0.,1.),opacity);
 }`;
-const depthVS='attribute vec3 p;uniform mat4 fromSun;uniform vec3 off;void main(){gl_Position=fromSun*vec4(p+off,1.0);}';
-const depthFS='precision highp float;void main(){float n=min(gl_FragCoord.z,.99998)*255.0;gl_FragColor=vec4(floor(n)/255.0,fract(n),0.0,1.0);}';
-const unshadowedFS=`precision mediump float;varying vec3 C;varying vec3 P;varying mediump vec3 Q;varying float M;uniform sampler2D paper;uniform vec3 daylight;uniform mediump float flow;uniform mediump float opacity;
+const depthVS='attribute vec3 p;uniform mat4 fromSun;uniform vec3 off;varying mediump float worldX;void main(){vec3 at=p+off;worldX=at.x;gl_Position=fromSun*vec4(at,1.0);}';
+const depthFS='precision highp float;varying mediump float worldX;uniform mediump float hideTownAt;void main(){if(hideTownAt>0.&&worldX<hideTownAt)discard;float n=min(gl_FragCoord.z,.99998)*255.0;gl_FragColor=vec4(floor(n)/255.0,fract(n),0.0,1.0);}';
+const unshadowedFS=`precision mediump float;varying vec3 C;varying vec3 P;varying mediump vec3 Q;varying float M;uniform sampler2D paper;uniform vec3 daylight;uniform mediump float flow;uniform mediump float opacity;uniform mediump float hideTownAt;
 ${waterInk}
 ${sheltered}
 void main(){
+ if(hideTownAt>0.&&Q.x<hideTownAt)discard;
  if(M>=5.0){gl_FragColor=vec4(C,opacity*(M-5.));return;}
  vec2 uv=vec2(P.x+P.z*.57,P.y+P.z*.83)*.23;
  float grain=texture2D(paper,uv).r-.5;
@@ -4009,7 +4015,7 @@ paperImage.onload=()=>{
 paperImage.src=WASHI;
 const p=gl.getAttribLocation(program,'p'),c=gl.getAttribLocation(program,'c'),mat=gl.getAttribLocation(program,'mat');
 const view=gl.getUniformLocation(program,'view'),off=gl.getUniformLocation(program,'off');
-const lighting=Object.fromEntries(['fromSun','daylight','depthMap','strength','stepUV','flow','opacity','room','roomHeight','paperGhost','lampPos','lampMap','fromLamp','lampShadow','lampReceive'].map(n=>[n,gl.getUniformLocation(program,n)]));
+const lighting=Object.fromEntries(['fromSun','hideTownAt','daylight','depthMap','strength','stepUV','flow','opacity','room','roomHeight','paperGhost','lampPos','lampMap','fromLamp','lampShadow','lampReceive'].map(n=>[n,gl.getUniformLocation(program,n)]));
 const enableMain=()=>{for(const a of [p,c,mat])gl.enableVertexAttribArray(a)};
 enableMain();
 const buffer=d=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,d,gl.STATIC_DRAW);return [b,d.length/7];};
@@ -4180,9 +4186,12 @@ function beginHouse(entering,at,which='main'){
  transit={start:{...at},wasInside:!entering,t:0,which};
  resetInputs();swing=0;syncAction();
 }
-let bgmBuffer=null,bgmSource=null,bgmDecode=null,bgmVolume=null,footGain=null,startedAudio=false;
-let prairieMusic=false,prairieBuffer=null,prairieDecode=null,prairieSource=null,prairieGain=null;
-let combatMusic=false,combatBuffer=null,combatDecode=null,combatSource=null,combatGain=null;
+let footGain=null,startedAudio=false,prairieMusic=false,combatMusic=false;
+const MUSIC_FADE_OUT=.28,MUSIC_GAP=.18,MUSIC_FADE_IN=.38;
+const musicTracks={
+ bgm:{level:.65,offset:0},prairie:{level:.65,offset:0},battle:{level:.44,offset:0}
+};
+let musicBus=null,musicPlaying=null,musicReadyAt=0;
 const clips={};const SFX_RATE=22050, AudioType=window.AudioContext||window.webkitAudioContext;
 let musicOn=true;
 try{musicOn=window.localStorage?.getItem('pelarica.bgm')!=='off';}catch(_){}
@@ -4223,57 +4232,43 @@ function playSwing(){
  const ctx=audioCtx;if(!ctx||ctx.state!=='running'||document.hidden||!PEL_AUDIO.swing)return;
  const source=ctx.createBufferSource();source.buffer=recorded(ctx,'swipe');source.connect(ctx.destination);source.start();
 }
-function musicGain(node,value,smooth=true){
- if(!node)return;
- const p=node.gain,now=audioCtx.currentTime||0;
- if(smooth&&p.setTargetAtTime){
-  p.cancelScheduledValues(now);p.setTargetAtTime(value,now,.09);
- }else{p.cancelScheduledValues?.(now);p.value=value;}
+function currentMusicKey(){return combatMusic?'battle':prairieMusic?'prairie':'bgm';}
+function rampMusic(param,from,to,start,seconds){
+ if(param.setValueAtTime&&param.linearRampToValueAtTime){
+  param.cancelScheduledValues(start);param.setValueAtTime(from,start);
+  param.linearRampToValueAtTime(to,start+seconds);
+ }else param.value=to;
 }
-function mixMusic(smooth=true){
- const ambience=musicOn&&!(combatMusic&&combatSource);
- const usePrairie=!!(prairieMusic&&prairieSource);
- musicGain(bgmVolume,ambience&&!usePrairie?.65:0,smooth);
- musicGain(prairieGain,ambience&&usePrairie?.65:0,smooth);
- musicGain(combatGain,musicOn&&combatMusic?.44:0,smooth);
-}
-function startMusic(ctx){
- if(!musicOn||document.hidden)return;
- let changed=false;
- if(bgmBuffer&&!bgmSource){
-  bgmVolume=ctx.createGain();bgmVolume.gain.value=(!combatSource&&!(prairieMusic&&prairieSource))?.65:0;
-  bgmSource=ctx.createBufferSource();bgmSource.buffer=bgmBuffer;bgmSource.loop=true;
-  bgmSource.connect(bgmVolume);bgmVolume.connect(ctx.destination);bgmSource.start();changed=true;
+function syncMusic(){
+ const ctx=audioCtx;
+ if(!startedAudio||!ctx||ctx.state!=='running'||document.hidden||!ctx.decodeAudioData)return;
+ const key=currentMusicKey(),track=musicTracks[key],now=ctx.currentTime||0;
+ if(musicPlaying&&musicPlaying.key!==key){
+  const old=musicPlaying,stop=now+MUSIC_FADE_OUT;
+  const prior=musicTracks[old.key],duration=prior.buffer.duration||1;
+  if(old.key!=='battle')prior.offset=(old.offset+Math.max(0,stop-old.start))%duration;
+  rampMusic(old.gain.gain,prior.level*R.clamp((now-old.start)/MUSIC_FADE_IN,0,1),0,now,MUSIC_FADE_OUT);
+  old.source.onended=()=>{old.source.disconnect?.();old.gain.disconnect?.();};
+  old.source.stop(stop);musicPlaying=null;musicReadyAt=stop+MUSIC_GAP;
  }
- if(prairieMusic&&prairieBuffer&&!prairieSource){
-  prairieGain=ctx.createGain();prairieGain.gain.value=0;
-  prairieSource=ctx.createBufferSource();prairieSource.buffer=prairieBuffer;prairieSource.loop=true;
-  prairieSource.connect(prairieGain);prairieGain.connect(ctx.destination);prairieSource.start();changed=true;
+ if(!track.decode&&PEL_AUDIO[key]&&musicOn){
+  const bytes=Uint8Array.from(atob(PEL_AUDIO[key]),c=>c.charCodeAt(0));
+  track.decode=ctx.decodeAudioData(bytes.buffer).then(b=>{track.buffer=b;syncMusic();}).catch(()=>{track.decode=null;});
  }
- if(combatMusic&&combatBuffer&&!combatSource){
-  combatGain=ctx.createGain();combatGain.gain.value=0;
-  combatSource=ctx.createBufferSource();combatSource.buffer=combatBuffer;combatSource.loop=true;
-  combatSource.connect(combatGain);combatGain.connect(ctx.destination);combatSource.start();changed=true;
- }
- if(changed)mixMusic();
+ if(musicPlaying||!track.buffer||now<musicReadyAt||!musicOn)return;
+ if(!musicBus){musicBus=ctx.createGain();musicBus.gain.value=1;musicBus.connect(ctx.destination);}
+ const gain=ctx.createGain(),source=ctx.createBufferSource(),offset=key==='battle'?0:track.offset;
+ gain.gain.value=0;gain.connect(musicBus);
+ source.buffer=track.buffer;source.loop=true;source.connect(gain);source.start(now,offset);
+ rampMusic(gain.gain,0,track.level,now,MUSIC_FADE_IN);
+ musicPlaying={key,gain,source,start:now,offset};
 }
 function setPrairieMusic(on){
  if(prairieMusic===on)return;
  prairieMusic=on;
- if(startedAudio){mixMusic();audioWake();}
+ musicTracks[on?'prairie':'bgm'].offset=0;
 }
-function battleMusic(on){
- combatMusic=on;
- if(on){audioWake();return;}
- if(combatSource){
-  const prev=combatSource,gain=combatGain;
-  combatSource=null;combatGain=null;
-  musicGain(gain,0);
-  prev.onended=()=>{prev.disconnect?.();gain.disconnect?.();};
-  prev.stop((audioCtx.currentTime||0)+.48);
- }
- mixMusic();
-}
+function battleMusic(on){combatMusic=on;if(on&&!startedAudio)audioWake();}
 let surfSource=null,surfVolume=null,surfDecode=null,surfLevel=0;
 function updateSurf(dt){
  const ctx=audioCtx;
@@ -4295,25 +4290,14 @@ function audioWake(trusted=false){
  const ctx=context();if(!ctx)return;
  if(trusted||ctx.state==='running')startedAudio=true;
  if(!startedAudio||document.hidden)return;
- if(ctx.state==='suspended')Promise.resolve(ctx.resume()).catch(()=>{});
- if(!musicOn||!ctx.decodeAudioData)return;
- if(!bgmDecode){
-  const bytes=Uint8Array.from(atob(PEL_AUDIO.bgm),c=>c.charCodeAt(0));
-  bgmDecode=ctx.decodeAudioData(bytes.buffer).then(b=>{bgmBuffer=b;startMusic(ctx);}).catch(()=>{bgmDecode=null;});
- }else startMusic(ctx);
- if(prairieMusic&&PEL_AUDIO.prairie&&!prairieDecode){
-  const bytes=Uint8Array.from(atob(PEL_AUDIO.prairie),c=>c.charCodeAt(0));
-  prairieDecode=ctx.decodeAudioData(bytes.buffer).then(b=>{prairieBuffer=b;startMusic(ctx);}).catch(()=>{prairieDecode=null;});
- }
- if(PEL_AUDIO.battle&&!combatDecode){
-  const bytes=Uint8Array.from(atob(PEL_AUDIO.battle),c=>c.charCodeAt(0));
-  combatDecode=ctx.decodeAudioData(bytes.buffer).then(b=>{combatBuffer=b;startMusic(ctx);}).catch(()=>{combatDecode=null;});
- }
+ if(ctx.state==='running')syncMusic();
+ else Promise.resolve(ctx.resume?.()).then(syncMusic).catch(()=>{});
 }
 musicButton.onclick=()=>{
  musicOn=!musicOn;
  try{window.localStorage?.setItem('pelarica.bgm',musicOn?'on':'off');}catch(_){}
- mixMusic(false);updateMusicButton();audioWake(true);
+ if(musicBus)musicBus.gain.value=musicOn?1:0;
+ updateMusicButton();audioWake(true);
 };
 document.addEventListener('pointerdown',()=>audioWake(true),{capture:true,once:true});
 document.addEventListener('pointerup',()=>audioWake(true),{capture:true,once:true});
@@ -4633,6 +4617,7 @@ function draw(b,x=0,y=0,z=0,first=0,count=b[1]){gl.bindBuffer(gl.ARRAY_BUFFER,b[
 const SIZE=1024, RECEIVER_SIZE=512;
 const depthP=depthProgram?gl.getAttribLocation(depthProgram,'p'):-1;
 const depthView=depthProgram?gl.getUniformLocation(depthProgram,'fromSun'):null;
+const depthTown=depthProgram?gl.getUniformLocation(depthProgram,'hideTownAt'):null;
 const depthOff=depthProgram?gl.getUniformLocation(depthProgram,'off'):null;
 function sunTarget(size){
  if(!depthProgram)return null;
@@ -4674,7 +4659,7 @@ function castLamp(actor,P,actorInside,eyeProjection,casters){
  gl.useProgram(depthProgram);
  for(const a of [p,c,mat])gl.disableVertexAttribArray(a);
  gl.enableVertexAttribArray(depthP);gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1.12,1.15);
- gl.uniformMatrix4fv(depthView,false,eyeProjection);
+ gl.uniformMatrix4fv(depthView,false,eyeProjection);gl.uniform1f(depthTown,0);
  gl.bindBuffer(gl.ARRAY_BUFFER,map[0]);gl.vertexAttribPointer(depthP,3,gl.FLOAT,false,28,0);gl.uniform3f(depthOff,0,0,0);
  for(const o of casters)gl.drawArrays(gl.TRIANGLES,o.first,o.count);
  if(actorInside){
@@ -4699,13 +4684,13 @@ function castDepth(shadow,matrix,P,actor,houseGhosted,loftMode){
  gl.useProgram(depthProgram);
  for(const a of [p,c,mat])gl.disableVertexAttribArray(a);
  gl.enableVertexAttribArray(depthP);
- gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1.18,1.35);gl.uniformMatrix4fv(depthView,false,matrix);
+ gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1.18,1.35);gl.uniformMatrix4fv(depthView,false,matrix);gl.uniform1f(depthTown,prairieShown?R.prairieTownEntry(W)-.18:0);
  function depthDraw(b,x,y,z,start=0,count=b[1]){
   gl.bindBuffer(gl.ARRAY_BUFFER,b[0]);gl.vertexAttribPointer(depthP,3,gl.FLOAT,false,28,0);
   gl.uniform3f(depthOff,x,y,z);gl.drawArrays(gl.TRIANGLES,start,count);
  }
  for(const [start,count] of sunLoftRanges[[houseGhosted,loftMode,loftUpperVisible,tallLevel]]){
-  if(!R.inPrairie(P.x,W)&&prairieRange&&start<=prairieRange.first&&start+count>=prairieRange.first+prairieRange.count){
+  if(!prairieShown&&prairieRange&&start<=prairieRange.first&&start+count>=prairieRange.first+prairieRange.count){
    if(start<prairieRange.first)depthDraw(map,0,0,0,start,prairieRange.first-start);
    const after=prairieRange.first+prairieRange.count;
    if(after<start+count)depthDraw(map,0,0,0,after,start+count-after);
@@ -4843,12 +4828,13 @@ function update(dt){
   wantZ=P.z+(H.front-1.35-P.z)*homeFocus+(L.front-1.55-P.z)*loftFocus*.77+1.52*coastal+(K.front-1.72-P.z)*shopFocus*.85+(T.front-1.52-P.z)*tallFocus*.82;
  center.x+=(want-center.x)*k;center.z+=(wantZ-center.z)*k;
  if(Math.abs(want-center.x)<.001)center.x=want;if(Math.abs(wantZ-center.z)<.001)center.z=wantZ;
- center.x=R.cameraX(center.x,W,S.x,z);
- const inPrairie=R.inPrairie(S.x,W);
- setPrairieMusic(inPrairie);
+ const inPrairie=R.prairieSide(S.x,W,prairieShown);
+ center.x=R.cameraX(center.x,W,S.x,z,inPrairie);
+ setPrairieMusic(inPrairie);syncMusic();
  if(inPrairie&&!prairieShown){prairieTitleTime=2.5;}
  if(!inPrairie)prairieTitleTime=0;
  const sceneChanged=inPrairie!==prairieShown;
+ if(sceneChanged)shadowAge=10;
  prairieShown=inPrairie;
  prairieTitleTime=Math.max(0,prairieTitleTime-dt);
  if(sceneChanged||prairieTitleTime>0||!$('prairieTitle').hidden){
@@ -4943,7 +4929,10 @@ function update(dt){
  useSun(target,shadowMat);gl.uniform3f(lighting.daylight,...l.tint);gl.uniform1f(lighting.flow,flowPhase);
  gl.uniform1f(lighting.opacity,1);gl.uniform1f(lighting.lampReceive,1);
  gl.uniform1f(lighting.strength,0);
+ gl.uniform1f(lighting.hideTownAt,0);
  for(let i=3;i>=0;i--)draw(scenery[i]);
+ const hideTownAt=inPrairie?R.prairieTownEntry(W)-.18:0;
+ gl.uniform1f(lighting.hideTownAt,hideTownAt);
  gl.uniform1f(lighting.strength,target?l.shadow:0);
  fading=R.fadeOccluders(terrain,fadeable,{...P,bodyScale:Rig.SCALE},eye,dt);
  // Skip the offshore paper mesh when it is entirely below the camera.
@@ -4985,6 +4974,7 @@ function update(dt){
  draw(childPose,child.x,child.y,child.z);
  for(const a of hopperActors)if(a.visible)draw(a.buffer,a.x,a.y,a.z);
  if(receiverMat)useSun(receiver,receiverMat);else gl.uniform1f(lighting.strength,0);
+ gl.uniform1f(lighting.hideTownAt,0);
  gl.uniform1f(lighting.lampReceive,0);draw(actor,drawP.x,drawP.y,drawP.z);gl.uniform1f(lighting.lampReceive,1);
  if(receiverMat)useSun(target,shadowMat);else gl.uniform1f(lighting.strength,target?l.shadow:0);
  const slash=battle?1-(stagePose?.swing||0):swing/Rig.DURATION;
@@ -4994,6 +4984,7 @@ function update(dt){
   draw(stagePose?.style?comboArcs[stagePose.style-1]:arcs[actorFace],drawP.x+(1-slash)*.24*actorFace,drawP.y+.10,drawP.z+.08);
   gl.depthMask(true);gl.disable(gl.BLEND);gl.uniform1f(lighting.opacity,1);
  }
+ gl.uniform1f(lighting.hideTownAt,hideTownAt);
  const transparent=fading.filter(o=>o.alpha>.005);
  if(houseGhosted)transparent.push(ghostHome);
  if(loftMode==='ghost')transparent.push(ghostLoft);
