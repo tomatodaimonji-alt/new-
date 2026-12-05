@@ -211,7 +211,7 @@
  filter:drop-shadow(.3px 1px 1.2px #39291a4b) saturate(.63);
 }
 
-</style></head><body><main id="scene" data-control-skin="a" data-release="試作 110"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
+</style></head><body><main id="scene" data-control-skin="a" data-release="試作 111"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
 <div id="boot" role="status" aria-live="polite">
  <div class="boot-postcard">
   <svg viewBox="0 0 260 133" class="boot-picture" aria-hidden="true">
@@ -237,7 +237,7 @@
 <div class="top"><span class="glass pill" id="clock">--:--</span><span class="glass pill bat" id="power" data-charging="false" aria-label="バッテリー"><svg width="31" height="12" viewBox="0 0 31 12" aria-hidden="true"><rect x="1" y="1" width="17" height="10" rx="2" stroke="#f7ebce" fill="none"/><path d="M20 4v4" stroke="#f7ebce"/><rect id="batfill" x="3" y="3" width="0" height="6" rx="1" fill="#c9d9a1"/><path class="charge-icon" d="M27.5 0.8 22.2 7.1h3.6l-1.3 4.2L30.4 4.6h-3.7z" fill="#e8f5ad"/></svg><span id="battery">—</span></span></div>
 <div class="dev-stack left" aria-label="試作情報">
  <button class="glass pill" id="warpRevision" type="button">改修地点付近にワープ</button>
- <span class="glass pill" id="currentVersion">現在 v110</span>
+ <span class="glass pill" id="currentVersion">現在 v111</span>
 </div>
 <div class="dev-stack right" aria-label="ツール">
  <button class="glass pill" id="noteToggle" type="button" aria-pressed="false">メモ</button>
@@ -5422,6 +5422,30 @@ function child(parent,pos,rz,ry,rx){
  for(let r=0;r<9;r+=3)for(let i=0;i<3;i++)c.push(a[r]*b[i]+a[r+1]*b[i+3]+a[r+2]*b[i+6]);
  return {origin:xyz(parent,...pos),m:c};
 }
+// Rigid orientation interpolation prevents the paper pieces flattening when
+// the blade turns over to approach its slot on the back.
+function quat(m){
+ const tr=m[0]+m[4]+m[8];let w,x,y,z,u;
+ if(tr>0){u=2*Math.sqrt(1+tr);w=u*.25;x=(m[7]-m[5])/u;y=(m[2]-m[6])/u;z=(m[3]-m[1])/u;}
+ else if(m[0]>m[4]&&m[0]>m[8]){u=2*Math.sqrt(1+m[0]-m[4]-m[8]);w=(m[7]-m[5])/u;x=u*.25;y=(m[1]+m[3])/u;z=(m[2]+m[6])/u;}
+ else if(m[4]>m[8]){u=2*Math.sqrt(1+m[4]-m[0]-m[8]);w=(m[2]-m[6])/u;x=(m[1]+m[3])/u;y=u*.25;z=(m[5]+m[7])/u;}
+ else{u=2*Math.sqrt(1+m[8]-m[0]-m[4]);w=(m[3]-m[1])/u;x=(m[2]+m[6])/u;y=(m[5]+m[7])/u;z=u*.25;}
+ return [w,x,y,z];
+}
+function rotateMix(from,to,t){
+ if(t<=0)return from.m;
+ if(t>=1)return to.m;
+ const a=quat(from.m),b=quat(to.m),sign=a.reduce((d,x,i)=>d+x*b[i],0)<0?-1:1;
+ const q=a.map((x,i)=>lerp(x,b[i]*sign,t)),n=Math.hypot(...q)||1;
+ const [w,x,y,z]=q.map(q=>q/n);
+ return [1-2*(y*y+z*z),2*(x*y-w*z),2*(x*z+w*y),
+  2*(x*y+w*z),1-2*(x*x+z*z),2*(y*z-w*x),
+  2*(x*z-w*y),2*(y*z+w*x),1-2*(x*x+y*y)];
+}
+function gearSlide(hand,back,q){
+ const dock=smooth((q-.47)/.40),turn=smooth((q-.16)/.72);
+ return {origin:hand.origin.map((v,i)=>lerp(v,back.origin[i],dock)),m:rotateMix(hand,back,turn)};
+}
 function attack(k){
  if(k<=0)return {arm:.30,wrist:-.91,twist:-.05};
  const q=k<.23?smooth(k/.23):k<.52?smooth((k-.23)/.29):smooth((k-.52)/.48);
@@ -5471,6 +5495,7 @@ function pose(rig,options={},dest){
  const {parts,swordOn,shieldOn}=rig, face=options.face===-1?-1:1;
  const w=options.walk===undefined?0:Math.sin(options.walk), walking=options.walk!==undefined;
  const t=options.attack||0,style=options.style||0,k=comboKey(style,t),a=attack(t),narrow=options.narrow||0,bob=walking?.024*(1-Math.abs(w))*(k?Math.sqrt(Math.abs(w)):1):0;
+ const carry=clamp(options.carry??0,0,1),carryR=clamp(carry/.91,0,1),carryL=clamp((carry-.09)/.91,0,1);
  const blend=k?1-(options.comboRelease||0):0, readied=options.sheathe??0;
  const tuck=k&&style===1?1-k[8]:readied;
  const guard=lerp(options.guard||0,k?(style===1?Math.max(.17,tuck):.17):0,blend),deflect=options.deflect||0,wind=options.wind||0,crouch=options.crouch||0;
@@ -5505,12 +5530,24 @@ function pose(rig,options={},dest){
  const headPivot=child(trunk,neck,-.024*w,0,0);
  const ready=tucked[0], readyTurn=tucked[1];
  const restArm=lerp(a.arm+(t?0:.27*w)-.58*wind,ready,readied),restTwist=lerp(a.twist-.23*wind,readyTurn,readied);
- const handR=child(trunk,[.215-.099*spear,.819-.028*spear,.103-lerp(readied,tuck,blend)*.15+.074*spear],
+ // Reach behind the shoulder before releasing, then let each empty hand
+ // fall back into the ordinary walking swing. The shield follows the blade.
+ function transferArm(origin,rz,ry,rx,q,right){
+  if(q<=0)return child(trunk,origin,rz,ry,rx);
+  const reach=smooth(q/.57)*(1-smooth((q-.74)/.26));
+  const free=smooth((q-.68)/.32);
+  const shoulder=origin.map((p,i)=>p+reach*(right?[-.075,.079,-.043]:[.030,.062,-.028])[i]);
+  const loose=right?.18+.39*w:-.18-.42*w;
+  return child(trunk,shoulder,lerp(lerp(rz,loose,free),right?1.08:-.41,reach),
+   lerp(lerp(ry,right?-.055:.09,free),right?-.12:.25,reach),
+   lerp(lerp(rx,0,free),right?2.15:1.54,reach));
+ }
+ const handR=transferArm([.215-.099*spear,.819-.028*spear,.103-lerp(readied,tuck,blend)*.15+.074*spear],
   lerp(lerp(restArm,k?.[0]??0,blend)-1.53*spear+.10*forward-.30*squat,.09,narrow),
-  lerp(restTwist,k?.[1]??0,blend)-.12*spear,0);
- const handL=child(trunk,[lerp(-.207,.075,guard)+.14*deflect+.07*spear,lerp(.810,.750,guard)-.045*squat,lerp(-.030,-.015,guard)-.028*spear],
-  lerp(lerp(-.42-.27*w-(t?.20*Math.sin(Math.PI*t):0),-.18,narrow),1.47-.38*deflect,guard),lerp(.14,.44,guard),-.18*guard);
- const swordPivot=child(handR,gripR,lerp(a.wrist+.54*wind,-.13,narrow),-.04,0);
+  lerp(restTwist,k?.[1]??0,blend)-.12*spear,0,carryR,true);
+ const handL=transferArm([lerp(-.207,.075,guard)+.14*deflect+.07*spear,lerp(.810,.750,guard)-.045*squat,lerp(-.030,-.015,guard)-.028*spear],
+  lerp(lerp(-.42-.27*w-(t?.20*Math.sin(Math.PI*t):0),-.18,narrow),1.47-.38*deflect,guard),lerp(.14,.44,guard),-.18*guard,carryL,false);
+ let swordPivot=child(handR,gripR,lerp(a.wrist+.54*wind,-.13,narrow),-.04,0);
  const aimMix=Math.max(blend,readied);
  if(aimMix>0){
   const aimed=bladeAim(swordPivot.origin,(k?.[2]??tucked[2])-.22*spear,(k?.[3]??tucked[3])-.15*spear-.23*squat,k?.[4]??tucked[4]);
@@ -5528,15 +5565,21 @@ function pose(rig,options={},dest){
  }
  const exposed=1-(k&&style===1?Math.max(0,1-smooth((t-.22)/.29))*blend:readied)*(shieldOn?1:0);
  const bladeY=.133+(.79-.133)*exposed;
- const shieldPivot=child(handL,gripL,lerp(.40+.27*w,-1.83+.54*deflect,guard),
+ let shieldPivot=child(handL,gripL,lerp(.40+.27*w,-1.83+.54*deflect,guard),
   lerp(.17+(t?.40*Math.sin(Math.PI*t):0)+.61*narrow,.42+.44*deflect,guard),lerp(-.10,.16,guard));
+ if(carry>0){
+  const swordBack=child(trunk,[-.37,1.025,-.126],-2.59,.11,-.12);
+  const shieldBack=child(trunk,[-.303,.717,-.131],-.15,Math.PI+.24,-.12);
+  swordPivot=gearSlide(swordPivot,swordBack,carryR);
+  shieldPivot=gearSlide(shieldPivot,shieldBack,carryL);
+ }
  const rightLeg=foot(.124,.018,-1),leftLeg=foot(-.103,-.032,1);
  const items=[
   [options.knocked?rig.downHead:parts.head,headPivot,neck],[parts.body,trunk],[parts.rightArm,handR],[parts.leftArm,handL],
   [parts.rightLeg,rightLeg],[parts.leftLeg,leftLeg],
   [parts.rightPalm,handR],[parts.leftPalm,handL],
   ...(swordOn?[[parts.sword,swordPivot]]:[]),...(shieldOn?[[parts.shield,shieldPivot]]:[]),
-  [swordOn?parts.rightGrip:parts.rightFree,handR],[shieldOn?parts.leftGrip:parts.leftFree,handL],
+  [swordOn&&carryR<.78?parts.rightGrip:parts.rightFree,handR],[shieldOn&&carryL<.78?parts.leftGrip:parts.leftFree,handL],
  ];
  const total=items.reduce((s,[v])=>s+v.length,0),mesh=dest&&dest.length===total?dest:new Float32Array(total);
  let j=0;
@@ -5556,7 +5599,7 @@ function pose(rig,options={},dest){
  const planted=(T,y)=>at(xyz(T,...foldLeg(T,0,y,0)));
  if(options.fall>0||options.sway)paperTopple(mesh,options.fall??0,options.sway??0);
  return {mesh,sockets:{rightFoot:planted(rightLeg,-.34),leftFoot:planted(leftLeg,-.34),
-  rightKnee:planted(rightLeg,-.14),leftKnee:planted(leftLeg,-.14),neck:at(headPivot.origin),rightGrip:at(xyz(handR,...gripR)),leftGrip:at(xyz(handL,...gripL)),sword:at(swordPivot.origin),swordTip:at(xyz(swordPivot,0,bladeY,0)),swordTrace:at(xyz(swordPivot,0,.133+(.79-.133)*exposed*.38,0)),bladeExposure:exposed,shield:at(shieldPivot.origin),shieldFace:at(xyz(shieldPivot,.035,.035,.158))}};
+  rightKnee:planted(rightLeg,-.14),leftKnee:planted(leftLeg,-.14),neck:at(headPivot.origin),rightGrip:at(xyz(handR,...gripR)),leftGrip:at(xyz(handL,...gripL)),sword:at(swordPivot.origin),swordTip:at(xyz(swordPivot,0,bladeY,0)),swordTrace:at(xyz(swordPivot,0,.133+(.79-.133)*exposed*.38,0)),bladeExposure:exposed,carry,rightFree:!swordOn||carryR>=.78,leftFree:!shieldOn||carryL>=.78,shield:at(shieldPivot.origin),shieldFace:at(xyz(shieldPivot,.035,.035,.158))}};
 }
 function townChild(face=1,foot=0){
  const v=paperModel(({cut,disc})=>{
@@ -5870,13 +5913,13 @@ const ranges=[], terrain=W.world('landscape',ranges), blockers=ranges.map(o=>R.s
 const map=buffer(terrain), scenery=['hill0','hill1','hill2','clouds'].map(k=>buffer(W.world(k)));
 if(boot)await boot.stage(62,'キャラクターを用意しています');
 const player=Rig.make(W);
-let playerData=Rig.pose(player).mesh,playerSockets=null,lastPose='';
+let playerData=Rig.pose(player,{carry:1}).mesh,playerSockets=null,lastPose='';
 const playerBuffer=[gl.createBuffer(),playerData.length/7];
-function animatePlayer(f,walk,hit,narrow,guard=0,deflect=0,style=0,wind=0,air=0,sheathe=0,comboRelease=0,crouch=0,knocked=false,fall=0,sway=0){
- const key=[f,walk,hit,narrow,guard,deflect,style,wind,air,sheathe,comboRelease,crouch,knocked,fall,sway].join(',');
+function animatePlayer(f,walk,hit,narrow,guard=0,deflect=0,style=0,wind=0,air=0,sheathe=0,comboRelease=0,crouch=0,knocked=false,fall=0,sway=0,carry=0){
+ const key=[f,walk,hit,narrow,guard,deflect,style,wind,air,sheathe,comboRelease,crouch,knocked,fall,sway,carry].join(',');
  if(key!==lastPose){
   lastPose=key;
-  const result=Rig.pose(player,{face:f,walk,attack:hit,narrow,guard,deflect,style,wind,air,sheathe,comboRelease,crouch,knocked,fall,sway},playerData);
+  const result=Rig.pose(player,{face:f,walk,attack:hit,narrow,guard,deflect,style,wind,air,sheathe,comboRelease,crouch,knocked,fall,sway,carry},playerData);
   playerData=result.mesh;playerBuffer[1]=playerData.length/7;playerSockets=result.sockets;
   gl.bindBuffer(gl.ARRAY_BUFFER,playerBuffer[0]);gl.bufferData(gl.ARRAY_BUFFER,playerData,gl.DYNAMIC_DRAW);
  }
@@ -6139,7 +6182,7 @@ function loadHouse(opening,folding){
 function beginHouse(entering,at,which='main'){
  captureProgress();
  transit={start:{...at},wasInside:!entering,t:0,which};
- resetInputs();swing=0;syncAction();
+ resetInputs();swing=0;queuedSwing=false;syncAction();
 }
 const footGains={};
 let startedAudio=false,areaMusic='bgm',combatMusic=false;
@@ -6405,9 +6448,9 @@ function beginBattle(h,first){
  h.warning=0;battleTarget=h;battle=R.startBattle(heroHp,items,first,!!h.boss);
  const x=R.clamp((S.x+h.x)*.5,W.PRAIRIE.entry+6.15,W.PRAIRIE.maxX-6.15);
  const z=R.clamp((S.z+h.z)*.5,W.trailZ(x)-1.05,W.trailZ(x)+1.36);
- battleStage={x,z,y:W.floorY(x,z),q:0,lift:0,heroX:-R.BATTLE_HALF,foeX:R.BATTLE_HALF,hop:0,foePose:0,heroOrigin:{x:S.x,z:S.z},foeOrigin:{x:h.x,z:h.z},entryHero:null,entryFoe:null};
+ battleStage={x,z,y:W.floorY(x,z),q:0,lift:0,heroX:-R.BATTLE_HALF,foeX:R.BATTLE_HALF,hop:0,foePose:0,heroOrigin:{x:S.x,z:S.z},foeOrigin:{x:h.x,z:h.z},entryHero:null,entryFoe:null,carryFrom:fieldCarry,carry:fieldCarry};
  battleGrace=0;counterImpact=criticalImpact=null;counterSpark.hidden=guardSpark.hidden=true;command=0;eventSeen=-1;popTime=0;battleStep=-1;battleStepPhase='';entryFoeStep=-1;
- swing=0;resetInputs();scene.classList.toggle('battling',true);battleMusic(true);
+ swing=0;queuedSwing=false;gearHold=0;resetInputs();scene.classList.toggle('battling',true);battleMusic(true);
 }
 function finishBattle(result){
  const h=battleTarget;
@@ -6421,6 +6464,7 @@ function finishBattle(result){
   other.immunity=Math.max(other.immunity,1.35);
   if(other.state==='alert'||other.state==='chase'){other.state='return';other.warning=0;}
  }
+ fieldCarry=result==='escape'?0:1;gearHold=0;queuedSwing=false;
  battleGrace=1.55;counterImpact=criticalImpact=null;counterSpark.hidden=guardSpark.hidden=true;resetInputs();battle=null;battleStage=null;battleTarget=null;
  battleMusic(false);scene.classList.toggle('battling',false);actionBtn.classList.toggle('on-beat',false);battlePanel.hidden=true;battleWipe.hidden=true;if(!document.hidden)flushProgress();
 }
@@ -6467,7 +6511,10 @@ function battleFrame(dt){
   else if(nextCounter&&remaining>.083)playStep(false,pose.step,'counter');
  }
  battleStep=pose.step;battleStepPhase=phase;
- Object.assign(battleStage,pose,{q:grow,lift:grow*.10,entryHero,entryFoe,defeat:R.defeatMotion(phase,t)});
+ const defeat=R.defeatMotion(phase,t);
+ const dock=.43+R.KO_EXTRA_SWAY; // after the enemy completes the paper tip
+ const carry=entry?battleStage.carryFrom*(1-smoothStep(t,0,.24)):phase==='win'?smoothStep(t,dock,dock+.46):0;
+ Object.assign(battleStage,pose,{q:grow,lift:grow*.10,entryHero,entryFoe,defeat,carry});
  if(newCounterHit||newCritical){
   const {x,y,z,lift}=battleStage;
   const at=newCritical?R.BATTLE_PATH.attack.hit:b.queue[newCounterHit-1].hit;
@@ -6592,6 +6639,9 @@ function updateNpc(dt){
  childPose=childPoses[child.face][Math.max(0,Math.min(8,Math.round(4+child.foot*4)))];
  childTalk.x=child.x;childTalk.z=child.z;childTalk.y=1.29+child.y;
 }
+// Field-only equipment state. Battle poses take over without changing damage windows.
+const FIELD_DRAW=.13,FIELD_RETURN=.46,FIELD_READY_HOLD=1.60;
+let fieldCarry=1,gearHold=0,queuedSwing=false;
 let swing=0,swingFace=1,dialog=null,lineIndex=0,nearby=null,actionMode='';
 let dialoguePlan=[],dialogueElapsed=0,dialogueIndex=0,talkGain=null,talkClickGain=null;
 const talking=new Set(), dismissedHints=new Set();
@@ -6687,8 +6737,11 @@ function pressAction(){
   if(dialogueIndex<dialoguePlan.length)finishLine();
   else if(++lineIndex<dialog.lines.length)showLine();else closeDialog();
  }else if(nearby){
-  dialogueCue();dialog=nearby;lineIndex=0;swing=0;resetInputs();updateNpc(0);showLine();dialogPanel.hidden=false;syncAction();
- }else if(swing<=0){swing=Rig.DURATION;swingFace=face;}
+  dialogueCue();dialog=nearby;lineIndex=0;swing=0;queuedSwing=false;resetInputs();updateNpc(0);showLine();dialogPanel.hidden=false;syncAction();
+ }else if(swing<=0&&!queuedSwing){
+  swingFace=face;gearHold=FIELD_READY_HOLD;
+  swing=Rig.DURATION;queuedSwing=fieldCarry>.0001;
+ }
 }
 actionBtn.addEventListener('pointerdown',e=>{
  if(e.button>0||actionBtn.disabled)return;
@@ -6957,6 +7010,13 @@ function update(dt){
  swing=Math.max(0,swing-dt);
  const contact=oldSwing>Rig.DURATION*.62&&swing<=Rig.DURATION*.62;
  if(contact)playSwing();
+ if(!battle&&!battleWas){
+  if(queuedSwing&&(dialog||transit||denTran))queuedSwing=false;
+  if(swing<=0&&!queuedSwing)gearHold=Math.max(0,gearHold-dt);
+  if(queuedSwing||swing>0||gearHold>0)fieldCarry=Math.max(0,fieldCarry-dt/FIELD_DRAW);
+  else fieldCarry=Math.min(1,fieldCarry+dt/FIELD_RETURN);
+  if(queuedSwing&&fieldCarry===0)queuedSwing=false;
+ }
  let next,denElevation=null;
  if(battle||battleWas)next=S;
  else if(denTran){
@@ -7038,7 +7098,10 @@ function update(dt){
  if(!battle&&!battleWas&&!battleGrace&&!transit&&!denTran&&denLevel<0&&!dialog&&!inside&&!loftInside&&!tallInside&&!shopInside){
   const first=contact&&R.encounter(hoppers,S,W,true,aim);
   const other=first||R.encounter(hoppers,S,W,false);
-  if(other){beginBattle(other,!!first);battleFrame(0);}
+  // An approaching foe must not steal the opening hit solely because
+  // the same attack input is still busy drawing the sword off the back.
+  const armedOpening=!first&&other&&(queuedSwing||swing>Rig.DURATION*.62)&&R.encounter([other],S,W,true,aim);
+  if(other){beginBattle(other,!!(first||armedOpening));battleFrame(0);}
  }
  updateNpc(dt);updatePrairieEnemy(dt);
  syncAction();tickDialogue(dt);updateSurf(dt);
@@ -7130,9 +7193,9 @@ function update(dt){
  }:stagePose?{
   x:P.x+(stagePose.x+stagePose.heroX-P.x)*bq,z:P.z+(stagePose.z+(stagePose.heroZ||0)-P.z)*bq,y:P.y+(stagePose.y+stagePose.lift+.012+(stagePose.heroY||0)-P.y)*bq
  }:P;
- const motion=walking||swing>0||!!battle, actorFace=lineup?(Math.cos(lineup.heading)>=0?1:-1):bq>.18?1:swing>0?swingFace:face;
+ const motion=walking||swing>0||queuedSwing||(fieldCarry>0&&fieldCarry<1)||!!battle, actorFace=lineup?(Math.cos(lineup.heading)>=0?1:-1):bq>.18?1:swing>0||queuedSwing?swingFace:face;
  const heroKO=battle?.phase==='lose'?stagePose?.defeat:null,heroAlpha=heroKO?.alpha??1;
- const l=light, actor=animatePlayer(actorFace,stagePose?.stride??(walking?moving:undefined),stagePose?.swing|| (swing>0?1-swing/Rig.DURATION:0),transit?smoothStep(transit.t,0,.24)*(1-smoothStep(transit.t,.78,1)):0,stagePose?.guard,stagePose?.deflect,stagePose?.style,stagePose?.wind,stagePose?.air,stagePose?.sheathe,stagePose?.comboRelease,stagePose?.crouch,!!heroKO,heroKO?.fall??0,heroKO?.sway??0);
+ const l=light, actor=animatePlayer(actorFace,stagePose?.stride??(walking?moving:undefined),stagePose?.swing|| (swing>0?1-swing/Rig.DURATION:0),transit?smoothStep(transit.t,0,.24)*(1-smoothStep(transit.t,.78,1)):0,stagePose?.guard,stagePose?.deflect,stagePose?.style,stagePose?.wind,stagePose?.air,stagePose?.sheathe,stagePose?.comboRelease,stagePose?.crouch,!!heroKO,heroKO?.fall??0,heroKO?.sway??0,stagePose?.carry??fieldCarry);
  const nearHome=1-R.clamp((Math.abs(P.x-2.1)-2.0)/6.0,0,1);
  const wantAimY=1+perspective*4+1.42*homeFocus+1.12*nearHome*(1-homeFocus)*(1-coastal)-.46*coastal+loftFocus*(1.67+loftAltitude*.57)+shopFocus*.82+tallFocus*(1.59+tallAltitude*.88)+denAltitude+denFocus*1.16+doorNear*.69;
  const wantTilt=tilt+.036*doorNear-.168*denFocus-.055*shopFocus-.045*loftFocus*(1-Math.min(1,loftAltitude/2.9));
@@ -7539,7 +7602,7 @@ function revisionSpot(){return {x:W.PRAIRIE.entry+4.84,z:5.61};}
 function warpRevision(){
  if(toolMode||battle||transit||denTran)return;
  if(dialog)closeDialog();
- showSound(false);resetInputs();swing=0;face=1;aim={x:1,z:0};
+ showSound(false);resetInputs();swing=0;fieldCarry=1;gearHold=0;queuedSwing=false;face=1;aim={x:1,z:0};
  inside=loftInside=shopInside=tallInside=false;
  open=fold=homeFocus=loftOpen=loftFold=loftFocus=loftAltitude=loftPanelPhase=shopOpen=shopFold=shopFocus=tallOpen=tallFold=tallFocus=tallAltitude=0;
  denView=denLevel=-1;denAmount=denFocus=denAltitude=denOpen=denZoom=denReveal=0;denZone=false;denSlide=null;denWestHold=0;denWestFold.fill(0);
@@ -7560,7 +7623,8 @@ if(navigator.getBattery)navigator.getBattery().then(b=>{
  sync();b.addEventListener('levelchange',sync);b.addEventListener('chargingchange',sync);
 }).catch(()=>{});
 resumeProgress();captureProgress();
-window.PelaricaPreview={inspect:()=>({x:S.x,z:S.z,items,toolMode,marks:marks.length,skin,bgmLevel,seLevel,denLevel,denView,denWingAlpha,denHiddenProps,denHeight:S.denHeight??null,denStair:S.denStair??-1,denFalling:!!S.denFalling,denZone,denZoom,denCameraMix:denFocus,denReveal,denCameraX,denCameraScale,renderYaw:previousDenCamera?.yaw??yaw,denSliding:!!denSlide,denOpen,musicKey:currentMusicKey(),denFold:denAmount,bonePassageAlpha:bonePassageSides.map(o=>o.alpha),denTransit:denTran?.kind??null,denMonster:denView===2,denWallFolds:denLastFold.slice(),denWestFolds:denWestFold.slice(),cameraX:center.x,gateSlide:gateSlide?.elapsed??null,prairieReveal,inPrairie:prairieShown,hopper:{...hoppers[0],visible:hopperActors[0].visible},enemies:hoppers.map(h=>({id:h.id,x:h.x,z:h.z,state:h.state,respawn:h.respawn,visible:hopperActors[h.id].visible})),hp:heroHp,battle:battle?{phase:battle.phase,t:battle.t,hp:battle.hp,foe:battle.enemy,id:battleTarget.id,first:battle.first,qty:battle.items,command,timed:battle.timed,accepted:battle.queue.filter(s=>s.tap!==null).length,timing:R.counterOnBeat(battle),counterHit:R.counterTarget(battle)?.hit??null,counterReady:R.counterTarget(battle)?.ready??null,counterDeadline:R.counterTarget(battle)?.deadline??null,crouch:battleStage.crouch,glow:battleStage.counterGlow,swing:battleStage.swing,hits:battle.hits,style:battleStage.style,roll:battleStage.roll,positions:{heroX:battleStage.heroX,foeX:battleStage.foeX},wind:battleStage.wind,heroY:battleStage.heroY,bladeExposure:playerSockets?.bladeExposure,lineup:battleStage.entryHero?{hero:battleStage.entryHero,foe:battleStage.entryFoe}:null,cameraScale:battleStage.cameraScale,counterRate:battleStage.counterRate,counterScene:battleStage.counterScene,defeat:battleStage.defeat}:null,child:{...child},npcFace:NPC.face,npcX:NPC.x,npcZ:NPC.z,npcWalking:NPC.walking,walking,swing,actionMode,spoken:dialogueIndex,speaking:!!dialog&&dialogueIndex<dialoguePlan.length,inside,loftInside,loftFloor:S.level??0,loftStairs:!!S.stairs,loftY:loftInside?R.loftY(S,W):null,loftFold,transit:!!transit,open,fold,loftOpen,loftUpperVisible,loftLowerVisible,loftLowerFold,loftUpperFold,loftRoofVisible,loftRoofLift,loftThresholdFloorVisible,doorAlpha,homeContentsVisible:ghostHome.alpha===1,sunBlocked:inside,padAnchor:anchor?{...anchor}:null,shopInside,shopFold,shopOpen,tallInside,tallFloor:tallInside?S.level:null,tallFlight:tallInside?S.flight:null,tallY:tallInside?R.tallY(S,W):null,tallLevel,tallFold,tallOpen,viewMode,tilt,perspective,yaw,occluders:fading.map(o=>({kind:o.kind,alpha:o.alpha})),shadowMode:!!target,edge:W.PAPER_EDGE,zoom:z,zoomTarget:zGoal,vertices:map[1]}),matrix,viewMatrix:()=>lastCameraMat};
+const stageCarryInspect=()=>battleStage?.carry??fieldCarry;
+window.PelaricaPreview={inspect:()=>({x:S.x,z:S.z,items,toolMode,marks:marks.length,skin,bgmLevel,seLevel,denLevel,denView,denWingAlpha,denHiddenProps,denHeight:S.denHeight??null,denStair:S.denStair??-1,denFalling:!!S.denFalling,denZone,denZoom,denCameraMix:denFocus,denReveal,denCameraX,denCameraScale,renderYaw:previousDenCamera?.yaw??yaw,denSliding:!!denSlide,denOpen,musicKey:currentMusicKey(),denFold:denAmount,bonePassageAlpha:bonePassageSides.map(o=>o.alpha),denTransit:denTran?.kind??null,denMonster:denView===2,denWallFolds:denLastFold.slice(),denWestFolds:denWestFold.slice(),cameraX:center.x,gateSlide:gateSlide?.elapsed??null,prairieReveal,inPrairie:prairieShown,hopper:{...hoppers[0],visible:hopperActors[0].visible},enemies:hoppers.map(h=>({id:h.id,x:h.x,z:h.z,state:h.state,respawn:h.respawn,visible:hopperActors[h.id].visible})),hp:heroHp,battle:battle?{phase:battle.phase,t:battle.t,hp:battle.hp,foe:battle.enemy,id:battleTarget.id,first:battle.first,qty:battle.items,command,timed:battle.timed,accepted:battle.queue.filter(s=>s.tap!==null).length,timing:R.counterOnBeat(battle),counterHit:R.counterTarget(battle)?.hit??null,counterReady:R.counterTarget(battle)?.ready??null,counterDeadline:R.counterTarget(battle)?.deadline??null,crouch:battleStage.crouch,glow:battleStage.counterGlow,swing:battleStage.swing,hits:battle.hits,style:battleStage.style,roll:battleStage.roll,positions:{heroX:battleStage.heroX,foeX:battleStage.foeX},wind:battleStage.wind,heroY:battleStage.heroY,bladeExposure:playerSockets?.bladeExposure,lineup:battleStage.entryHero?{hero:battleStage.entryHero,foe:battleStage.entryFoe}:null,cameraScale:battleStage.cameraScale,counterRate:battleStage.counterRate,counterScene:battleStage.counterScene,defeat:battleStage.defeat}:null,child:{...child},npcFace:NPC.face,npcX:NPC.x,npcZ:NPC.z,npcWalking:NPC.walking,walking,swing,gearCarry:stageCarryInspect(),gearQueued:queuedSwing,actionMode,spoken:dialogueIndex,speaking:!!dialog&&dialogueIndex<dialoguePlan.length,inside,loftInside,loftFloor:S.level??0,loftStairs:!!S.stairs,loftY:loftInside?R.loftY(S,W):null,loftFold,transit:!!transit,open,fold,loftOpen,loftUpperVisible,loftLowerVisible,loftLowerFold,loftUpperFold,loftRoofVisible,loftRoofLift,loftThresholdFloorVisible,doorAlpha,homeContentsVisible:ghostHome.alpha===1,sunBlocked:inside,padAnchor:anchor?{...anchor}:null,shopInside,shopFold,shopOpen,tallInside,tallFloor:tallInside?S.level:null,tallFlight:tallInside?S.flight:null,tallY:tallInside?R.tallY(S,W):null,tallLevel,tallFold,tallOpen,viewMode,tilt,perspective,yaw,occluders:fading.map(o=>({kind:o.kind,alpha:o.alpha})),shadowMode:!!target,edge:W.PAPER_EDGE,zoom:z,zoomTarget:zGoal,vertices:map[1]}),matrix,viewMatrix:()=>lastCameraMat};
 if(boot)await boot.stage(92,'冒険を開いています');
 requestAnimationFrame(frame);
 }
