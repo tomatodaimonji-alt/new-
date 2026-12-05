@@ -211,7 +211,7 @@
  filter:drop-shadow(.3px 1px 1.2px #39291a4b) saturate(.63);
 }
 
-</style></head><body><main id="scene" data-control-skin="a" data-release="試作 101"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
+</style></head><body><main id="scene" data-control-skin="a" data-release="試作 102"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
 <div id="boot" role="status" aria-live="polite">
  <div class="boot-postcard">
   <svg viewBox="0 0 260 133" class="boot-picture" aria-hidden="true">
@@ -237,7 +237,7 @@
 <div class="top"><span class="glass pill" id="clock">--:--</span><span class="glass pill bat" id="power" data-charging="false" aria-label="バッテリー"><svg width="31" height="12" viewBox="0 0 31 12" aria-hidden="true"><rect x="1" y="1" width="17" height="10" rx="2" stroke="#f7ebce" fill="none"/><path d="M20 4v4" stroke="#f7ebce"/><rect id="batfill" x="3" y="3" width="0" height="6" rx="1" fill="#c9d9a1"/><path class="charge-icon" d="M27.5 0.8 22.2 7.1h3.6l-1.3 4.2L30.4 4.6h-3.7z" fill="#e8f5ad"/></svg><span id="battery">—</span></span></div>
 <div class="dev-stack left" aria-label="試作情報">
  <button class="glass pill" id="warpRevision" type="button">改修地点付近にワープ</button>
- <span class="glass pill" id="currentVersion">現在 v101</span>
+ <span class="glass pill" id="currentVersion">現在 v102</span>
 </div>
 <div class="dev-stack right" aria-label="ツール">
  <button class="glass pill" id="noteToggle" type="button" aria-pressed="false">メモ</button>
@@ -687,6 +687,18 @@ function makeHopper(w,id=0){
  const points=hopperRoutes[id]
   .map(([x,v])=>({x,z:w.trailZ(x)+v}));
  return {id,x:points[0].x,z:points[0].z,points,next:1,heading:[2.91,2.45,-2.45][id],respawn:0,immunity:0,state:'patrol',warning:0,hold:.38,lost:0,phase:0,moving:false};
+}
+const angleDelta=(from,to)=>Math.atan2(Math.sin(to-from),Math.cos(to-from));
+// Presentation-only turning: the AI can notice the player instantly, but
+// a paper silhouette shouldn't twitch back and forth at the mirror boundary.
+function hopperViewPose(previous,heading,phase,dt){
+ const turn=previous?clamp(angleDelta(previous.heading,heading),-dt*9,dt*9):0;
+ const projected=previous?previous.heading+turn:heading;
+ const angle=Math.atan2(Math.sin(projected),Math.cos(projected)),cos=Math.cos(angle);
+ const side=cos>.18?1:cos<-.18?-1:(previous?.side??(cos>=0?1:-1));
+ const stretch=Math.sin(Math.PI*clamp(phase,0,1));
+ const bend=previous?previous.bend+(stretch-previous.bend)*(1-Math.exp(-dt*28)):stretch;
+ return {heading:angle,side,bend};
 }
 function hopperSight(e,p,w){
  if(!inPrairie(p.x,w))return false;
@@ -1140,7 +1152,7 @@ function denTraverse(tr,t,w){
   y:.034+(D.base-.034)*(tr.enter?q:1-q),view:tr.enter||t<.58?0:-1,fold,open};
 }
 
-const R={denLandingAt,denWestCovers,denDoorIntent,denWalk,denTraverse,cameraX,inPrairie,prairieTownEntry,prairieSide,makeHopper,hopperSight,updateHopper,tickHopperSpawn,downHopper,encounter,startBattle,battleInput,battleTick,battleMotion,defeatMotion,COUNTER_CONTACT,battlePeak,battleWindow,onBeat,canCounter,counterTarget,counterOnBeat,COUNTER_MAX,COUNTER_SLOW,COUNTER_BEAT,BATTLE_PATH,BATTLE_HALF,BATTLE_SLOTS,battleCameraScale,battleLineup,BATTLE_WINDOW,BATTLE_HP,BATTLE_ENEMY_HP,BATTLE_DUR,HOPPER_RESPAWN,shopDoorIntent,shopTraverse,surfGain,autoExit,speed,stepBeat,farEdge,autoEnter,HOME_TIME,homeCue,homeTraverse,insideWalk,loftWalk,loftY,tallWalk,tallY,npcPatrol,NPC_LOOP,childPatrol,CHILD_LOOP,shelter,covers,fadeOccluders,direction,padDirection,pad,walk,floor,clamp,point,turn,step,zoom:(a,b)=>clamp(a*b,.62,1.7),J,K,MIN,MAX};
+const R={denLandingAt,denWestCovers,denDoorIntent,denWalk,denTraverse,cameraX,inPrairie,prairieTownEntry,prairieSide,makeHopper,hopperViewPose,angleDelta,hopperSight,updateHopper,tickHopperSpawn,downHopper,encounter,startBattle,battleInput,battleTick,battleMotion,defeatMotion,COUNTER_CONTACT,battlePeak,battleWindow,onBeat,canCounter,counterTarget,counterOnBeat,COUNTER_MAX,COUNTER_SLOW,COUNTER_BEAT,BATTLE_PATH,BATTLE_HALF,BATTLE_SLOTS,battleCameraScale,battleLineup,BATTLE_WINDOW,BATTLE_HP,BATTLE_ENEMY_HP,BATTLE_DUR,HOPPER_RESPAWN,shopDoorIntent,shopTraverse,surfGain,autoExit,speed,stepBeat,farEdge,autoEnter,HOME_TIME,homeCue,homeTraverse,insideWalk,loftWalk,loftY,tallWalk,tallY,npcPatrol,NPC_LOOP,childPatrol,CHILD_LOOP,shelter,covers,fadeOccluders,direction,padDirection,pad,walk,floor,clamp,point,turn,step,zoom:(a,b)=>clamp(a*b,.62,1.7),J,K,MIN,MAX};
 if(typeof module!=='undefined')module.exports=R;else g.PelRoute=R;
 })(globalThis);
 </script><script>(function(root){
@@ -5303,7 +5315,7 @@ function paperTopple(v,amount){
  }
  return v;
 }
-function hopperPaper(stretch=0,heading=0,roll=0,knocked=false,fall=0){
+function hopperPaper(stretch=0,heading=0,roll=0,knocked=false,fall=0,sideHint=null){
  const m=paperModel(({cut,disc})=>{
   const fiber='#ebd69e',edge='#b4b67a';
   // Rabbit ears: one whole, one cut short, so the silhouette remains distinctive at field scale.
@@ -5353,7 +5365,7 @@ function hopperPaper(stretch=0,heading=0,roll=0,knocked=false,fall=0){
   disc(cx,cy,.080,.069,'#b58348','#946340',fiber,.129,.088);
   disc(cx-.009,cy+.012,.047,.037,'#d9ae62','#987443',fiber,.138,.126);
  });
- const side=Math.cos(heading)>=0?1:-1, lean=Math.atan2(Math.sin(heading),Math.abs(Math.cos(heading)))*.46;
+ const side=sideHint??(Math.cos(heading)>=0?1:-1), lean=Math.atan2(Math.sin(heading),Math.abs(Math.cos(heading)))*.46;
  const c=Math.cos(lean),s=Math.sin(lean),cr=Math.cos(roll),sr=Math.sin(roll);
  for(let i=0;i<m.length;i+=7){
   const x=m[i]*side,z=m[i+2],u=x*c-z*s,y=m[i+1]-.44;
@@ -5983,11 +5995,11 @@ let command=0,eventSeen=-1,popTime=0,battleStep=-1,battleStepPhase='',entryFoeSt
 const battleDeck=buffer(W.battleDeck());
 const hoppers=Array.from({length:3},(_,i)=>R.makeHopper(W,i));
 const hopperActors=hoppers.map((h,i)=>({alert:$(i?'hopperAlert'+i:'hopperAlert'),buffer:buffer(Rig.hopperPaper(0,h.heading)),key:'',visible:false}));
-function showHopper(a,x,y,z,ground,direction,phase,roll=0,down=false,fall=0,alpha=1){
+function showHopper(a,x,y,z,ground,direction,phase,roll=0,down=false,fall=0,alpha=1,side=null){
  Object.assign(a,{x,y,z,ground,alpha,down,fall});
- const dir=Math.round(direction*10),bent=Math.min(6,Math.floor(R.clamp(phase,0,.999)*7)),lean=Math.round(roll*26),key=[dir,bent,lean,down,fall].join(':');
+ const dir=Math.round(direction*42),bent=Math.round(R.clamp(phase,0,1)*30),lean=Math.round(roll*45),key=[dir,bent,lean,down,fall,side].join(':');
  if(key!==a.key){
-  const v=Rig.hopperPaper(bent/6,dir/10,lean/26,down,fall);
+  const v=Rig.hopperPaper(bent/30,dir/42,lean/45,down,fall,side);
   gl.bindBuffer(gl.ARRAY_BUFFER,a.buffer[0]);gl.bufferData(gl.ARRAY_BUFFER,v,gl.DYNAMIC_DRAW);
   a.buffer[1]=v.length/7;a.key=key;
  }
@@ -5998,9 +6010,14 @@ function updatePrairieEnemy(dt){
   const a=hopperActors[h.id],alive=R.tickHopperSpawn(h,S,dt,W);
   if(alive&&!battle)R.updateHopper(h,S,dt,W);
   a.visible=alive&&(battle?h===battleTarget:inPrairie&&Math.abs(h.x-S.x)<16&&Math.abs(h.z-S.z)<12);
-  if(!a.visible)continue;
+  if(!a.visible){a.fieldPose=null;continue;}
   const ground=R.floor(h,W);
-  if(!battle){showHopper(a,h.x,ground+.21*Math.sin(Math.PI*h.phase),h.z,ground,h.heading,h.phase);continue;}
+  if(!battle){
+   const visual=a.fieldPose=R.hopperViewPose(a.fieldPose,h.heading,h.phase,dt);
+   showHopper(a,h.x,ground+.21*Math.sin(Math.PI*h.phase),h.z,ground,visual.heading,visual.bend,0,false,0,1,visual.side);
+   continue;
+  }
+  a.fieldPose=null;
   const {q,x,y,z,foeX,hop,foePose}=battleStage;
   const deckY=y+battleStage.lift+.012,entry=battleStage.entryFoe;
   if(entry){
@@ -6011,7 +6028,7 @@ function updatePrairieEnemy(dt){
   const ko=battle.phase==='win'?battleStage.defeat:null;
   if(ko?.alpha<=0){a.visible=false;continue;}
   showHopper(a,h.x+(x+foeX-h.x)*q,ground+(deckY+hop-ground)*q,h.z+(z-h.z)*q,ground+(deckY-ground)*q,
-   h.heading+(Math.PI-h.heading)*q,foePose,battleStage.roll,!!ko,ko?.fall??0,ko?.alpha??1);
+   h.heading+R.angleDelta(h.heading,Math.PI)*q,foePose,battleStage.roll,!!ko,ko?.fall??0,ko?.alpha??1);
  }
 }
 function placeHopperAlert(matrix){
@@ -6959,8 +6976,10 @@ function update(dt){
   gl.uniform1f(lighting.opacity,alpha);draw(mesh,x,y,z);gl.uniform1f(lighting.opacity,1);
   gl.disable(gl.BLEND);gl.depthFunc(gl.LEQUAL);gl.depthMask(true);
  };
- for(const a of hopperActors)if(a.visible)paintActor(a.buffer,a.x,a.y,a.z,a.alpha);
+ // Both kinds of moving paper character receive only scenery shadows.
+ // Using the moving-caster atlas here lets yesterday's pose stripe today's face.
  if(receiverMat)useSun(receiver,receiverMat);else gl.uniform1f(lighting.strength,0);
+ for(const a of hopperActors)if(a.visible)paintActor(a.buffer,a.x,a.y,a.z,a.alpha);
  gl.uniform1f(lighting.lampReceive,0);
  if(denInterior)gl.uniform1f(lighting.denInk,1);
  gl.uniform1f(lighting.counterGlow,stagePose?.counterGlow||0);
