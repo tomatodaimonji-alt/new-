@@ -211,7 +211,7 @@
  filter:drop-shadow(.3px 1px 1.2px #39291a4b) saturate(.63);
 }
 
-</style></head><body><main id="scene" data-control-skin="a" data-release="試作 105"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
+</style></head><body><main id="scene" data-control-skin="a" data-release="試作 106"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
 <div id="boot" role="status" aria-live="polite">
  <div class="boot-postcard">
   <svg viewBox="0 0 260 133" class="boot-picture" aria-hidden="true">
@@ -237,7 +237,7 @@
 <div class="top"><span class="glass pill" id="clock">--:--</span><span class="glass pill bat" id="power" data-charging="false" aria-label="バッテリー"><svg width="31" height="12" viewBox="0 0 31 12" aria-hidden="true"><rect x="1" y="1" width="17" height="10" rx="2" stroke="#f7ebce" fill="none"/><path d="M20 4v4" stroke="#f7ebce"/><rect id="batfill" x="3" y="3" width="0" height="6" rx="1" fill="#c9d9a1"/><path class="charge-icon" d="M27.5 0.8 22.2 7.1h3.6l-1.3 4.2L30.4 4.6h-3.7z" fill="#e8f5ad"/></svg><span id="battery">—</span></span></div>
 <div class="dev-stack left" aria-label="試作情報">
  <button class="glass pill" id="warpRevision" type="button">改修地点付近にワープ</button>
- <span class="glass pill" id="currentVersion">現在 v105</span>
+ <span class="glass pill" id="currentVersion">現在 v106</span>
 </div>
 <div class="dev-stack right" aria-label="ツール">
  <button class="glass pill" id="noteToggle" type="button" aria-pressed="false">メモ</button>
@@ -875,14 +875,13 @@ function canCounter(b){
  return !!s&&s.tap===null&&b.t>=s.start;
 }
 function defeatMotion(phase,t){
- if(phase!=='win'&&phase!=='lose')return {down:false,fall:0,alpha:1};
- // The defeated foe freezes on its feet with cross eyes for a beat.
- // The actual tip accelerates and stops on contact like a dropped paper cutout.
- if(phase==='win'){
-  const drop=clamp((t-.26)/.145,0,1);
-  return {down:true,fall:drop**1.72,alpha:1-curve(t,.53,.98)};
- }
- return {down:true,fall:curve(t,.055,.335),alpha:1-curve(t,.43,.98)};
+ if(phase!=='win'&&phase!=='lose')return {down:false,fall:0,sway:0,alpha:1};
+ // The cross-eyed figure briefly rocks around its feet into/away from the
+ // camera, then tips under a sharp acceleration like a dropped paper cutout.
+ const wait=.26,u=clamp(t/wait,0,1);
+ const sway=u>0&&u<1?.14*Math.sin(u*Math.PI*2)*Math.sin(u*Math.PI):0;
+ const drop=clamp((t-wait)/.145,0,1);
+ return {down:true,fall:drop**1.72,sway,alpha:1-curve(t,phase==='win'?.53:.43,.98)};
 }
 function battleMotion(b){
  const p=BATTLE_PATH[b.phase],t=b.t;
@@ -5445,7 +5444,7 @@ function pose(rig,options={},dest){
  }
  const at=v=>[v[0]*SCALE*face,v[1]*SCALE,v[2]*SCALE];
  const planted=(T,y)=>at(xyz(T,...foldLeg(T,0,y,0)));
- if(options.fall>0)paperTopple(mesh,options.fall);
+ if(options.fall>0||options.sway)paperTopple(mesh,options.fall??0,options.sway??0);
  return {mesh,sockets:{rightFoot:planted(rightLeg,-.34),leftFoot:planted(leftLeg,-.34),
   rightKnee:planted(rightLeg,-.14),leftKnee:planted(leftLeg,-.14),neck:at(headPivot.origin),rightGrip:at(xyz(handR,...gripR)),leftGrip:at(xyz(handL,...gripL)),sword:at(swordPivot.origin),swordTip:at(xyz(swordPivot,0,bladeY,0)),swordTrace:at(xyz(swordPivot,0,.133+(.79-.133)*exposed*.38,0)),bladeExposure:exposed,shield:at(shieldPivot.origin),shieldFace:at(xyz(shieldPivot,.035,.035,.158))}};
 }
@@ -5479,8 +5478,8 @@ function townChild(face=1,foot=0){
 // Layered cut-paper grasshopper with hare ears and a frayed dandelion puff.
 // Its near leg, wing, eyes and ears each have their own paper thickness.
 // Rotate the entire layered figure about its feet, so all paper parts land together.
-function paperTopple(v,amount){
- const a=Math.PI*.485*amount,c=Math.cos(a),s=Math.sin(a);
+function paperTopple(v,amount,sway=0){
+ const a=Math.PI*.485*amount+sway,c=Math.cos(a),s=Math.sin(a);
  for(let i=0;i<v.length;i+=7){
   const y=v[i+1],z=v[i+2];
   v[i+1]=y*c+z*s+.115*amount;
@@ -5488,7 +5487,7 @@ function paperTopple(v,amount){
  }
  return v;
 }
-function hopperPaper(stretch=0,heading=0,roll=0,knocked=false,fall=0,sideHint=null){
+function hopperPaper(stretch=0,heading=0,roll=0,knocked=false,fall=0,sideHint=null,sway=0){
  const m=paperModel(({cut,disc})=>{
   const fiber='#ebd69e',edge='#b4b67a';
   // Rabbit ears: one whole, one cut short, so the silhouette remains distinctive at field scale.
@@ -5544,7 +5543,7 @@ function hopperPaper(stretch=0,heading=0,roll=0,knocked=false,fall=0,sideHint=nu
   const x=m[i]*side,z=m[i+2],u=x*c-z*s,y=m[i+1]-.44;
   m[i]=u*cr-y*sr;m[i+1]=.44+u*sr+y*cr;m[i+2]=x*s+z*c;
  }
- return fall>0?paperTopple(m,fall):m;
+ return fall>0||sway?paperTopple(m,fall,sway):m;
 }
 const R={SCALE,DURATION,make,pose,townChild,hopperPaper};
 if(typeof module!=='undefined')module.exports=R;else root.PelRig=R;
@@ -5763,11 +5762,11 @@ if(boot)await boot.stage(62,'キャラクターを用意しています');
 const player=Rig.make(W);
 let playerData=Rig.pose(player).mesh,playerSockets=null,lastPose='';
 const playerBuffer=[gl.createBuffer(),playerData.length/7];
-function animatePlayer(f,walk,hit,narrow,guard=0,deflect=0,style=0,wind=0,air=0,sheathe=0,comboRelease=0,crouch=0,knocked=false,fall=0){
- const key=[f,walk,hit,narrow,guard,deflect,style,wind,air,sheathe,comboRelease,crouch,knocked,fall].join(',');
+function animatePlayer(f,walk,hit,narrow,guard=0,deflect=0,style=0,wind=0,air=0,sheathe=0,comboRelease=0,crouch=0,knocked=false,fall=0,sway=0){
+ const key=[f,walk,hit,narrow,guard,deflect,style,wind,air,sheathe,comboRelease,crouch,knocked,fall,sway].join(',');
  if(key!==lastPose){
   lastPose=key;
-  const result=Rig.pose(player,{face:f,walk,attack:hit,narrow,guard,deflect,style,wind,air,sheathe,comboRelease,crouch,knocked,fall},playerData);
+  const result=Rig.pose(player,{face:f,walk,attack:hit,narrow,guard,deflect,style,wind,air,sheathe,comboRelease,crouch,knocked,fall,sway},playerData);
   playerData=result.mesh;playerBuffer[1]=playerData.length/7;playerSockets=result.sockets;
   gl.bindBuffer(gl.ARRAY_BUFFER,playerBuffer[0]);gl.bufferData(gl.ARRAY_BUFFER,playerData,gl.DYNAMIC_DRAW);
  }
@@ -6200,11 +6199,11 @@ let command=0,eventSeen=-1,popTime=0,battleStep=-1,battleStepPhase='',entryFoeSt
 const battleDeck=buffer(W.battleDeck());
 const hoppers=Array.from({length:3},(_,i)=>R.makeHopper(W,i));
 const hopperActors=hoppers.map((h,i)=>({alert:$(i?'hopperAlert'+i:'hopperAlert'),buffer:buffer(Rig.hopperPaper(0,h.heading)),key:'',visible:false}));
-function showHopper(a,x,y,z,ground,direction,phase,roll=0,down=false,fall=0,alpha=1,side=null){
+function showHopper(a,x,y,z,ground,direction,phase,roll=0,down=false,fall=0,alpha=1,side=null,sway=0){
  Object.assign(a,{x,y,z,ground,alpha,down,fall});
- const dir=Math.round(direction*42),bent=Math.round(R.clamp(phase,0,1)*30),lean=Math.round(roll*45),key=[dir,bent,lean,down,fall,side].join(':');
+ const dir=Math.round(direction*42),bent=Math.round(R.clamp(phase,0,1)*30),lean=Math.round(roll*45),key=[dir,bent,lean,down,fall,side,sway].join(':');
  if(key!==a.key){
-  const v=Rig.hopperPaper(bent/30,dir/42,lean/45,down,fall,side);
+  const v=Rig.hopperPaper(bent/30,dir/42,lean/45,down,fall,side,sway);
   gl.bindBuffer(gl.ARRAY_BUFFER,a.buffer[0]);gl.bufferData(gl.ARRAY_BUFFER,v,gl.DYNAMIC_DRAW);
   a.buffer[1]=v.length/7;a.key=key;
  }
@@ -6233,7 +6232,7 @@ function updatePrairieEnemy(dt){
   const ko=battle.phase==='win'?battleStage.defeat:null;
   if(ko?.alpha<=0){a.visible=false;continue;}
   showHopper(a,h.x+(x+foeX-h.x)*q,ground+(deckY+hop-ground)*q,h.z+(z-h.z)*q,ground+(deckY-ground)*q,
-   h.heading+R.angleDelta(h.heading,Math.PI)*q,foePose,battleStage.roll,!!ko,ko?.fall??0,ko?.alpha??1);
+   h.heading+R.angleDelta(h.heading,Math.PI)*q,foePose,battleStage.roll,!!ko,ko?.fall??0,ko?.alpha??1,null,ko?.sway??0);
  }
 }
 function placeHopperAlert(matrix){
@@ -7023,7 +7022,7 @@ function update(dt){
  }:P;
  const motion=walking||swing>0||!!battle, actorFace=lineup?(Math.cos(lineup.heading)>=0?1:-1):bq>.18?1:swing>0?swingFace:face;
  const heroKO=battle?.phase==='lose'?stagePose?.defeat:null,heroAlpha=heroKO?.alpha??1;
- const l=light, actor=animatePlayer(actorFace,stagePose?.stride??(walking?moving:undefined),stagePose?.swing|| (swing>0?1-swing/Rig.DURATION:0),transit?smoothStep(transit.t,0,.24)*(1-smoothStep(transit.t,.78,1)):0,stagePose?.guard,stagePose?.deflect,stagePose?.style,stagePose?.wind,stagePose?.air,stagePose?.sheathe,stagePose?.comboRelease,stagePose?.crouch,!!heroKO,heroKO?.fall??0);
+ const l=light, actor=animatePlayer(actorFace,stagePose?.stride??(walking?moving:undefined),stagePose?.swing|| (swing>0?1-swing/Rig.DURATION:0),transit?smoothStep(transit.t,0,.24)*(1-smoothStep(transit.t,.78,1)):0,stagePose?.guard,stagePose?.deflect,stagePose?.style,stagePose?.wind,stagePose?.air,stagePose?.sheathe,stagePose?.comboRelease,stagePose?.crouch,!!heroKO,heroKO?.fall??0,heroKO?.sway??0);
  const nearHome=1-R.clamp((Math.abs(P.x-2.1)-2.0)/6.0,0,1);
  const wantAimY=1+perspective*4+1.42*homeFocus+1.12*nearHome*(1-homeFocus)*(1-coastal)-.46*coastal+loftFocus*(1.67+loftAltitude*.57)+shopFocus*.82+tallFocus*(1.59+tallAltitude*.88)+denAltitude+denFocus*1.16+doorNear*.69;
  const wantTilt=tilt+.036*doorNear-.168*denFocus-.055*shopFocus-.045*loftFocus*(1-Math.min(1,loftAltitude/2.9));
