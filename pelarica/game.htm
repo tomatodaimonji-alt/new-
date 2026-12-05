@@ -315,7 +315,7 @@
  box-shadow:0 2px #8d6945,0 3px 3px #62452e67,inset 0 0 0 2px #f3d1a66e,inset 0 -2px 0 #a87c4d57;
 }
 
-</style></head><body><main id="scene" data-control-skin="a" data-release="試作 142"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
+</style></head><body><main id="scene" data-control-skin="a" data-release="試作 143"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
 <div id="boot" role="status" aria-live="polite">
  <div class="boot-postcard">
   <svg viewBox="0 0 260 133" class="boot-picture" aria-hidden="true">
@@ -347,7 +347,7 @@
  </section><span class="glass pill bat" id="power" data-charging="false" aria-label="バッテリー"><svg width="31" height="12" viewBox="0 0 31 12" aria-hidden="true"><rect x="1" y="1" width="17" height="10" rx="2" stroke="#f7ebce" fill="none"/><path d="M20 4v4" stroke="#f7ebce"/><rect id="batfill" x="3" y="3" width="0" height="6" rx="1" fill="#c9d9a1"/><path class="charge-icon" d="M27.5 0.8 22.2 7.1h3.6l-1.3 4.2L30.4 4.6h-3.7z" fill="#e8f5ad"/></svg><span id="battery">—</span></span></div>
 <div class="dev-stack left" aria-label="試作情報">
  <button class="glass pill" id="warpRevision" type="button">改修地点付近にワープ</button>
- <span class="glass pill" id="currentVersion">現在 v142</span>
+ <span class="glass pill" id="currentVersion">現在 v143</span>
 </div>
 <div class="dev-stack right" aria-label="ツール">
  <button class="glass pill" id="noteToggle" type="button" aria-controls="noteLayer" aria-pressed="false">メモ</button>
@@ -7441,7 +7441,9 @@ function battleFrame(dt){
   if(/^counter[1-3]$/.test(b.event))newCounterHit=Number(b.event.slice(-1));
   if(newCounterHit&&quietCounter!==newCounterHit-1){quietCounterBed();quietCounter=newCounterHit-1;}
   if(b.event==='parry')quietCounter=-1;
-  eventSeen=b.seq;if(b.event!=='lose')battleCue(b.event);
+  eventSeen=b.seq;
+  // The opening animation replays a hit already heard on the field.
+  if(b.event!=='lose'&&!(b.phase==='opening'&&b.event==='swordHit'))battleCue(b.event);
   popTime=b.pop?.text ? .44 : 0;
  }
  if(b.phase==='lose'&&oldPhase==='lose'){
@@ -7686,7 +7688,7 @@ function updateNpc(dt){
 // Field-only equipment state. Battle poses take over without changing damage windows.
 const FIELD_DRAW=.13,FIELD_RETURN=.46,FIELD_READY_HOLD=1.60;
 let fieldCarry=1,gearHold=0,queuedSwing=false;
-let swing=0,swingFace=1,dialog=null,lineIndex=0,nearby=null,actionMode='';
+let swing=0,swingFace=1,swingAim={x:1,z:0},dialog=null,lineIndex=0,nearby=null,actionMode='';
 let dialoguePlan=[],dialogueElapsed=0,dialogueIndex=0;
 const dismissedHints=new Set();
 const actionBtn=$('action'),actionIcon=$('actionIcon'),dialogPanel=$('dialog'),interactHint=$('interactHint');
@@ -7868,7 +7870,7 @@ function pressAction(){
   if(nearby===shopClerkTalk)turnClerkTowardPlayer();
   dialogueCue();dialog=nearby;lineIndex=0;swing=0;queuedSwing=false;resetInputs();updateNpc(0);showLine();dialogPanel.hidden=false;syncAction();
  }else if(swing<=0&&!queuedSwing){
-  swingFace=face;gearHold=FIELD_READY_HOLD;
+  swingFace=face;swingAim={...aim};gearHold=FIELD_READY_HOLD;
   swing=Rig.DURATION;queuedSwing=fieldCarry>.0001;
  }
 }
@@ -8259,12 +8261,16 @@ function update(dt){
  S=next;
  updateCoinDrops(dt,walking&&!battle&&!battleWas&&!transit&&!denTran&&denLevel<0&&!inside&&!loftInside&&!tallInside&&!shopInside&&R.inPrairie(S.x,W));
  if(!battle&&!battleWas&&!battleGrace&&!transit&&!denTran&&denLevel<0&&!dialog&&!reward&&!inside&&!loftInside&&!tallInside&&!shopInside){
-  const first=contact&&R.encounter(hoppers,S,W,true,aim);
-  const other=first||R.encounter(hoppers,S,W,false);
-  // An approaching foe must not steal the opening hit solely because
-  // the same attack input is still busy drawing the sword off the back.
-  const armedOpening=!first&&other&&(queuedSwing||swing>Rig.DURATION*.62)&&R.encounter([other],S,W,true,aim);
-  if(other){beginBattle(other,!!(first||armedOpening));battleFrame(0);}
+  // Only the sword's contact frame can earn an opening strike. Bumping
+  // the foe during the draw or an empty swing starts an ordinary battle.
+  const first=contact&&fieldCarry===0&&R.encounter(hoppers,S,W,true,swingAim);
+  if(first){
+   battleCue('swordHit');
+   beginBattle(first,true);battleFrame(0);
+  }else{
+   const other=R.encounter(hoppers,S,W,false);
+   if(other){beginBattle(other,false);battleFrame(0);}
+  }
  }
  updateNpc(dt);updatePrairieEnemy(dt);updateDenBoss();updateBossIdle(dt);
  syncAction();tickDialogue(dt);updateSurf(dt);
