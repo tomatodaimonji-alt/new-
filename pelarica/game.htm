@@ -211,7 +211,7 @@
  filter:drop-shadow(.3px 1px 1.2px #39291a4b) saturate(.63);
 }
 
-</style></head><body><main id="scene" data-control-skin="a" data-release="試作 89"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
+</style></head><body><main id="scene" data-control-skin="a" data-release="試作 90"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
 <div id="boot" role="status" aria-live="polite">
  <div class="boot-postcard">
   <svg viewBox="0 0 260 133" class="boot-picture" aria-hidden="true">
@@ -237,7 +237,7 @@
 <div class="top"><span class="glass pill" id="clock">--:--</span><span class="glass pill bat" id="power" data-charging="false" aria-label="バッテリー"><svg width="31" height="12" viewBox="0 0 31 12" aria-hidden="true"><rect x="1" y="1" width="17" height="10" rx="2" stroke="#f7ebce" fill="none"/><path d="M20 4v4" stroke="#f7ebce"/><rect id="batfill" x="3" y="3" width="0" height="6" rx="1" fill="#c9d9a1"/><path class="charge-icon" d="M27.5 0.8 22.2 7.1h3.6l-1.3 4.2L30.4 4.6h-3.7z" fill="#e8f5ad"/></svg><span id="battery">—</span></span></div>
 <div class="dev-stack left" aria-label="試作情報">
  <button class="glass pill" id="warpRevision" type="button">改修地点付近にワープ</button>
- <span class="glass pill" id="currentVersion">現在 v89</span>
+ <span class="glass pill" id="currentVersion">現在 v90</span>
 </div>
 <div class="dev-stack right" aria-label="ツール">
  <button class="glass pill" id="noteToggle" type="button" aria-pressed="false">メモ</button>
@@ -1135,11 +1135,11 @@ const shoreSteps=[{z:2.8,span:.56,drop:.12},{z:5.3,span:.68,drop:.18}];
 function floorY(x,z){
  return -shoreSteps.reduce((y,s)=>y+s.drop*Math.max(0,Math.min(1,(z-contour(x,s.z))/s.span)),0);
 }
-// The prairie is cut from one colored stock across all three walking heights.
+// The village and prairie each use one paper stock across their walking heights.
 const mixPaper=(a,b,t)=>{const x=rgb(a),y=rgb(b);return x.map((c,i)=>c+(y[i]-c)*t);};
 const groundStock=x=>mixPaper(pal.ground,'#b1bd7d',easing((x-PRAIRIE_GATE.x-2.2)/7.8));
-const prairieStock=x=>easing((x-(PRAIRIE_GATE.x-2.82))/3.64);
-const terraceStock=(x,fold)=>fold?mixPaper('#99ad75',groundStock(x),prairieStock(x)):groundStock(x);
+const grassCellSize=.8;
+const coastGroundStock=j=>groundStock(GROUND_WEST+Math.floor(j/4)*grassCellSize);
 function coastPaper(m,liquid){
  const {quad}=m,end=32;
  const soil=['#c8a56e','#cba773','#c7a06c','#c7a16f'];
@@ -1169,10 +1169,10 @@ function coastOverhang(m){
  for(let j=0;j<(GROUND_EAST-GROUND_WEST)*5;j++){
   const a=paper(GROUND_WEST+j*.2),b=paper(GROUND_WEST+(j+1)*.2);
   for(let k=0;k<4;k++){
-   const x=GROUND_WEST+j*.2,v=prairieStock(x),base=[pal.ground,'#a0b779','#91a666','#859b60'][k];
-   // Only the once-horizontal lip is the same stock as the terrace; the downward folds keep their depth.
-   const c=k===0?mixPaper(base,groundStock(x),v):k===1?mixPaper(base,shade(groundStock(x),.965),v):base;
-   quad(a[k],b[k],b[k+1],a[k+1],c,.95);
+   // Match the grass sheet at the joint; keep the downward paper folds darker.
+   const stock=coastGroundStock(j);
+   const c=[stock,shade(stock,.965),'#91a666','#859b60'][k];
+   quad(a[k],b[k],b[k+1],a[k+1],c,k===0?1:.95);
    if(k>1)quad(back(a[k],k),back(b[k],k),back(b[k+1],k+1),back(a[k+1],k+1),'#6d8250',.78);
   }
   quad(a[4],b[4],back(b[4],4),back(a[4],4),'#b0b681',.53);
@@ -1964,7 +1964,7 @@ for(let i=0;i<(GROUND_EAST-start)/4;i++){
   if(c-a>.001)for(let k=0;k<5;k++){
    const t=k/5,u=(k+1)/5,xx=x+4*t,xe=x+4*u;
    const ax=a+(b-a)*t,bx=a+(b-a)*u,cx=c+(d-c)*t,dx=c+(d-c)*u;
-   quad([xx,y,ax],[xe,y,bx],[xe,h,dx],[xx,h,cx],terraceStock(xx,j===1||j===3));
+   quad([xx,y,ax],[xe,y,bx],[xe,h,dx],[xx,h,cx],groundStock(xx));
   }
  }
 }
@@ -5522,7 +5522,8 @@ const battleCommands=['attack','item','escape'];
 const comboClock=$('counterClock'),comboFill=$('counterClockFill'),comboChips=$('counterChips');
 const comboSlots=[0,1,2].map(i=>$('counterChip'+i)),guardSpark=$('guardSpark'),guardSparkShape=$('guardSparkShape');
 const counterSpark=$('counterSpark'),counterSparkShape=$('counterSparkShape');
-const COUNTER_SPARK_TIME=.245;let counterImpact=null,parryGain=null,quietCounter=-1;
+const COUNTER_SPARK_TIME=.245,GUARD_SPARK_TIME=.41;
+let counterImpact=null,criticalImpact=null,parryGain=null,quietCounter=-1;
 const shieldContact=Rig.pose(player,{guard:1}).sockets.shieldFace;
 const amberBeat=$('battleBeat'),beatBand=$('battleBeatBand'),beatDot=$('battleBeatDot'),battlePop=$('battlePop'),battleWipe=$('battleWipe');
 const battleSheets=[0,1,2].map(i=>$('battleSheet'+i));
@@ -5622,7 +5623,7 @@ function beginBattle(h,first){
  const x=R.clamp((S.x+h.x)*.5,W.PRAIRIE.entry+6.15,W.PRAIRIE.maxX-6.15);
  const z=R.clamp((S.z+h.z)*.5,W.trailZ(x)-1.05,W.trailZ(x)+1.36);
  battleStage={x,z,y:W.floorY(x,z),q:0,lift:0,heroX:-R.BATTLE_HALF,foeX:R.BATTLE_HALF,hop:0,foePose:0,heroOrigin:{x:S.x,z:S.z},foeOrigin:{x:h.x,z:h.z},entryHero:null,entryFoe:null};
- battleGrace=0;counterImpact=null;counterSpark.hidden=true;command=0;eventSeen=-1;popTime=0;battleStep=-1;battleStepPhase='';entryFoeStep=-1;
+ battleGrace=0;counterImpact=criticalImpact=null;counterSpark.hidden=guardSpark.hidden=true;command=0;eventSeen=-1;popTime=0;battleStep=-1;battleStepPhase='';entryFoeStep=-1;
  swing=0;resetInputs();scene.classList.toggle('battling',true);battleMusic(true);
 }
 function finishBattle(result){
@@ -5637,7 +5638,7 @@ function finishBattle(result){
   other.immunity=Math.max(other.immunity,1.35);
   if(other.state==='alert'||other.state==='chase'){other.state='return';other.warning=0;}
  }
- battleGrace=1.55;counterImpact=null;counterSpark.hidden=true;resetInputs();battle=null;battleStage=null;battleTarget=null;
+ battleGrace=1.55;counterImpact=criticalImpact=null;counterSpark.hidden=guardSpark.hidden=true;resetInputs();battle=null;battleStage=null;battleTarget=null;
  battleMusic(false);scene.classList.toggle('battling',false);actionBtn.classList.toggle('on-beat',false);battlePanel.hidden=true;battleWipe.hidden=true;if(!document.hidden)flushProgress();
 }
 function battleFrame(dt){
@@ -5647,8 +5648,13 @@ function battleFrame(dt){
   counterImpact.age+=dt;
   if(counterImpact.age>=COUNTER_SPARK_TIME)counterImpact=null;
  }
- let newCounterHit=0;
+ if(criticalImpact){
+  criticalImpact.age+=dt;
+  if(criticalImpact.age>=GUARD_SPARK_TIME)criticalImpact=null;
+ }
+ let newCounterHit=0,newCritical=false;
  if(eventSeen!==b.seq){
+  newCritical=b.event==='swordPocon';
   if(/^counter[1-3]$/.test(b.event))newCounterHit=Number(b.event.slice(-1));
   if(newCounterHit&&quietCounter!==newCounterHit-1){quietCounterBed();quietCounter=newCounterHit-1;}
   if(b.event==='parry')quietCounter=-1;
@@ -5679,12 +5685,15 @@ function battleFrame(dt){
  }
  battleStep=pose.step;battleStepPhase=phase;
  Object.assign(battleStage,pose,{q:grow,lift:grow*.10,entryHero,entryFoe});
- if(newCounterHit){
+ if(newCounterHit||newCritical){
   const {x,y,z,lift}=battleStage;
-  const strike=b.queue[newCounterHit-1], contact=R.battleMotion({...b,t:strike.hit});
+  const at=newCritical?R.BATTLE_PATH.attack.hit:b.queue[newCounterHit-1].hit;
+  const contact=R.battleMotion({...b,phase:newCritical?'attack':b.phase,t:at});
   const hand=Rig.pose(player,{...contact,attack:contact.swing}).sockets.swordTip;
-  counterImpact={hit:newCounterHit,age:0,x:x+contact.heroX+hand[0],
+  const impact={hit:newCounterHit,age:0,x:x+contact.heroX+hand[0],
    y:y+lift+.012+contact.heroY+hand[1],z:z+contact.heroZ+hand[2]};
+  if(newCritical)criticalImpact=impact;
+  else counterImpact=impact;
  }
 }
 const captions={
@@ -5703,13 +5712,16 @@ function placeBattle(matrix,P){
   comboFill.style.transform='scaleX('+(stroke&&R.counterOnBeat(b)?R.clamp((stroke.deadline-t)/(stroke.deadline-stroke.ready),0,1):0)+')';
   for(let i=0;i<comboSlots.length;i++)comboSlots[i].setAttribute('data-state',b.queue[i]?.landed?'hit':b.queue[i]?.miss?'miss':b.queue[i]===stroke&&R.counterOnBeat(b)?'ready':b.queue[i]?'queued':'empty');
  }
- guardSpark.hidden=!isCombo||t>.41;
+ const guardBurst=isCombo&&t<=GUARD_SPARK_TIME;
+ guardSpark.hidden=!(guardBurst||criticalImpact);
  if(!guardSpark.hidden){
   const {x,y,z,lift}=battleStage,[sx,sy,sz]=shieldContact;
-  const pt=Talk.project(matrix,x-R.BATTLE_HALF+sx,y+lift+.012+sy,z+sz,cssW,cssH);
+  const burst=guardBurst?{age:t,x:x-R.BATTLE_HALF+sx,y:y+lift+.012+sy,z:z+sz}:criticalImpact;
+  const {age}=burst;
+  const pt=Talk.project(matrix,burst.x,burst.y,burst.z,cssW,cssH);
   guardSpark.style.left=pt.x+'px';guardSpark.style.top=pt.y+'px';
-  guardSpark.style.opacity=Math.max(0,1-Math.pow(t/.42,1.58));
-  guardSparkShape.style.transform='scale('+(.27+.91*smoothStep(t,0,.36))+') rotate('+(t*23-2)+'deg)';
+  guardSpark.style.opacity=Math.max(0,1-Math.pow(age/.42,1.58));
+  guardSparkShape.style.transform='scale('+(.27+.91*smoothStep(age,0,.36))+') rotate('+(age*23-2)+'deg)';
  }
  counterSpark.hidden=!counterImpact;
  if(counterImpact){
