@@ -211,7 +211,7 @@
  filter:drop-shadow(.3px 1px 1.2px #39291a4b) saturate(.63);
 }
 
-</style></head><body><main id="scene" data-control-skin="a" data-release="試作 95"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
+</style></head><body><main id="scene" data-control-skin="a" data-release="試作 96"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
 <div id="boot" role="status" aria-live="polite">
  <div class="boot-postcard">
   <svg viewBox="0 0 260 133" class="boot-picture" aria-hidden="true">
@@ -237,7 +237,7 @@
 <div class="top"><span class="glass pill" id="clock">--:--</span><span class="glass pill bat" id="power" data-charging="false" aria-label="バッテリー"><svg width="31" height="12" viewBox="0 0 31 12" aria-hidden="true"><rect x="1" y="1" width="17" height="10" rx="2" stroke="#f7ebce" fill="none"/><path d="M20 4v4" stroke="#f7ebce"/><rect id="batfill" x="3" y="3" width="0" height="6" rx="1" fill="#c9d9a1"/><path class="charge-icon" d="M27.5 0.8 22.2 7.1h3.6l-1.3 4.2L30.4 4.6h-3.7z" fill="#e8f5ad"/></svg><span id="battery">—</span></span></div>
 <div class="dev-stack left" aria-label="試作情報">
  <button class="glass pill" id="warpRevision" type="button">改修地点付近にワープ</button>
- <span class="glass pill" id="currentVersion">現在 v95</span>
+ <span class="glass pill" id="currentVersion">現在 v96</span>
 </div>
 <div class="dev-stack right" aria-label="ツール">
  <button class="glass pill" id="noteToggle" type="button" aria-pressed="false">メモ</button>
@@ -4184,7 +4184,57 @@ function denApproach(ridgeOnly=false){
  const m=mesh(),rng=simpleRandom(ridgeOnly?537913:630681),GX=BONE_GATE.x,GZ=BONE_GATE.z;
  const mineral=['#cbbc9d','#ddd0ad','#d5c7a7','#bfad8d','#b9a487','#d8c9aa','#c6b89f'],ochre='#93836b';
  const color=()=>mineral[Math.floor(rng()*mineral.length)];
- function femur(a,b,w,c,roll=0,broken=false){
+ // Low-poly, opaque layers of compacted offcuts inside each pile.
+ // The lump is clipped to the dry side of the stream and never spans the path.
+ const grit=simpleRandom(73429+(ridgeOnly?483:0));
+ const packed=['#83745c','#918168','#887960','#9a896d','#7b6e59','#96856b'];
+ const splinters=['#b5a589','#c6b897','#b9a98a','#d1c09f','#a79576','#c3b393'];
+ function paperCore(x,z,rx,rz,h,side,ridge){
+  const offsets=Array.from({length:10},()=>.78+grit()*.23), rings=[];
+  const bank=river(x),south=bank+riverWidth(x),northSide=z<bank;
+  const hue=()=>packed[Math.floor(grit()*packed.length)];
+  const base=floorY(x,z)-.018;
+  for(const [f,scale] of [[0,1],[.21,1.04],[.46,.93],[.69,.78],[.86,.60],[1,.28]]){
+   const skirt=ridge?scale*.53+.47:scale;
+   rings.push(offsets.map((r,j)=>{
+    const a=j*Math.PI/5+.19+f*.13,xx=x+rx*Math.cos(a)*r*scale+f*.115;
+    let zz=z+rz*Math.sin(a)*r*skirt+side*f*.084;
+    if(ridge&&side<0)zz=northSide?Math.min(zz,bank-.11):Math.max(zz,south+.11);
+    zz=side<0?Math.min(zz,GZ-1.50):Math.max(zz,GZ+1.50);
+    const y=f<.01?floorY(xx,zz)-.025:base+h*f+Math.sin(a*2+j*.34)*h*.032;
+    return [xx,y,zz];
+   }));
+  }
+  function shard(a,b,c,d,j,k){
+   // Broken end caps and shafts are inlaid over the darker compacted layers.
+   // Map them to the surface itself, so they read as overlapping bones, not floating slats.
+   const angle=(j+.5)*Math.PI/5+.25,nx=Math.cos(angle),nz=Math.sin(angle);
+   const color=splinters[Math.floor(grit()*splinters.length)];
+   const tilt=(grit()-.5)*1.44,ct=Math.cos(tilt),st=Math.sin(tilt);
+   const center=.48+(grit()-.5)*.32,v0=.44+(grit()-.5)*.48;
+   const width=.63+grit()*.50,thick=.58+grit()*.42;
+   const p=(x,y,depth=.023)=>{
+    const u=.1+.80*Math.max(-.06,Math.min(1.06,center+width*(ct*x-st*y)));
+    const v=.08+.84*Math.max(-.08,Math.min(1.08,v0+thick*(st*x*.58+ct*y)));
+    return a.map((q,i)=>(u>=v?q*(1-u)+b[i]*(u-v)+c[i]*v:q*(1-v)+c[i]*u+d[i]*(v-u))+(i===0?nx*depth:i===2?nz*depth:0));
+   };
+   const shape=[[-.48,-.035],[-.39,-.123],[-.22,-.059],[.29,-.043],[.41,-.102],[.49,-.026],[.38,.096],[.25,.056],[-.27,.058],[-.42,.108]];
+   const pts=shape.map(q=>p(...q));
+   m.poly(pts,color,.83);
+   m.quad(pts[1],pts[4],p(...shape[4],.006),p(...shape[1],.006),shade(color,.76),.71);
+   if((j+k)%3!==1){
+    m.poly([p(-.39,.18,.029),p(-.27,.12,.03),p(.04,.18,.028),p(-.06,.247,.03),p(-.28,.254,.028)],splinters[(j+k+3)%splinters.length],.81);
+   }
+  }
+  for(let k=1;k<rings.length;k++)for(let j=0;j<offsets.length;j++){
+   const a=rings[k-1],b=rings[k],q=(j+1)%offsets.length;
+   m.tri(a[j],a[q],b[q],hue(),.85);m.tri(a[j],b[q],b[j],hue(),.86);
+   shard(a[j],a[q],b[q],b[j],j,k);
+  }
+  const last=rings.at(-1);
+  for(let j=0;j<last.length;j++)m.tri([x+.115,base+h+.025,z+side*.084],last[j],last[(j+1)%last.length],hue(),.89);
+ }
+ function femur(a,b,w,c,roll=0,broken=false,compact=false){
   const axis=b.map((e,i)=>e-a[i]),n=Math.hypot(...axis);
   if(n<.01)return;
   const d=axis.map(v=>v/n),unit=v=>{const r=Math.hypot(...v)||1;return v.map(x=>x/r);};
@@ -4192,6 +4242,12 @@ function denApproach(ridgeOnly=false){
   const ground=unit(cross(d,Math.abs(d[1])<.83?[0,1,0]:[0,0,1])),high=cross(ground,d);
   const side=ground.map((v,i)=>v*Math.cos(roll)+high[i]*Math.sin(roll)),normal=cross(side,d);
   const p=(t,r,h=0)=>a.map((v,i)=>v+axis[i]*t+w*(side[i]*r+normal[i]*h));
+  if(compact){
+   const outline=[[.0,-.39],[.08,-.62],[.17,-.29],[.71,-.25],[.88,-.65],[1,-.39],[.97,.38],[.88,.60],[.74,.26],[.22,.26],[.14,.60],[.045,.48]];
+   m.sheetPoly(outline.map(([t,v])=>p(t,v,.12)),c,normal.map(v=>v*.30*w),.82,ochre);
+   m.quad(p(.04,-.08,.13),p(.91,-.11,.13),p(.89,.10,.14),p(.17,.086,.14),shade(c,1.095),.78);
+   return;
+  }
   const sections=broken?[[0,.59],[.116,.61],[.198,.31],[.892,.34],[.974,.50]]:[[0,.58],[.087,.74],[.178,.38],[.234,.28],[.725,.29],[.835,.38],[.932,.72],[1,.55]];
   for(let j=1;j<sections.length;j++){
    const [t,g]=sections[j-1],[u,h]=sections[j];
@@ -4251,6 +4307,13 @@ function denApproach(ridgeOnly=false){
     if(z>=river(x)-.65&&z<=river(x)+riverWidth(x)+.65){z+=step*side;j++;continue;}
     const y=floorY(x,z)+.014;
     const profile=(side<0?3.46:3.23)+.42*Math.sin(j*.66)+.26*Math.cos(j*1.63)+(rng()-.5)*.35;
+    paperCore(x,z,.57,.69,profile*.93,side,true);
+    for(let k=0;k<13;k++){
+     const q=k/13,h=y+.15+profile*q,xx=x-.57*(1-q*.46)-(grit()-.35)*.16,zz=z+(grit()-.5)*.31;
+     const d=.34+grit()*.22,dy=(k%2?1:-1)*(.12+grit()*.34);
+     femur([xx-.08,h,zz-d],[xx+.06,h+dy,zz+d],.21+grit()*.09,splinters[(k+j)%6],(grit()-.5)*.78,false,true);
+    }
+
     for(let k=0;k<12;k++){
      const ratio=k/11, h=y+.064+profile*ratio,w=.17+rng()*.11;
      const drift=(rng()-.5)*.82,span=(.40+rng()*.32)*(1-ratio*.25);
@@ -4294,6 +4357,17 @@ function denApproach(ridgeOnly=false){
   // Keep real bone proportions. Stack new, interlocked layers on the
   // broad base, tapering the crown without ever joining above the road.
   const peak=dir<0?5.25:4.65,tiers=13;
+  paperCore(cx+.055,cz,w*.75,d*.87,peak*.89,dir,false);
+  for(let k=0;k<12;k++)for(let j=0;j<3;j++){
+   const q=k/12,a=Math.PI+(j-1)*.79+(grit()-.5)*.38;
+   const radius=(1-q*.73),x=cx+w*Math.cos(a)*radius*.79+.11*q,z=cz+d*Math.sin(a)*radius*.75;
+   const y=floorY(x,z)+.21+peak*q*.91,span=.30+grit()*.18,dip=((k+j)%2?-1:1)*(.16+grit()*.41);
+   const lip=Math.max(1.53,dir*(z-GZ)-span);
+   const end=GZ+dir*(dir*(z-GZ)+span);
+   femur([x-.08,y,GZ+dir*lip],[x+.08,y+dip,end],.22+grit()*.11,splinters[(j+k)%6],(grit()-.5)*1.23,false,true);
+   if(k%4===2&&j===1)cranium(x-.11,y+.02,z,.54+grit()*.25,-.61+(grit()-.5)*.73,splinters[(k+2)%6],.28-grit()*.57);
+  }
+
   for(let k=0;k<tiers;k++){
    const t=k/(tiers-1),rx=w*(1-t*.75),rz=d*(1-t*.68);
    const count=Math.round(12-8*t),bias=dir*(.19*t+.12*Math.sin(t*5.1));
