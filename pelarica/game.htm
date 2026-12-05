@@ -150,7 +150,7 @@
 </section>
 <div id="battleWipe" aria-hidden="true" hidden><i id="battleSheet0"></i><i id="battleSheet1"></i><i id="battleSheet2"></i></div>
 
-<div class="control"><span id="dist">25 m</span><div class="glass panel"><h1>ペラリカ</h1><small>和紙の世界 · 試作 76</small><span id="where">旅人 / 和紙のとおり</span></div></div>
+<div class="control"><span id="dist">25 m</span><div class="glass panel"><h1>ペラリカ</h1><small>和紙の世界 · 試作 77</small><span id="where">旅人 / 和紙のとおり</span></div></div>
 <p id="problem" hidden>この端末では3D描画を開始できなかったよ。Android System WebViewを更新して、アプリを開き直してね。</p>
 </main><script>(function(g){
 const J=22,K=31,MAX=95.50,MIN=-15.32;
@@ -4131,6 +4131,7 @@ function rangesWithout(exclude){
  return out;
 }
 const prairieRange=ranges.find(o=>o.kind==='prairie-scenery');
+const prairieVeil=prairieRange?{...prairieRange,mid:[W.PRAIRIE.entry+6,0,-1],alpha:0}:null;
 const sunLoftRanges={};
 for(const ghost of [false,true])for(const mode of ['closed','cut','ghost'])for(const upper of [false,true])for(const level of tallLevels){
  sunLoftRanges[[ghost,mode,upper,level]]=rangesWithout(o=>tallSkip(o,level)||shopParts.has(o.kind)||waterKind(o.kind)||o.kind==='home-front'||ghost&&o.kind.startsWith('home-')||loftSkip(o.kind,mode,upper));
@@ -4714,7 +4715,7 @@ function castDepth(shadow,matrix,P,actor,houseGhosted,loftMode){
   gl.uniform3f(depthOff,x,y,z);gl.drawArrays(gl.TRIANGLES,start,count);
  }
  for(const [start,count] of sunLoftRanges[[houseGhosted,loftMode,loftUpperVisible,tallLevel]]){
-  if(!prairieShown&&prairieRange&&start<=prairieRange.first&&start+count>=prairieRange.first+prairieRange.count){
+  if(prairieReveal<.55&&prairieRange&&start<=prairieRange.first&&start+count>=prairieRange.first+prairieRange.count){
    if(start<prairieRange.first)depthDraw(map,0,0,0,start,prairieRange.first-start);
    const after=prairieRange.first+prairieRange.count;
    if(after<start+count)depthDraw(map,0,0,0,after,start+count-after);
@@ -4739,7 +4740,9 @@ function castDepth(shadow,matrix,P,actor,houseGhosted,loftMode){
 const wellFront=()=>({x:W.LANE_WELL.x+.23,z:W.LANE_WELL.z+1.38});
 let S=wellFront(),center={...S},z=1,zGoal=1,face=1,moving=0,walking=false,last=0,lastM=-1,lastX='',lastBranch='';
 const viewMode=2,tilt=.27,perspective=.034,yaw=-.07;
-let fading=[], prairieShown=false, prairieTitleTime=0;
+let fading=[],prairieShown=false,prairieTitleTime=0;
+const GATE_SLIDE_TIME=.66;
+let gateSlide=null,lastGateX=null,prairieReveal=0;
 let px=1,py=1,cssW=1,cssH=1,flowPhase=0,rotated=false;
 function staticSky(){
  const st=$('scene').style, css=c=>'rgb('+c.map(v=>Math.round(v)).join(',')+')';
@@ -4850,15 +4853,33 @@ function update(dt){
  const loftX=(L.left+L.right)*.5;
  const want=targetX+(houseX-targetX)*homeFocus+(loftX-targetX)*loftFocus*.71+((K.left+K.right)*.5-targetX)*shopFocus*.78+((T.left+T.right)*.5-targetX)*tallFocus*.74,
   wantZ=P.z+(H.front-1.35-P.z)*homeFocus+(L.front-1.55-P.z)*loftFocus*.77+1.52*coastal+(K.front-1.72-P.z)*shopFocus*.85+(T.front-1.52-P.z)*tallFocus*.82;
- center.x+=(want-center.x)*k;center.z+=(wantZ-center.z)*k;
- if(Math.abs(want-center.x)<.001)center.x=want;if(Math.abs(wantZ-center.z)<.001)center.z=wantZ;
- const inPrairie=R.prairieSide(S.x,W,prairieShown);
- center.x=R.cameraX(center.x,W,S.x,z,inPrairie);
+ center.z+=(wantZ-center.z)*k;
+ if(Math.abs(wantZ-center.z)<.001)center.z=wantZ;
+ const inPrairie=R.prairieSide(S.x,W,prairieShown),sceneChanged=inPrairie!==prairieShown;
+ const gate=W.PRAIRIE_GATE,threshold=inPrairie?W.PRAIRIE.entry:R.prairieTownEntry(W);
+ if(sceneChanged){
+  // Only walking through the arch pans the camera. A respawn or other jump does not.
+  const walked=lastGateX!==null&&Math.abs(S.x-lastGateX)<.39&&Math.abs(S.x-threshold)<.39&&Math.abs(S.z-gate.z)<gate.opening;
+  gateSlide=walked?{elapsed:0,from:center.x,follow:R.cameraX(center.x,W,S.x,z,inPrairie),reveal:prairieReveal}:null;
+  if(inPrairie)prairieTitleTime=2.5;
+  shadowAge=10;
+ }else if(gateSlide)gateSlide.elapsed=Math.min(GATE_SLIDE_TIME,gateSlide.elapsed+dt);
+ if(gateSlide){
+  const next=gateSlide.follow+(want-gateSlide.follow)*k;
+  gateSlide.follow=R.cameraX(next,W,S.x,z,inPrairie);
+  const t=gateSlide.elapsed/GATE_SLIDE_TIME;
+  center.x=gateSlide.from+(gateSlide.follow-gateSlide.from)*smoothStep(t,0,1);
+  prairieReveal=gateSlide.reveal+((inPrairie?1:0)-gateSlide.reveal)*smoothStep(t,inPrairie?.04:.17,inPrairie?.72:1);
+  if(t>=1)gateSlide=null;
+ }else{
+  center.x+=(want-center.x)*k;
+  if(Math.abs(want-center.x)<.001)center.x=want;
+  center.x=R.cameraX(center.x,W,S.x,z,inPrairie);
+  prairieReveal=inPrairie?1:0;
+ }
+ lastGateX=S.x;
  setPrairieMusic(inPrairie);syncMusic();
- if(inPrairie&&!prairieShown){prairieTitleTime=2.5;}
  if(!inPrairie)prairieTitleTime=0;
- const sceneChanged=inPrairie!==prairieShown;
- if(sceneChanged)shadowAge=10;
  prairieShown=inPrairie;
  prairieTitleTime=Math.max(0,prairieTitleTime-dt);
  if(sceneChanged||prairieTitleTime>0||!$('prairieTitle').hidden){
@@ -4965,7 +4986,7 @@ function update(dt){
   const c=cameraMat, screenY=c[1]*x+c[5]*y+c[9]*zz+c[13], w=c[3]*x+c[7]*y+c[11]*zz+c[15];
   if(screenY+w>=0)offshoreCropped=false;
  }
- const hidden=Array.from(new Set([...fading,...(!inPrairie&&prairieRange?[prairieRange]:[]),...ranges.filter(o=>shopParts.has(o.kind)||tallSkip(o,tallLevel)),...(houseGhosted?cottage:[facade]),...loftObjects.filter(o=>loftSkip(o.kind,loftMode,loftUpperVisible)),...(waveRange&&offshoreCropped?[waveRange]:[])])).sort((a,b)=>a.first-b.first);
+ const hidden=Array.from(new Set([...fading,...(prairieReveal<.999&&prairieRange?[prairieRange]:[]),...ranges.filter(o=>shopParts.has(o.kind)||tallSkip(o,tallLevel)),...(houseGhosted?cottage:[facade]),...loftObjects.filter(o=>loftSkip(o.kind,loftMode,loftUpperVisible)),...(waveRange&&offshoreCropped?[waveRange]:[])])).sort((a,b)=>a.first-b.first);
  let start=0;
  for(const o of hidden){
   if(start!==o.first)draw(map,0,0,0,start,o.first-start);
@@ -5007,6 +5028,7 @@ function update(dt){
   gl.depthMask(true);gl.disable(gl.BLEND);gl.uniform1f(lighting.opacity,1);
  }
  const transparent=fading.filter(o=>o.alpha>.005);
+ if(prairieVeil&&prairieReveal>.005&&prairieReveal<.999){prairieVeil.alpha=prairieReveal;transparent.push(prairieVeil);}
  if(houseGhosted)transparent.push(ghostHome);
  if(loftMode==='ghost')transparent.push(ghostLoft);
  if(transparent.length){
@@ -5117,7 +5139,7 @@ if(navigator.getBattery)navigator.getBattery().then(b=>{
  };
  sync();b.addEventListener('levelchange',sync);b.addEventListener('chargingchange',sync);
 }).catch(()=>{});
-window.PelaricaPreview={inspect:()=>({x:S.x,z:S.z,cameraX:center.x,inPrairie:prairieShown,hopper:{...hoppers[0],visible:hopperActors[0].visible},enemies:hoppers.map(h=>({id:h.id,x:h.x,z:h.z,state:h.state,respawn:h.respawn,visible:hopperActors[h.id].visible})),hp:heroHp,battle:battle?{phase:battle.phase,t:battle.t,hp:battle.hp,foe:battle.enemy,id:battleTarget.id,first:battle.first,qty:battle.items,command,timed:battle.timed,accepted:battle.queue.length,hits:battle.hits,style:battleStage.style,roll:battleStage.roll,positions:{heroX:battleStage.heroX,foeX:battleStage.foeX},wind:battleStage.wind,lineup:battleStage.entryHero?{hero:battleStage.entryHero,foe:battleStage.entryFoe}:null,cameraScale:battleStage.cameraScale,counterRate:battleStage.counterRate,counterScene:battleStage.counterScene}:null,child:{...child},npcFace:NPC.face,npcX:NPC.x,npcZ:NPC.z,npcWalking:NPC.walking,walking,swing,actionMode,spoken:dialogueIndex,speaking:!!dialog&&dialogueIndex<dialoguePlan.length,inside,loftInside,loftFloor:S.level??0,loftStairs:!!S.stairs,loftY:loftInside?R.loftY(S,W):null,loftFold,transit:!!transit,open,fold,loftOpen,loftUpperVisible,loftLowerVisible,loftLowerFold,loftUpperFold,loftRoofVisible,loftRoofLift,loftThresholdFloorVisible,doorAlpha,homeContentsVisible:ghostHome.alpha===1,sunBlocked:inside,padAnchor:anchor?{...anchor}:null,shopInside,shopFold,shopOpen,tallInside,tallFloor:tallInside?S.level:null,tallFlight:tallInside?S.flight:null,tallY:tallInside?R.tallY(S,W):null,tallLevel,tallFold,tallOpen,viewMode,tilt,perspective,yaw,occluders:fading.map(o=>({kind:o.kind,alpha:o.alpha})),shadowMode:!!target,edge:W.PAPER_EDGE,zoom:z,zoomTarget:zGoal,vertices:map[1]}),matrix};
+window.PelaricaPreview={inspect:()=>({x:S.x,z:S.z,cameraX:center.x,gateSlide:gateSlide?.elapsed??null,prairieReveal,inPrairie:prairieShown,hopper:{...hoppers[0],visible:hopperActors[0].visible},enemies:hoppers.map(h=>({id:h.id,x:h.x,z:h.z,state:h.state,respawn:h.respawn,visible:hopperActors[h.id].visible})),hp:heroHp,battle:battle?{phase:battle.phase,t:battle.t,hp:battle.hp,foe:battle.enemy,id:battleTarget.id,first:battle.first,qty:battle.items,command,timed:battle.timed,accepted:battle.queue.length,hits:battle.hits,style:battleStage.style,roll:battleStage.roll,positions:{heroX:battleStage.heroX,foeX:battleStage.foeX},wind:battleStage.wind,lineup:battleStage.entryHero?{hero:battleStage.entryHero,foe:battleStage.entryFoe}:null,cameraScale:battleStage.cameraScale,counterRate:battleStage.counterRate,counterScene:battleStage.counterScene}:null,child:{...child},npcFace:NPC.face,npcX:NPC.x,npcZ:NPC.z,npcWalking:NPC.walking,walking,swing,actionMode,spoken:dialogueIndex,speaking:!!dialog&&dialogueIndex<dialoguePlan.length,inside,loftInside,loftFloor:S.level??0,loftStairs:!!S.stairs,loftY:loftInside?R.loftY(S,W):null,loftFold,transit:!!transit,open,fold,loftOpen,loftUpperVisible,loftLowerVisible,loftLowerFold,loftUpperFold,loftRoofVisible,loftRoofLift,loftThresholdFloorVisible,doorAlpha,homeContentsVisible:ghostHome.alpha===1,sunBlocked:inside,padAnchor:anchor?{...anchor}:null,shopInside,shopFold,shopOpen,tallInside,tallFloor:tallInside?S.level:null,tallFlight:tallInside?S.flight:null,tallY:tallInside?R.tallY(S,W):null,tallLevel,tallFold,tallOpen,viewMode,tilt,perspective,yaw,occluders:fading.map(o=>({kind:o.kind,alpha:o.alpha})),shadowMode:!!target,edge:W.PAPER_EDGE,zoom:z,zoomTarget:zGoal,vertices:map[1]}),matrix};
 requestAnimationFrame(frame);
 })();
 </script></body></html>
