@@ -334,7 +334,7 @@
  box-shadow:0 2px #8d6945,0 3px 3px #62452e67,inset 0 0 0 2px #f3d1a66e,inset 0 -2px 0 #a87c4d57;
 }
 
-</style></head><body><main id="scene" data-control-skin="a" data-release="試作 162"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
+</style></head><body><main id="scene" data-control-skin="a" data-release="試作 163"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
 <div id="introDark" aria-hidden="true" hidden></div>
 <div id="introCrowd" aria-hidden="true" hidden>
  <span class="intro-call" id="introCall0"></span><span class="intro-call" id="introCall1"></span><span class="intro-call" id="introCall2"></span><span class="intro-call" id="introCall3"></span><span class="intro-call" id="introCall4"></span><span class="intro-call" id="introCall5"></span><span class="intro-call" id="introCall6"></span>
@@ -379,7 +379,7 @@
  </section><span class="glass pill bat" id="power" data-charging="false" aria-label="バッテリー"><svg width="31" height="12" viewBox="0 0 31 12" aria-hidden="true"><rect x="1" y="1" width="17" height="10" rx="2" stroke="#f7ebce" fill="none"/><path d="M20 4v4" stroke="#f7ebce"/><rect id="batfill" x="3" y="3" width="0" height="6" rx="1" fill="#c9d9a1"/><path class="charge-icon" d="M27.5 0.8 22.2 7.1h3.6l-1.3 4.2L30.4 4.6h-3.7z" fill="#e8f5ad"/></svg><span id="battery">—</span></span></div>
 <div class="dev-stack left" aria-label="試作情報">
  <button class="glass pill" id="warpRevision" type="button">改修地点付近にワープ</button>
- <span class="glass pill" id="currentVersion">現在 v162</span>
+ <span class="glass pill" id="currentVersion">現在 v163</span>
 </div>
 <div class="dev-stack right" aria-label="ツール">
  <button class="glass pill" id="noteToggle" type="button" aria-controls="noteLayer" aria-pressed="false">メモ</button>
@@ -6736,7 +6736,8 @@ enableMain();
 const buffer=d=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,d,gl.STATIC_DRAW);return [b,d.length/7];};
 if(boot)await boot.stage(28,'景色を用意しています');
 const ranges=[], terrain=W.world('landscape',ranges), blockers=ranges.map(o=>R.shelter(terrain,o));
-let storyIntro=null,playerName='',brotherHeard=false,retreatTaken=false;
+let storyIntro=null,playerName='',brotherHeard=false;
+const takenGroundPickups=new Set();
 const map=buffer(terrain), scenery=['hill0','hill1','hill2','clouds'].map(k=>buffer(W.world(k)));
 if(boot)await boot.stage(62,'キャラクターを用意しています');
 const player=Rig.make(W);
@@ -8104,13 +8105,17 @@ const shopClerkTalk={...K.clerk,y:2.38,r:1.44,kind:'talk',hint:true,name:'道具
 ]};
 const westWatch=Talk.westWatch(W.WEST_GUARD),eastWatch=Talk.eastWatch(W.STORY_EAST),eastChild=Talk.gardenChild(W.STORY_CHILD);
 const gardenSoldier=Talk.gardenSoldier(W.GARDEN_SOLDIER);
-const retreatPickup={...W.GARDEN_RETREAT,kind:'read',hint:true,pickup:'retreat',name:'お守り'};
-const soldierMesh=buffer(W.woundedSoldierGeometry()),retreatMesh=buffer(W.gardenRetreatGeometry());
+// Ground pickups are separate from shops and dialogue targets. A placement key
+// identifies the object, so two copies of the same item can be placed independently.
+const groundPickups=[
+ {key:'garden-retreat',id:'retreat',type:'charm',...W.GARDEN_RETREAT,mesh:buffer(W.gardenRetreatGeometry())}
+];
+const soldierMesh=buffer(W.woundedSoldierGeometry());
 const beforeEastLines=eastWatch.lines,afterEastLines=Talk.eastWatchAfter(),beforeChildLines=eastChild.lines;
 const eastKidMesh=buffer(Rig.townChild(-1,0,true));
 let eastWatchSit=0,chapterFocus=0,chapterClock=0,eastGuardFrame=-1;
 
-const talks=[npcTalk,childTalk,...shopTargets,...Talk.talks.filter(t=>t!==npcOriginal),Talk.gardenSign(W.GARDEN_SIGN),westWatch,eastChild,eastWatch,gardenSoldier,retreatPickup];
+const talks=[npcTalk,childTalk,...shopTargets,...Talk.talks.filter(t=>t!==npcOriginal),Talk.gardenSign(W.GARDEN_SIGN),westWatch,eastChild,eastWatch,gardenSoldier];
 const westGuardBase=W.WEST_GUARD.mesh(),westGuardVerts=new Float32Array(westGuardBase.length),westGuardBuffer=buffer(westGuardBase);
 let westGuardClock=0,westGuardTurn=0,westGuardFacing=1,westGuardFrame=-1,westGateWarned=false;
 function updateWestGuard(dt){
@@ -8165,10 +8170,10 @@ function drawChapterActors(emit){
   const f=(brotherHeard?.005:.024)*(1+Math.sin(chapterClock*(brotherHeard?2.85:7.3)))*.5;
   emit(eastKidMesh,c.x,W.floorY(c.x,c.z)+f,c.z);
  }
- const a=W.GARDEN_SOLDIER,k=W.GARDEN_RETREAT;
- if(Math.abs(S.x-a.x)<19||chapterFocus>0){
-  emit(soldierMesh,a.x,W.floorY(a.x,a.z)+.014,a.z);
-  if(!retreatTaken)emit(retreatMesh,k.x,W.floorY(k.x,k.z)+.013,k.z);
+ const a=W.GARDEN_SOLDIER;
+ if(Math.abs(S.x-a.x)<19||chapterFocus>0)emit(soldierMesh,a.x,W.floorY(a.x,a.z)+.014,a.z);
+ for(const p of groundPickups){
+  if(!takenGroundPickups.has(p.key)&&(Math.abs(S.x-p.x)<19||chapterFocus>0))emit(p.mesh,p.x,W.floorY(p.x,p.z)+.013,p.z);
  }
 
 }
@@ -8225,7 +8230,6 @@ function syncAction(){
  if(!shopInside)dismissedHints.delete(shopClerkTalk);
  const targets=storyIntro?[]:inside&&playerName?[INTRO_HOST]:shopInside?[shopClerkTalk]:denLevel>=0?(bossAvailable?[bossTalk]:[]):talks;
  for(const t of targets){
-  if(t===retreatPickup&&retreatTaken)continue;
   const d=t.ware?Math.hypot((S.x-t.x)*1.14,(S.z-t.front)*.7):t===bossTalk?Math.hypot((S.x-denBoss.x)*.77,S.z-denBoss.z):Math.hypot(S.x-t.x,S.z-t.z);
   // Rearm by distance to this target, not by which target happens to be closest.
   if(t.ware&&(shopSold.has(t.ware)||S.z<K.counterFront-.06||S.z>K.counterFront+1.45))continue;
@@ -8392,8 +8396,6 @@ function pressAction(){
   }
  }else if(nearby?.ware){
   startPurchase(nearby.ware);
- }else if(nearby===retreatPickup){
-  takeRetreatCharm();
  }else if(nearby){
   startFieldDialogue(nearby);
  }else if(swing<=0&&!queuedSwing){
@@ -8520,7 +8522,7 @@ function captureProgress(){
  if(!stableProgress()||progressResetting)return;
  const room=denLevel>=0?'den':tallInside?'tall':loftInside?'loft':shopInside?'shop':inside?'home':'outside';
  const floor=room==='den'?denLevel:room==='tall'||room==='loft'?(S.level??0):0;
- progressStable={v:PROGRESS_VERSION,room,floor,x:S.x,z:S.z,face,hp:heroHp,mp:heroMp,items:pack.length,pack:[...pack],coins,totalExp,playerName,brotherHeard,retreatTaken,zoom:zGoal,prairie:prairieShown,
+ progressStable={v:PROGRESS_VERSION,room,floor,x:S.x,z:S.z,face,hp:heroHp,mp:heroMp,items:pack.length,pack:[...pack],coins,totalExp,playerName,brotherHeard,retreatTaken:takenGroundPickups.has('garden-retreat'),groundTaken:[...takenGroundPickups],zoom:zGoal,prairie:prairieShown,
   denBossDefeated,loot:coinDrops.map(c=>[+c.x.toFixed(3),+c.z.toFixed(3)]),charms:charmPack.map(row=>({...row})),shopSold:[...shopSold],down:hoppers.map(e=>e.state==='down'?Math.max(0,Math.ceil(e.respawn*2)/2):null)};
 }
 function flushProgress(){
@@ -8581,7 +8583,11 @@ function resumeProgress(){
  denBossDefeated=data.denBossDefeated===true;
  brotherHeard=data.brotherHeard===true;
  charmPack=R.restoreCharms(data);
- retreatTaken=data.retreatTaken===true||charmPack.some(row=>row.id==='retreat');
+ takenGroundPickups.clear();
+ if(Array.isArray(data.groundTaken)){
+  for(const p of groundPickups)if(data.groundTaken.includes(p.key))takenGroundPickups.add(p.key);
+ }
+ if(data.retreatTaken===true||charmPack.some(row=>row.id==='retreat'))takenGroundPickups.add('garden-retreat');
  const knownSold=Array.isArray(data.shopSold)?data.shopSold:
   ['defense','chain'].filter(id=>[1,2].includes(data.omamori?.[id]));
  // Old saves did not record how many herbs had been bought and used.
@@ -8737,7 +8743,7 @@ function update(dt){
   }
   if(queuedSwing&&fieldCarry===0)queuedSwing=false;
  }
- let next,denElevation=null,westStop=false,eastStop=false;
+ let next,denElevation=null,westStop=false,eastStop=false,outdoorWalk=false;
  if(storyIntro||battle||battleWas||fieldImpact||respawnReveal)next=S;
  else if(denTran){
   const before=denTran.t;
@@ -8776,6 +8782,7 @@ function update(dt){
   const delta=padId!==null?R.padDirection(stick.x,stick.y,yaw,previousDenCamera?.yaw??yaw,lastCameraMat,lastPadGround,px/py):R.direction(stick.x,stick.y,yaw);
   const speed=R.speed(Math.hypot(stick.x,stick.y),padId!==null)*((loftInside&&S.stairs||tallInside&&S.flight>=0)?.79:1);
   const dx=delta.x*dt*speed,dz=delta.z*dt*speed,outside=denLevel<0&&!inside&&!shopInside&&!loftInside&&!tallInside;
+  outdoorWalk=outside&&!dialog&&!reward&&speed>0;
   next=outside?R.chapterGateWalk(S,dx,dz,W,brotherHeard):denLevel>=0?R.denWalk(S,dx,dz,W,denLevel,dt):
    (tallInside?R.tallWalk:inside||shopInside?R.insideWalk:R.loftWalk)(S,dx,dz,shopInside?shopWorld:W);
   if(!brotherHeard&&outside&&dx>.02&&S.x<=W.STORY_EAST.limit&&next.x>=W.STORY_EAST.limit-.035&&
@@ -8824,6 +8831,7 @@ function update(dt){
  S=next;
  if(westStop)startFieldDialogue(westWatch);
  if(eastStop)startFieldDialogue(eastWatch);
+ if(outdoorWalk&&walking&&!transit&&!denTran&&!dialog&&!reward&&soundPanel.hidden)collectGroundPickup();
  updateCoinDrops(dt,walking&&!battle&&!battleWas&&!transit&&!denTran&&denLevel<0&&!inside&&!loftInside&&!tallInside&&!shopInside&&R.inPrairie(S.x,W));
  if(!storyIntro&&!battle&&!battleWas&&!fieldImpact&&!battleGrace&&!transit&&!denTran&&denLevel<0&&!dialog&&!reward&&!inside&&!loftInside&&!tallInside&&!shopInside){
   // Only the sword's contact frame can earn an opening strike. Bumping
@@ -9370,13 +9378,19 @@ function showAcquisition(id,fromShop=false){
  if(fromShop)tradeSound('coin');
  tradeSound('get',fromShop?.13:0);syncAction();flushProgress();
 }
-function takeRetreatCharm(){
- if(retreatTaken)return;
- if(charmPack.length>=R.OMAMORI_LIMIT){
-  startFieldDialogue({...retreatPickup,hint:false,lines:[{text:'お守りがいっぱいで、持っていけない。'}]});return;
+function collectGroundPickup(){
+ let closest=null,best=Infinity;
+ for(const p of groundPickups){
+  if(takenGroundPickups.has(p.key)||(p.type==='charm'?charmPack.length>=R.OMAMORI_LIMIT:pack.length>=ITEM_LIMIT))continue;
+  const d=Math.hypot(S.x-p.x,S.z-p.z);
+  if(d<=p.r&&d<best){closest=p;best=d;}
  }
- charmPack.push({id:'retreat',on:false});retreatTaken=true;
- shadowAge=10;shadowReady=false;showAcquisition('retreat');
+ if(!closest)return;
+ const {key,id,type}=closest;
+ if(type==='charm')charmPack.push({id,on:false});
+ else pack.push(id);
+ takenGroundPickups.add(key);
+ shadowAge=10;shadowReady=false;showAcquisition(id);
 }
 function confirmPurchase(){
  const id=dialog?.sale;if(!id)return;
@@ -9654,7 +9668,7 @@ resumeProgress();
  if(boot&&!savedJourney)startStoryIntro();
  captureProgress();
 const stageCarryInspect=()=>battleStage?.carry??fieldCarry;
-window.PelaricaPreview={inspect:()=>({x:S.x,z:S.z,playerName,chapter:{brotherHeard,retreatTaken,focus:chapterFocus,sitting:eastWatchSit,talk:dialog===eastWatch?'guard':dialog===eastChild?'child':null,page:lineIndex+1,guard:{x:eastWatch.x,z:eastWatch.z}},westGuard:{facing:westGuardFacing,turn:westGuardTurn,clock:westGuardClock,warning:westGateWarned,talking:dialog===westWatch},intro:storyIntro?{phase:storyIntro.phase,t:storyIntro.t,hero:storyIntro.hero,bed:storyIntro.bed??null,voices:introViews.filter(a=>a.alpha>.05).length}:null,expNotice:expFly?{...expFly,text:expNotice.textContent}:null,victoryReturn:(battleStage?.returnAge??victoryTail?.returnAge)??null,items:pack.length,pack:[...pack],coins,exp:R.expProgress(totalExp),totalExp,coinDrops:coinDrops.map(c=>({...c,...{position:R.coinDropPose(c,W)}})),coinNoticeCount,respawnReveal,trade:dialog?.sale??null,buyChoice,reward,bagTab,bagCursor,bagPage:bagPage+1,clerk:{x:clerk.x,z:clerk.z,face:clerk.face},omamori:R.charmSummary(charmPack),charms:charmPack.map(row=>({...row})),shopSold:[...shopSold],shopStockKey,toolMode,marks:marks.length,skin,bgmLevel,seLevel,denLevel,denView,denWingAlpha,denHiddenProps,denHeight:S.denHeight??null,denStair:S.denStair??-1,denFalling:!!S.denFalling,denZone,denZoom,denCameraMix:denFocus,denReveal,denCameraX,denCameraScale,renderYaw:previousDenCamera?.yaw??yaw,denSliding:!!denSlide,denOpen,musicKey:currentMusicKey(),denFold:denAmount,bonePassageAlpha:bonePassageSides.map(o=>o.alpha),denTransit:denTran?.kind??null,denMonster:denView===2,denBossDefeated,bossFoeVisible:bossActor.visible,bossIdle:bossIdle.active?bossIdle.pose:null,bossEyes:bossActor.visible?bossActor.eyePose:denBossDefeated?'gentle':'feral',fieldImpact:fieldImpact?{id:fieldImpact.foe.id,t:fieldImpact.t}:null,denWallFolds:denLastFold.slice(),denWestFolds:denWestFold.slice(),cameraX:center.x,gateSlide:gateSlide?.elapsed??null,prairieReveal,inPrairie:prairieShown,hopper:{...hoppers[0],visible:hopperActors[0].visible},enemies:hoppers.map(h=>({id:h.id,x:h.x,z:h.z,state:h.state,respawn:h.respawn,visible:hopperActors[h.id].visible,hitEyes:!!hopperActors[h.id].hitEyes,eyePose:hopperActors[h.id].eyePose??'normal',visualX:hopperActors[h.id].x})),hp:heroHp,mp:heroMp,attack:R.PLAYER_ATTACK,battle:battle?{phase:battle.phase,t:battle.t,hp:battle.hp,mp:battle.mp,foe:battle.enemy,id:battleTarget.id,boss:battle.boss,maxEnemy:battle.maxEnemy,first:battle.first,qty:battle.items,command,menuScreen:battleChoiceScreen,menuPage:battleChoicePage+1,foeHitEye:!!battleStage.foeHitEye,idle:battleStage.idle,defending:battle.defending,chainStrike:battle.chainStrike,timed:battle.timed,accepted:battle.queue.filter(s=>s.tap!==null).length,timing:R.counterOnBeat(battle),counterHit:R.counterTarget(battle)?.hit??null,counterReady:R.counterTarget(battle)?.ready??null,counterDeadline:R.counterTarget(battle)?.deadline??null,crouch:battleStage.crouch,glow:battleStage.counterGlow,swing:battleStage.swing,hits:battle.hits,style:battleStage.style,roll:battleStage.roll,positions:{heroX:battleStage.heroX,foeX:battleStage.foeX},wind:battleStage.wind,heroY:battleStage.heroY,bladeExposure:playerSockets?.bladeExposure,lineup:battleStage.entryHero?{hero:battleStage.entryHero,foe:battleStage.entryFoe}:null,cameraScale:battleStage.cameraScale,counterRate:battleStage.counterRate,counterScene:battleStage.counterScene,defeat:battleStage.defeat}:null,child:{...child},npcFace:NPC.face,npcX:NPC.x,npcZ:NPC.z,npcWalking:NPC.walking,walking,swing,gearCarry:stageCarryInspect(),gearQueued:queuedSwing,actionMode,spoken:dialogueIndex,speaking:!!dialog&&dialogueIndex<dialoguePlan.length,inside,loftInside,loftFloor:S.level??0,loftStairs:!!S.stairs,loftY:loftInside?R.loftY(S,W):null,loftFold,transit:!!transit,open,fold,loftOpen,loftUpperVisible,loftLowerVisible,loftLowerFold,loftUpperFold,loftRoofVisible,loftRoofLift,loftThresholdFloorVisible,doorAlpha,homeContentsVisible:ghostHome.alpha===1,sunBlocked:inside,padAnchor:anchor?{...anchor}:null,shopInside,shopFold,shopOpen,tallInside,tallFloor:tallInside?S.level:null,tallFlight:tallInside?S.flight:null,tallY:tallInside?R.tallY(S,W):null,tallLevel,tallFold,tallOpen,viewMode,tilt,perspective,yaw,occluders:fading.map(o=>({kind:o.kind,alpha:o.alpha})),shadowMode:!!target,edge:W.PAPER_EDGE,zoom:z,zoomTarget:zGoal,vertices:map[1]}),matrix,viewMatrix:()=>lastCameraMat};
+window.PelaricaPreview={inspect:()=>({x:S.x,z:S.z,playerName,chapter:{brotherHeard,retreatTaken:takenGroundPickups.has('garden-retreat'),focus:chapterFocus,sitting:eastWatchSit,talk:dialog===eastWatch?'guard':dialog===eastChild?'child':null,page:lineIndex+1,guard:{x:eastWatch.x,z:eastWatch.z}},westGuard:{facing:westGuardFacing,turn:westGuardTurn,clock:westGuardClock,warning:westGateWarned,talking:dialog===westWatch},intro:storyIntro?{phase:storyIntro.phase,t:storyIntro.t,hero:storyIntro.hero,bed:storyIntro.bed??null,voices:introViews.filter(a=>a.alpha>.05).length}:null,expNotice:expFly?{...expFly,text:expNotice.textContent}:null,victoryReturn:(battleStage?.returnAge??victoryTail?.returnAge)??null,items:pack.length,pack:[...pack],coins,exp:R.expProgress(totalExp),totalExp,coinDrops:coinDrops.map(c=>({...c,...{position:R.coinDropPose(c,W)}})),coinNoticeCount,respawnReveal,trade:dialog?.sale??null,buyChoice,reward,bagTab,bagCursor,bagPage:bagPage+1,clerk:{x:clerk.x,z:clerk.z,face:clerk.face},omamori:R.charmSummary(charmPack),charms:charmPack.map(row=>({...row})),shopSold:[...shopSold],shopStockKey,toolMode,marks:marks.length,skin,bgmLevel,seLevel,denLevel,denView,denWingAlpha,denHiddenProps,denHeight:S.denHeight??null,denStair:S.denStair??-1,denFalling:!!S.denFalling,denZone,denZoom,denCameraMix:denFocus,denReveal,denCameraX,denCameraScale,renderYaw:previousDenCamera?.yaw??yaw,denSliding:!!denSlide,denOpen,musicKey:currentMusicKey(),denFold:denAmount,bonePassageAlpha:bonePassageSides.map(o=>o.alpha),denTransit:denTran?.kind??null,denMonster:denView===2,denBossDefeated,bossFoeVisible:bossActor.visible,bossIdle:bossIdle.active?bossIdle.pose:null,bossEyes:bossActor.visible?bossActor.eyePose:denBossDefeated?'gentle':'feral',fieldImpact:fieldImpact?{id:fieldImpact.foe.id,t:fieldImpact.t}:null,denWallFolds:denLastFold.slice(),denWestFolds:denWestFold.slice(),cameraX:center.x,gateSlide:gateSlide?.elapsed??null,prairieReveal,inPrairie:prairieShown,hopper:{...hoppers[0],visible:hopperActors[0].visible},enemies:hoppers.map(h=>({id:h.id,x:h.x,z:h.z,state:h.state,respawn:h.respawn,visible:hopperActors[h.id].visible,hitEyes:!!hopperActors[h.id].hitEyes,eyePose:hopperActors[h.id].eyePose??'normal',visualX:hopperActors[h.id].x})),hp:heroHp,mp:heroMp,attack:R.PLAYER_ATTACK,battle:battle?{phase:battle.phase,t:battle.t,hp:battle.hp,mp:battle.mp,foe:battle.enemy,id:battleTarget.id,boss:battle.boss,maxEnemy:battle.maxEnemy,first:battle.first,qty:battle.items,command,menuScreen:battleChoiceScreen,menuPage:battleChoicePage+1,foeHitEye:!!battleStage.foeHitEye,idle:battleStage.idle,defending:battle.defending,chainStrike:battle.chainStrike,timed:battle.timed,accepted:battle.queue.filter(s=>s.tap!==null).length,timing:R.counterOnBeat(battle),counterHit:R.counterTarget(battle)?.hit??null,counterReady:R.counterTarget(battle)?.ready??null,counterDeadline:R.counterTarget(battle)?.deadline??null,crouch:battleStage.crouch,glow:battleStage.counterGlow,swing:battleStage.swing,hits:battle.hits,style:battleStage.style,roll:battleStage.roll,positions:{heroX:battleStage.heroX,foeX:battleStage.foeX},wind:battleStage.wind,heroY:battleStage.heroY,bladeExposure:playerSockets?.bladeExposure,lineup:battleStage.entryHero?{hero:battleStage.entryHero,foe:battleStage.entryFoe}:null,cameraScale:battleStage.cameraScale,counterRate:battleStage.counterRate,counterScene:battleStage.counterScene,defeat:battleStage.defeat}:null,child:{...child},npcFace:NPC.face,npcX:NPC.x,npcZ:NPC.z,npcWalking:NPC.walking,walking,swing,gearCarry:stageCarryInspect(),gearQueued:queuedSwing,actionMode,spoken:dialogueIndex,speaking:!!dialog&&dialogueIndex<dialoguePlan.length,inside,loftInside,loftFloor:S.level??0,loftStairs:!!S.stairs,loftY:loftInside?R.loftY(S,W):null,loftFold,transit:!!transit,open,fold,loftOpen,loftUpperVisible,loftLowerVisible,loftLowerFold,loftUpperFold,loftRoofVisible,loftRoofLift,loftThresholdFloorVisible,doorAlpha,homeContentsVisible:ghostHome.alpha===1,sunBlocked:inside,padAnchor:anchor?{...anchor}:null,shopInside,shopFold,shopOpen,tallInside,tallFloor:tallInside?S.level:null,tallFlight:tallInside?S.flight:null,tallY:tallInside?R.tallY(S,W):null,tallLevel,tallFold,tallOpen,viewMode,tilt,perspective,yaw,occluders:fading.map(o=>({kind:o.kind,alpha:o.alpha})),shadowMode:!!target,edge:W.PAPER_EDGE,zoom:z,zoomTarget:zGoal,vertices:map[1]}),matrix,viewMatrix:()=>lastCameraMat};
 if(boot)await boot.stage(92,'冒険を開いています');
 requestAnimationFrame(frame);
 }
