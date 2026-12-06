@@ -385,7 +385,7 @@
  box-shadow:0 2px #8d6945,0 3px 3px #62452e67,inset 0 0 0 2px #f3d1a66e,inset 0 -2px 0 #a87c4d57;
 }
 
-</style></head><body><main id="scene" data-control-skin="a" data-release="試作 193"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
+</style></head><body><main id="scene" data-control-skin="a" data-release="試作 194"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
 <div id="innFade" aria-hidden="true" hidden></div><div id="innHealHp" class="inn-recover" hidden></div><div id="innHealMp" class="inn-recover" hidden></div>
 <div id="introDark" aria-hidden="true" hidden></div>
 <div id="introCrowd" aria-hidden="true" hidden>
@@ -431,7 +431,7 @@
  </section><span class="glass pill bat" id="power" data-charging="false" aria-label="バッテリー"><svg width="31" height="12" viewBox="0 0 31 12" aria-hidden="true"><rect x="1" y="1" width="17" height="10" rx="2" stroke="#f7ebce" fill="none"/><path d="M20 4v4" stroke="#f7ebce"/><rect id="batfill" x="3" y="3" width="0" height="6" rx="1" fill="#c9d9a1"/><path class="charge-icon" d="M27.5 0.8 22.2 7.1h3.6l-1.3 4.2L30.4 4.6h-3.7z" fill="#e8f5ad"/></svg><span id="battery">—</span></span></div>
 <div class="dev-stack left" aria-label="試作情報">
  <button class="glass pill" id="warpRevision" type="button">改修地点付近にワープ</button>
- <span class="glass pill" id="currentVersion">現在 v193</span>
+ <span class="glass pill" id="currentVersion">現在 v194</span>
 </div>
 <div class="dev-stack right" aria-label="ツール">
  <button class="glass pill" id="noteToggle" type="button" aria-controls="noteLayer" aria-pressed="false">メモ</button>
@@ -885,15 +885,32 @@ function insideWalk(s,dx,dz,w){
  }
  return {x,z};
 }
-// Stairwell is traversable only lengthwise, and the hole has a real upper edge.
+// A step toward the open side releases the tread. Height settles under
+// gravity while the landing remains inside the room and clear of furniture.
+function startHouseFall(x,z,level,from,to){
+ const duration=Math.sqrt(2*Math.max(0,from-to)/17.4);
+ return {x,z,level,houseFall:duration>.12?{age:0,from,to,duration}:null};
+}
+function advanceHouseFall(s,dt){
+ const f=s.houseFall;if(!f)return s;
+ const age=f.age+dt;
+ return {...s,houseFall:age>=f.duration?null:{...f,age}};
+}
+const fallingY=f=>Math.max(f.to,f.from-8.7*f.age*f.age);
+const propHits=(h,level,x,z,gap=.115)=>h.props[level].some(([l,r,b,f])=>x>l-gap&&x<r+gap&&z>b-gap&&z<f+gap);
+// At the top of the workshop the floor has a real cut-out; normal
+// walking enters by the end of the flight, side exits are from treads.
 function loftWalk(s,dx,dz,w){
- const h=w.LOFT,a=h.stair,b=.16, gap=.24, N=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.047));
+ const h=w.LOFT,a=h.stair,b=.16,gap=.24,N=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.047));
  let x=s.x,z=s.z,level=s.level||0,stairs=!!s.stairs;
- const rect=(x,z,rects)=>rects.some(([l,r,back,front])=>x>l-.13&&x<r+.13&&z>back-.13&&z<front+.13);
+ if(s.houseFall)return s;
  for(let i=0;i<N;i++){
   let u=clamp(x+dx/N,h.left+gap,h.right-gap),v=clamp(z+dz/N,h.back+gap,h.front-gap);
   if(stairs){
-   x=clamp(u,a.left+.22,a.right-.19);z=v;
+   if(u>a.right+.177&&v>a.back+.14&&v<a.front-.14&&!propHits(h,0,u,v)){
+    return {...startHouseFall(u,v,0,loftY({x,z,stairs:true,level},w),h.y),stairs:false};
+   }
+   x=clamp(u,a.left+.055,a.right+.176);z=v;
    if(z<=a.back){stairs=false;level=1;}
    if(z>=a.front+.055){stairs=false;level=0;}
    continue;
@@ -903,7 +920,7 @@ function loftWalk(s,dx,dz,w){
    x=u;z=v;stairs=true;continue;
   }
   const permitted=(x,z)=>{
-   if(rect(x,z,h.props[level]))return false;
+   if(propHits(h,level,x,z,.13))return false;
    if(level===1)return !(x<a.right+.11+b&&x>a.left-.061-b&&z>a.back&&z<a.front+.09+b);
    return !(x>a.left-b&&x<a.right+b&&z>a.back-.12&&z<a.front-.009);
   };
@@ -913,36 +930,46 @@ function loftWalk(s,dx,dz,w){
 }
 function loftY(s,w){
  const h=w.LOFT,a=h.stair;
+ if(s.houseFall)return fallingY(s.houseFall);
  if(!s.stairs)return s.level?h.upper:h.y;
  const t=clamp((a.front-s.z)/(a.front-a.back)*a.steps,0,a.steps),j=Math.floor(t);
  return h.y+(h.upper-h.y)*clamp((j+smooth((t-j+.19)/.39))/a.steps,0,1);
 }
-// Stepped height tracks the actual treads, including the reverse direction of the upper flight.
+const flightAxes=t=>t.axis==='x'?{cross0:t.back,cross1:t.front,tx:true}:{cross0:t.left,cross1:t.right,tx:false};
 function tallWalk(s,dx,dz,w,h=w.TALL_HOUSE){
+ if(s.houseFall)return s;
  const N=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.044));
  let {x,z}=s,level=s.level??0,flight=s.flight??-1;
  for(let i=0;i<N;i++){
   const u=clamp(x+dx/N,h.left+.24,h.right-.24),v=clamp(z+dz/N,h.back+.25,h.front-.24);
   if(flight>=0){
-   const a=h.stairs[flight],d=Math.sign(a.top-a.bottom),t=(v-a.bottom)*d,end=(a.top-a.bottom)*d;
-   x=clamp(u,a.left+.19,a.right-.19);z=v;
+   const a=h.stairs[flight],{tx,cross0,cross1}=flightAxes(a),d=Math.sign(a.top-a.bottom),
+    advance=tx?u:v,cross=tx?v:u,t=(advance-a.bottom)*d,end=(a.top-a.bottom)*d;
+   if(cross>cross1+.118&&t>.14&&t<end-.14&&!propHits(h,flight,u,v)){
+    const floorHole=h.stairs[flight-1];
+    const overHole=floorHole&&u>floorHole.left-.03&&u<floorHole.right+.03&&v>Math.min(floorHole.top,floorHole.bottom)-.03&&v<Math.max(floorHole.top,floorHole.bottom)+.03;
+    if(!overHole)return {...startHouseFall(u,v,flight,tallY({x,z,level,flight},w,h),h.levels[flight]),flight:-1};
+   }
+   const edge=clamp(cross,cross0+.06,cross1+.117);
+   if(tx){x=u;z=edge;}else{x=edge;z=v;}
    if(t<=-.004){level=flight;flight=-1;}
    else if(t>=end+.004){level=flight+1;flight=-1;}
    continue;
   }
   const entering=h.stairs.findIndex((a,j)=>{
-   if(u<a.left+.17||u>a.right-.17)return false;
+   const {tx,cross0,cross1}=flightAxes(a),cross=tx?v:u,prev=tx?x:z,next=tx?u:v;
+   if(cross<cross0+.14||cross>cross1-.14)return false;
    const d=Math.sign(a.top-a.bottom);
-   return level===j&&(z-a.bottom)*d<=.003&&(v-a.bottom)*d>.003||
-          level===j+1&&(z-a.top)*d>=-.003&&(v-a.top)*d<-.003;
+   return level===j&&(prev-a.bottom)*d<=.003&&(next-a.bottom)*d>.003||
+          level===j+1&&(prev-a.top)*d>=-.003&&(next-a.top)*d<-.003;
   });
   if(entering>=0){flight=entering;x=u;z=v;continue;}
   const permit=(a,b)=>{
-   if(h.props[level].some(([l,r,z0,z1])=>a>l-.115&&a<r+.115&&b>z0-.115&&b<z1+.115))return false;
-   return !h.stairs.some((t,j)=>{const d=Math.sign(t.top-t.bottom);
-    if(level!==j&&level!==j+1||a<t.left-.12||a>t.right+.12)return false;
-    const q=(b-t.bottom)*d,m=(t.top-t.bottom)*d;
-    return level===j?q>.003&&q<m+.13:q>=-.13&&q<m-.003;
+   if(propHits(h,level,a,b))return false;
+   return !h.stairs.some((t,j)=>{const d=Math.sign(t.top-t.bottom),{tx,cross0,cross1}=flightAxes(t),cross=tx?b:a,advance=tx?a:b;
+    if(level!==j&&level!==j+1||cross<cross0-.10||cross>cross1+.10)return false;
+    const q=(advance-t.bottom)*d,m=(t.top-t.bottom)*d;
+    return level===j?q>.003&&q<m+.07:q>=-.13&&q<m-.003;
    });
   };
   if(permit(u,v)){x=u;z=v;}else if(permit(u,z))x=u;else if(permit(x,v))z=v;
@@ -950,12 +977,12 @@ function tallWalk(s,dx,dz,w,h=w.TALL_HOUSE){
  return {x,z,level,flight};
 }
 function tallY(s,w,h=w.TALL_HOUSE){
+ if(s.houseFall)return fallingY(s.houseFall);
  const j=s.flight??-1;
  if(j<0)return h.levels[s.level??0];
- const a=h.stairs[j],t=clamp((s.z-a.bottom)/(a.top-a.bottom),0,1),f=t*a.steps,k=Math.floor(f);
+ const a=h.stairs[j],long=a.axis==='x'?s.x:s.z,t=clamp((long-a.bottom)/(a.top-a.bottom),0,1),f=t*a.steps,k=Math.floor(f);
  return h.levels[j]+(h.levels[j+1]-h.levels[j])*clamp((k+smooth((f-k+.12)/.36))/a.steps,0,1);
 }
-
 // A little walk wholly on the road shoulder. Only the traveler advances this clock.
 const npcStops=[
  {x:5.60,z:-.64,face:-1,wait:2.42,walk:1.53},
@@ -1712,7 +1739,7 @@ function denTraverse(tr,t,w){
   y:.034+(D.base-.034)*(tr.enter?q:1-q),view:tr.enter||t<.58?0:-1,fold,open};
 }
 
-const R={PLAYER_ATTACK,PRAIRIE_WIN_EXP,DEN_WIN_EXP,EXP_LIMIT,expProgress,DEATH_TURN,coinDropTiming,COIN_PICK_RADIUS,prairieCoinDrops,coinDropPose,battleIdlePose,denBossIdle,denLandingAt,denWestCovers,denDoorIntent,denWalk,denTraverse,cameraX,inPrairie,prairieTownEntry,prairieSide,makeHopper,hopperViewPose,angleDelta,hopperSight,updateHopper,tickHopperSpawn,downHopper,encounter,startBattle,OMAMORI_CAP,OMAMORI_LIMIT,charmCost,equipCharm,restoreCharms,charmSummary,CHAIN_MP,escapeChance,battleCanSelect,battleInput,battleTick,battleMotion,defeatMotion,KO_EXTRA_SWAY,COUNTER_CONTACT,battlePeak,battleWindow,onBeat,battleOnBeat,charmCosts,canCounter,counterTarget,counterOnBeat,COUNTER_MAX,COUNTER_SLOW,COUNTER_BEAT,BATTLE_PATH,BOSS_SWEEP,BATTLE_HALF,BATTLE_SLOTS,battleCameraScale,battleLineup,BATTLE_WINDOW,BATTLE_HP,BATTLE_MP,BATTLE_ITEM_HEAL,ITEM_USE,BATTLE_ENEMY_HP,BATTLE_BOSS_HP,BATTLE_DUR,battlePhaseEnd,HOPPER_RESPAWN,shopDoorIntent,shopTraverse,westGateBlocked,chapterGateWalk,surfGain,autoExit,speed,stepBeat,farEdge,autoEnter,HOME_TIME,homeCue,homeTraverse,insideWalk,loftWalk,loftY,tallWalk,tallY,npcPatrol,NPC_LOOP,childPatrol,CHILD_LOOP,shelter,covers,fadeOccluders,direction,padDirection,pad,walk,floor,clamp,point,turn,step,zoom:(a,b)=>clamp(a*b,.62,1.7),J,K,MIN,MAX};
+const R={PLAYER_ATTACK,PRAIRIE_WIN_EXP,DEN_WIN_EXP,EXP_LIMIT,expProgress,DEATH_TURN,coinDropTiming,COIN_PICK_RADIUS,prairieCoinDrops,coinDropPose,battleIdlePose,denBossIdle,denLandingAt,denWestCovers,denDoorIntent,denWalk,denTraverse,cameraX,inPrairie,prairieTownEntry,prairieSide,makeHopper,hopperViewPose,angleDelta,hopperSight,updateHopper,tickHopperSpawn,downHopper,encounter,startBattle,OMAMORI_CAP,OMAMORI_LIMIT,charmCost,equipCharm,restoreCharms,charmSummary,CHAIN_MP,escapeChance,battleCanSelect,battleInput,battleTick,battleMotion,defeatMotion,KO_EXTRA_SWAY,COUNTER_CONTACT,battlePeak,battleWindow,onBeat,battleOnBeat,charmCosts,canCounter,counterTarget,counterOnBeat,COUNTER_MAX,COUNTER_SLOW,COUNTER_BEAT,BATTLE_PATH,BOSS_SWEEP,BATTLE_HALF,BATTLE_SLOTS,battleCameraScale,battleLineup,BATTLE_WINDOW,BATTLE_HP,BATTLE_MP,BATTLE_ITEM_HEAL,ITEM_USE,BATTLE_ENEMY_HP,BATTLE_BOSS_HP,BATTLE_DUR,battlePhaseEnd,HOPPER_RESPAWN,shopDoorIntent,shopTraverse,westGateBlocked,chapterGateWalk,surfGain,autoExit,speed,stepBeat,farEdge,autoEnter,HOME_TIME,homeCue,homeTraverse,insideWalk,loftWalk,loftY,tallWalk,tallY,advanceHouseFall,npcPatrol,NPC_LOOP,childPatrol,CHILD_LOOP,shelter,covers,fadeOccluders,direction,padDirection,pad,walk,floor,clamp,point,turn,step,zoom:(a,b)=>clamp(a*b,.62,1.7),J,K,MIN,MAX};
 if(typeof module!=='undefined')module.exports=R;else g.PelRoute=R;
 })(globalThis);
 </script><script>(function(root){
@@ -3563,9 +3590,9 @@ function laneHouse(m,object){
   for(let i=0;i<st.steps;i++){
    const y=house.y+rise*(i+1),z=st.bottom+(i+.5)*run;
    box((st.left+st.right)/2,y-rise,z,st.right-st.left,rise,Math.abs(run)+.018,['#b7936b','#c6a781','#b28f6c'][i%3]);
-   if(i%3===0)box(st.right+.025,y,z,.065,.60,.064,'#8f7256');
+   if(i%3===0)box(st.left-.025,y,z,.065,.60,.064,'#8f7256');
   }
-  sheetPoly([[st.right,house.y+.61,st.bottom],[st.right,house.y+.713,st.bottom],[st.right,U+.713,st.top],[st.right,U+.61,st.top]],'#a88862',[.065,0,0],.97,'#ccb08a');
+  sheetPoly([[st.left,house.y+.61,st.bottom],[st.left,house.y+.713,st.bottom],[st.left,U+.713,st.top],[st.left,U+.61,st.top]],'#a88862',[.065,0,0],.97,'#ccb08a');
  });
  object('lane-house',()=>{
   for(const [a,b,c] of [[-.026,U,'#a97e67'],[U,E,'#d8bd94']])
@@ -3778,16 +3805,16 @@ const TALL_HOUSE=Object.freeze({
   proprietor:{x:39.15,z:-6.85},guest:{x:37.88,z:-4.55},
   wake:{x:37.86,z:-4.45},bed:{x:39.15,z:-4.05,y:3.31},
   lamps:[[37.72,2.07,-8.10],[39.85,4.93,-4.85],[39.83,7.62,-5.20]],
-  exteriorLamp:[39.13,1.99,-1.49], sign:{x:39.80,z:-.97}
+  exteriorLamp:[39.21,1.93,-1.30], sign:{x:36.49,y:2.01,z:-1.49}
  },
  stairs:[
-  {left:35.30,right:36.37,bottom:-2.98,top:-7.27,steps:14},
-  {left:36.61,right:37.61,bottom:-7.27,top:-2.98,steps:14}
+  {left:35.30,right:36.37,bottom:-2.98,top:-6.71,steps:14},
+  {axis:'x',left:35.70,right:39.99,back:-8.26,front:-7.25,bottom:39.99,top:35.70,steps:15}
  ],
  props:[
   [[38.75,40.08,-8.22,-7.67],[38.28,40.03,-6.14,-5.57],[37.14,37.72,-8.28,-7.79]],
-  [[38.07,40.28,-4.60,-3.51],[38.83,40.11,-8.22,-7.62]],
-  [[35.43,37.48,-8.15,-7.08],[38.08,40.19,-7.87,-6.84],[39.25,40.22,-3.85,-3.30]]
+  [[38.07,40.28,-4.60,-3.51],[37.48,38.63,-6.46,-5.93]],
+  [[35.46,37.55,-6.40,-5.40],[38.08,40.19,-6.50,-5.48],[39.25,40.22,-3.85,-3.30]]
  ]
 });
 const inTallPatch=(x,z)=>x>TALL_HOUSE.left-.20&&x<TALL_HOUSE.right+.23&&z>TALL_HOUSE.back-.18&&z<TALL_HOUSE.front+.30;
@@ -3914,7 +3941,8 @@ function tallHouse(m,object){
   });
   object('tall-floor-'+j,()=>{
    const a=h.stairs[j-1],bl=L+.08,br=R-.08,bz=B+.06,fz=F-.055;
-   const lanes=a?[[bl,a.left,bz,fz],[a.right,br,bz,fz],[a.left,a.right,bz,Math.min(a.top,a.bottom)-.025],[a.left,a.right,Math.max(a.top,a.bottom)+.025,fz]]:[[bl,br,bz,fz]];
+   const cut=a?[a.left,a.right,a.axis==='x'?a.back:Math.min(a.top,a.bottom)-.025,a.axis==='x'?a.front:Math.max(a.top,a.bottom)+.025]:null;
+   const lanes=cut?[[bl,cut[0],bz,fz],[cut[1],br,bz,fz],[cut[0],cut[1],bz,cut[2]],[cut[0],cut[1],cut[3],fz]]:[[bl,br,bz,fz]];
    for(const [l,r,b,f] of lanes){
     const amt=Math.ceil((r-l)/.35);
     for(let k=0;k<amt;k++){
@@ -3922,9 +3950,11 @@ function tallHouse(m,object){
      box(x+w*.5,y-.077,(b+f)*.5,w-.007,.077,f-b,['#c9a980','#d5b48b','#c5a780','#d1b08a'][k%4]);
     }
    }
-   if(a){
-    for(const z of [Math.min(a.top,a.bottom)-.053,Math.max(a.top,a.bottom)+.053])box((a.left+a.right)*.5,y-.040,z,a.right-a.left+.060,.044,.103,rail);
-    for(const x of [a.left-.039,a.right+.040])box(x,y-.037,(a.top+a.bottom)*.5,.083,.053,Math.abs(a.top-a.bottom)+.08,rail);
+   if(cut){
+    const [l,r,b,f]=cut;
+    for(const z of [b-.027,f+.027])box((l+r)*.5,y-.045,z,r-l+.06,.048,.054,rail);
+    // Thin trim does not bridge the stair mouth.
+    for(const x of [l-.027,r+.027])box(x,y-.047,(b+f)*.5,.054,.051,f-b,rail);
    }
   });
   object('tall-room-'+j,()=>{
@@ -3949,13 +3979,13 @@ function tallHouse(m,object){
     rug(38.55,y,-3.51,1.75,.93,'#b69a7a');
    }else if(j===1){
     bed(39.15,y,-4.05,'#879b90');
-    box(39.47,y+.048,-7.91,1.242,.65,.565,'#92765b');
-    box(39.47,y+.692,-7.91,1.27,.079,.584,'#c0a57e');
-    for(let k=0;k<3;k++)box(39.68,y+.773+k*.066,-7.95,.538-k*.062,.054,.344-k*.017,['#bdab94','#b49981','#d0ba9d'][k]);
+    box(38.05,y+.048,-6.19,1.242,.65,.565,'#92765b');
+    box(38.05,y+.692,-6.19,1.27,.079,.584,'#c0a57e');
+    for(let k=0;k<3;k++)box(38.26,y+.773+k*.066,-6.23,.538-k*.062,.054,.344-k*.017,['#bdab94','#b49981','#d0ba9d'][k]);
     rug(38.88,y,-5.73,1.82,1.37,'#a9957e');
    }else{
-    bed(36.46,y,-7.62,'#a88d78');
-    bed(39.13,y,-7.365,'#8c9a96');
+    bed(36.46,y,-5.90,'#a88d78');
+    bed(39.13,y,-5.98,'#8c9a96');
     box(39.735,y+.05,-3.57,.91,.48,.49,'#977758');
     box(39.735,y+.529,-3.57,.96,.075,.54,'#bfa17a');
     box(39.625,y+.606,-3.57,.15,.239,.165,'#849188');
@@ -3967,15 +3997,20 @@ function tallHouse(m,object){
  for(let j=0;j<2;j++){
   const a=h.stairs[j],y=lv[j],step=(lv[j+1]-y)/a.steps,r=(a.top-a.bottom)/a.steps;
   object('tall-stairs-'+j,()=>{
+   const tx=a.axis==='x',l=tx?a.back:a.left,u=tx?a.front:a.right,mid=(l+u)/2,width=u-l;
+   const tread=(s,y,w,d,h,c)=>box(tx?s:mid,y,tx?mid:s,tx?d:w,h,tx?w:d,c);
+   const p=(cross,y,s)=>tx?[s,y,cross]:[cross,y,s];
    for(let k=0;k<a.steps;k++){
-    const z=a.bottom+(k+.48)*r,u=y+step*(k+1);
-    box((a.left+a.right)*.5,u-.16,z,a.right-a.left,.160,Math.abs(r)+.014,['#bc9a73','#c5a781','#b4916d'][k%3]);
-    box((a.left+a.right)*.5,u-.057,z-r*.48,a.right-a.left+.032,.053,.076,'#a58968');
-    if(k%3===0){
-     for(const x of [a.left-.022,a.right+.020])box(x,u-.030,z,.073,.675,.077,rail);
-    }
+    const at=a.bottom+(k+.5)*r,h=y+step*(k+1);
+    tread(at,h-.156,width,Math.abs(r)+.014,.156,['#bc9a73','#c5a781','#b4916d'][k%3]);
+    tread(at-r*.46,h-.044,width+.024,.067,.043,'#a58968');
    }
-   for(const x of [a.left-.025,a.right+.030])sheetPoly([[x,y+.662,a.bottom],[x,y+.774,a.bottom],[x,lv[j+1]+.789,a.top],[x,lv[j+1]+.67,a.top]],'#a18361',[.057,0,0],.95,edge);
+   // The inner side stays open so the player can step off the flight.
+   const railAt=l-.025;
+   for(let k=0;k<a.steps;k+=3){
+    const g=p(railAt,y+step*k,a.bottom+k*r);box(g[0],g[1],g[2],.066,.55,.066,rail);
+   }
+   sheetPoly([p(railAt,y+.51,a.bottom),p(railAt,y+.60,a.bottom),p(railAt,lv[j+1]+.60,a.top),p(railAt,lv[j+1]+.51,a.top)],'#a18361',tx?[0,0,.057]:[.057,0,0],.95,edge);
   });
  }
  object('tall-fixed-roof',()=>{
@@ -3994,18 +4029,32 @@ function tallHouse(m,object){
   box(L+.96,E+1.12,ridge-.86,.57,.119,.63,'#aa826b');
  });
  object('tall-inn-exterior',()=>{
+  const [lx,ly,lz]=h.inn.exteriorLamp;
   lamp(h.inn.exteriorLamp,'front');
-  const {x,z}=h.inn.sign;
-  const b=h.y;
-  box(x,b-.025,z-.039,.143,1.42,.16,'#7e654e');
-  const q=(u,v,d=0)=>[x+u,b+v,z+d+.037*u];
-  const card=(points,c,d,t,e)=>sheetPoly(points.map(([u,v])=>q(u,v,d)),c,[0,0,t],.98,e);
-  card([[-.53,.78],[.50,.77],[.54,.84],[.51,1.46],[.39,1.52],[-.48,1.5],[-.55,1.38]],'#6f6657',0,.107,'#c3a887');
-  card([[-.458,.821],[.443,.818],[.483,.875],[.461,1.414],[.379,1.455],[-.429,1.448],[-.48,1.348]],'#8c6552',.117,.051,'#ceaa82');
-  // Cut-paper pictogram: headboard, pillow, blanket and feet in high contrast.
-  card([[-.346,.932],[-.355,1.328],[-.287,1.329],[-.278,1.110],[.307,1.112],[.325,1.16],[.383,1.156],[.382,.935],[.318,.936],[.309,1.001],[-.282,1.002],[-.285,.933]],'#f0dfbb',.174,.023);
-  card([[-.250,1.129],[-.251,1.206],[-.223,1.237],[-.089,1.237],[-.063,1.21],[-.066,1.129]],'#f3e3c2',.175,.023);
-  card([[-.047,1.129],[-.046,1.211],[-.017,1.259],[.249,1.254],[.293,1.222],[.304,1.128]],'#e7cba0',.176,.022);
+  // Emissive paper on the front and sides, inside the metal/paper frame.
+  for(const side of [-1,1]){
+   const q=(u,v)=>[lx+side*.126,ly+v,lz+u];
+   quad(q(-.078,-.143),q(.078,-.143),q(.086,.125),q(-.086,.125),'#ffd389',4.47);
+  }
+  quad([lx-.104,ly-.151,lz+.121],[lx+.104,ly-.151,lz+.121],[lx+.094,ly+.134,lz+.121],[lx-.094,ly+.134,lz+.121],'#ffe1a0',4.47);
+  const {x,y,z}=h.inn.sign;
+  // A hanging inn crest, tucked beside the door instead of planted in the walking lane.
+  const q=(u,v,d=0)=>[x+u,y+v,z+d+.13*u];
+  const card=(points,c,d,t,e,k=1)=>sheetPoly(points.map(([u,v])=>q(u,v,d)),c,[0,0,t],k,e);
+  box(x,y+.466,F+.055,.16,.31,.17,'#5e4a3e');
+  box(x,y+.61,z-.166,.925,.082,.45,'#785c46');
+  for(const d of [-.29,.28]){
+   const k=q(d,.39,-.014);box(k[0],k[1],k[2],.033,.23,.035,'#695748');
+   const b=q(d,.524,-.014);disc(b[0],b[1],b[2]+.019,.037,0,'#ac946d',.037,10);
+  }
+  const shape=[[-.49,.32],[-.35,.415],[.30,.416],[.465,.32],[.46,-.075],[.325,-.23],[.01,-.33],[-.302,-.23],[-.46,-.085]];
+  card(shape,'#594a43',.016,.116,'#938066');
+  card(shape.map(([a,b])=>[a*.92,b*.89+.007]),'#c7aa79',.042,.058,'#e0c39b');
+  card(shape.map(([a,b])=>[a*.83,b*.77+.014]),'#566f71',.065,.025,'#89a4a1');
+  card([[-.312,-.147],[-.318,.171],[-.256,.178],[-.247,.025],[.229,.029],[.253,.102],[.302,.105],[.312,-.149],[.253,-.149],[.244,-.078],[-.249,-.076],[-.254,-.147]],'#f4e3bc',.096,.026);
+  card([[-.223,.054],[-.217,.127],[-.180,.153],[-.073,.147],[-.062,.065]],'#eed09b',.102,.018);
+  card([[-.039,.051],[-.032,.153],[.153,.161],[.223,.125],[.239,.054]],'#d3a184',.102,.018);
+  card([[.08,.218],[.105,.279],[.132,.222],[.193,.198],[.131,.181],[.102,.147],[.078,.182],[.036,.197]],'#f2d8a0',.104,.013);
  });
  object('tall-step',()=>box(h.doorX,.011,F+.17,1.57,.086,.47,'#b9aa91'));
  object('tall-side-clutter',()=>{
@@ -4693,7 +4742,7 @@ function loftHouse(m,object){
   for(const x of [A.left+.017,A.right-.017]){
    quad([x,Y-.035,A.front+.042],[x,U-.047,A.back],[x,U-.31,A.back],[x,Y-.035,A.front-.283],'#815e4d',.92);
   }
-  const rx=A.right+.079;
+  const rx=A.left-.039;
   for(let j=0;j<=A.steps;j+=2){
    const z=A.front-(A.front-A.back)*j/A.steps;
    box(rx,y(z),z,.079,.68,.080,'#a0775f');
@@ -6318,6 +6367,7 @@ const villageGateShade=W.VILLAGE_LIGHT_GATES.map(({gate,axis,kind},i)=>{
 const entryCandleShade=W.denCandleMounts(0,'entry').map(({light:[x,y,z],i})=>
  `  pool+=.40*flamePower(denWestTurn.x)*outerLamp(at,${vec(x,W.denY(0)+y,z)},vec3(-1.,0.,0.),${vec(W.denWestX(0)-.25,0,z)})*(1.+.06*sin(denTime*8.9+${(i*1.79).toFixed(3)}));`).join('\n');
 const villageLanterns=`
+uniform mediump float innEntryLight;
 float outerLamp(vec3 at,vec3 lamp,vec3 n,vec3 wall){
  vec3 d=lamp-at;float r2=dot(d,d);
  if(r2>=14.||dot(at-wall,n)<-.018)return 0.;
@@ -6326,7 +6376,12 @@ float outerLamp(vec3 at,vec3 lamp,vec3 n,vec3 wall){
 vec3 outdoorLamp(vec3 at){
  float pool=0.;
  ${villageGateShade}
- ${W.TALL_HOUSE.inn?.exteriorLamp?`pool+=.83*outerLamp(at,${vec(...W.TALL_HOUSE.inn.exteriorLamp)},vec3(0.,0.,1.),${vec(W.TALL_HOUSE.doorX,0,W.TALL_HOUSE.front)});`:''}
+ ${W.TALL_HOUSE.inn?.exteriorLamp?`{
+  vec3 lamp=${vec(...W.TALL_HOUSE.inn.exteriorLamp)}, d=at-lamp;
+  if(abs(d.x)<4. && abs(d.z)<4. && at.z>${(W.TALL_HOUSE.front+.07).toFixed(4)}){
+   pool+=innEntryLight*(2.35*outerLamp(at,lamp,vec3(0.,0.,1.),${vec(W.TALL_HOUSE.doorX,0,W.TALL_HOUSE.front)})+.21*exp(-1.8*dot(d,d)));
+  }
+ }`:''}
  if(denInk>.5&&at.x<${(W.denWestX(0)-.25).toFixed(4)}&&at.y<${W.denY(1).toFixed(4)}){
  ${entryCandleShade}
  }
@@ -7230,7 +7285,7 @@ paperImage.onload=()=>{
 paperImage.src=WASHI;
 const p=gl.getAttribLocation(program,'p'),c=gl.getAttribLocation(program,'c'),mat=gl.getAttribLocation(program,'mat');
 const view=gl.getUniformLocation(program,'view'),off=gl.getUniformLocation(program,'off');
-const lighting=Object.fromEntries(['fromSun','daylight','depthMap','strength','stepUV','sunSlopeScale','flow','opacity','room','roomHeight','paperGhost','lampPos','lampMap','fromLamp','lampShadow','lampReceive','denInk','denTime','denFrontTurn','denWestTurn','denClipX','counterGlow','healGlow'].map(n=>[n,gl.getUniformLocation(program,n)]));
+const lighting=Object.fromEntries(['fromSun','daylight','depthMap','strength','stepUV','sunSlopeScale','flow','opacity','room','roomHeight','paperGhost','lampPos','lampMap','fromLamp','lampShadow','lampReceive','denInk','denTime','denFrontTurn','denWestTurn','denClipX','counterGlow','healGlow','innEntryLight'].map(n=>[n,gl.getUniformLocation(program,n)]));
 const enableMain=()=>{for(const a of [p,c,mat])gl.enableVertexAttribArray(a)};
 enableMain();
 const buffer=d=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,d,gl.STATIC_DRAW);return [b,d.length/7];};
@@ -7486,6 +7541,10 @@ function beginDen(kind,options){
 
 const waveRange=ranges.find(o=>o.kind==='sea-paper');
 const fadeable=blockers.filter(o=>!o.kind.startsWith('home-')&&!waterKind(o.kind)&&!o.kind.startsWith('village-lantern-')&&!['garden-entry-fence','town-shore-fence','prairie-district-fence','prairie-garden-fence','prairie-scenery','west-gate-guard'].includes(o.kind)&&!loftObjects.includes(o)&&!shopDynamic(o.kind)&&!o.kind.startsWith('tall-')&&!o.kind.startsWith('lane-'));
+const upperHouseWalls=blockers.filter(o=>/^(tall|lane)-front-[12]$/.test(o.kind));
+const innExterior=ranges.find(o=>o.kind==='tall-inn-exterior');
+const entryLampStrength=()=>tallWhich==='tall'&&(tallLevel===0||transit?.which==='tall')?1-smoothStep(tallFold,.025,.19):1;
+const entryDecorVisible=()=>!(tallWhich==='tall'&&tallLevel===0&&tallFold>.09);
 const prairieTreeBlockers=fadeable.filter(o=>o.kind==='prairie-tree');
 function rangesWithout(exclude){
  const out=[];let start=0;
@@ -7502,7 +7561,7 @@ const prairieRange=prairieScenery?{first:prairieStart.first,count:prairieScenery
 const prairieVeil=prairieRange?{...prairieRange,mid:[W.PRAIRIE.entry+6,0,-1],alpha:0}:null;
 const sunLoftRanges={};
 for(const ghost of [false,true])for(const mode of ['closed','cut','ghost'])for(const upper of [false,true])for(const level of tallLevels)for(const which of ['tall','lane']){
- sunLoftRanges[[ghost,mode,upper,level,which]]=rangesWithout(o=>o.kind==='west-gate-guard'||tallSkip(o,level,which)||shopDynamic(o.kind)||waterKind(o.kind)||o.kind==='home-front'||ghost&&o.kind.startsWith('home-')||loftSkip(o.kind,mode,upper));
+ sunLoftRanges[[ghost,mode,upper,level,which]]=rangesWithout(o=>o===innExterior||o.kind==='west-gate-guard'||tallSkip(o,level,which)||shopDynamic(o.kind)||waterKind(o.kind)||o.kind==='home-front'||ghost&&o.kind.startsWith('home-')||loftSkip(o.kind,mode,upper));
 }
 const doorBuffer=[gl.createBuffer(),0], facadeBuffer=[gl.createBuffer(),facade.count];
 const front=terrain.subarray(facade.first*7,(facade.first+facade.count)*7), foldVerts=new Float32Array(front.length);
@@ -8670,7 +8729,7 @@ const innGuestTalk={...innGuest,y:T.levels[2]+1.92,r:1.43,name:'宿泊中の旅�
  {text:'ここまで来て、やっと靴が乾いたよ。港を出たときには紙底までびしょ濡れでね。'},
  {text:'三階の窓からは石壁の向こうに海が見える。風は聞こえるのに、部屋はあったかいんだ。'}
 ]};
-const innSignTalk={...(innPoint.sign??{x:38.94,z:-1.36}),y:1.83,r:.75,name:'宿屋の看板',kind:'read',hint:true,lines:[{text:'波待ち亭　一泊 3コイン。HPとMPが全回復します。'}]};
+const innSignTalk={...innPoint.sign,y:innPoint.sign.y+.59,r:1.05,name:'宿屋の看板',kind:'read',hint:true,lines:[{text:'波待ち亭　一泊 3コイン。HPとMPが全回復します。'}]};
 const familyActors=FAMILY.parents.map((o,i)=>makeInnActor(i?'father':'mother',o,o.floor,i?3:0));
 const familyTalk=familyActors.map((a,i)=>({...a,y:FAMILY.levels[a.floor]+1.86,r:1.5,name:i?'井戸の子の父親':'井戸の子の母親',kind:'talk',hint:true,lines:Talk.wellParents[i].before}));
 const innActorMeshes={};
@@ -9204,7 +9263,7 @@ let reward=null,buyChoice=0,bagTab='items',bagCursor=0,bagPage=0;
 const shopChoices=$('shopChoices'),shopProduct=$('shopProduct'),buyYes=$('buyYes'),buyNo=$('buyNo');
 const acquirePanel=$('acquirePanel'),acquireName=$('acquireName');
 const canBackBattle=()=>!toolMode&&battle?.phase==='menu'&&battleChoiceScreen!=='main';
-const canOpenInventory=()=>!innStay&&!growthMotion&&!cellKeyUse&&!waitingOnGrowth()&&!bossFinish&&!storyIntro&&!fieldUse&&!growthOpen&&!reward&&!dialog&&!transit&&!denTran&&!battle&&!fieldImpact&&!respawnReveal;
+const canOpenInventory=()=>!S.houseFall&&!innStay&&!growthMotion&&!cellKeyUse&&!waitingOnGrowth()&&!bossFinish&&!storyIntro&&!fieldUse&&!growthOpen&&!reward&&!dialog&&!transit&&!denTran&&!battle&&!fieldImpact&&!respawnReveal;
 const hudValues=['hudLv','hudHp','hudMp','hudCharms','hudExp','hudCoins'].map($);
 function refreshHud(){
  if(hudTicks.coin&&hudTicks.coin.target!==coins){
@@ -9228,7 +9287,7 @@ function syncAction(){
   const cellAvailable=denLevel===1&&!denTran&&!S.denFalling&&!(S.denStair>=0)&&!brotherRescued;
  const afterBoss=denBossDefeated&&!bossFinish&&bossDecision!=='finish'&&!battle&&!denTran&&denLevel===2&&!S.denFalling&&!(S.denStair>=0);
  const aftermath=bossDecision==='spare'?(cellKeyState?silentBoss:spareTalk):weakTalk;
- const targets=storyIntro||growthOpen||waitingOnGrowth()||cellKeyUse||innStay?[]:inside&&playerName?[houseResidentTalk]:shopInside?[shopClerkTalk]:tallInside?(S.flight>=0?[]:tallWhich==='lane'?[familyTalk[S.level??0]]:S.level===2?[innGuestTalk]:S.level===0?[innHostTalk]:[]):denLevel>=0?
+ const targets=storyIntro||growthOpen||waitingOnGrowth()||cellKeyUse||innStay?[]:inside&&playerName?[houseResidentTalk]:shopInside?[shopClerkTalk]:tallInside?(S.flight>=0||S.houseFall?[]:tallWhich==='lane'?[familyTalk[S.level??0]]:S.level===2?[innGuestTalk]:S.level===0?[innHostTalk]:[]):denLevel>=0?
   (bossAvailable?[bossTalk]:afterBoss?[aftermath]:cellAvailable?[cellKeyState===2?cellLock:cellKeyState===3?brotherThanks:brotherCell]:chestAvailable?[ambushChest]:[]):
   brotherAtTown()?[...talks,brotherTownTalk]:talks;
  for(const t of targets){
@@ -9240,7 +9299,7 @@ function syncAction(){
   if(d<t.r&&d<best){best=d;nearby=t;}
  }
  if(inside&&nearby!==houseResidentTalk||loftInside||transit||denTran)nearby=null;
- const next=storyIntro?(['talkBefore','talkAfter'].includes(storyIntro.phase)?'confirm':'busy'):respawnReveal||fieldImpact||fieldUse||cellKeyUse||innStay||bossFinish&&bossDecision!=='finish'?'busy':growthOpen||reward||toolMode==='inventory'?'confirm':waitingOnGrowth()?'busy':battle?({menu:'confirm',opening:'strike',attack:'strike',enemy:battle.resolved?'busy':'block',counter:R.canCounter(battle)?'counter':'busy'}[battle.phase]||'busy'):dialog?'confirm':transit?'busy':nearby?.kind||'attack';
+ const next=storyIntro?(['talkBefore','talkAfter'].includes(storyIntro.phase)?'confirm':'busy'):respawnReveal||fieldImpact||fieldUse||cellKeyUse||innStay||S.houseFall||bossFinish&&bossDecision!=='finish'?'busy':growthOpen||reward||toolMode==='inventory'?'confirm':waitingOnGrowth()?'busy':battle?({menu:'confirm',opening:'strike',attack:'strike',enemy:battle.resolved?'busy':'block',counter:R.canCounter(battle)?'counter':'busy'}[battle.phase]||'busy'):dialog?'confirm':transit?'busy':nearby?.kind||'attack';
  const bagBack=canBackBattle(),bagOpen=toolMode==='inventory';
  inventoryToggle.disabled=!bagOpen&&!bagBack&&!canOpenInventory();
  const bagState=bagBack?'battle':bagOpen?'inventory':'closed';
@@ -9551,6 +9610,7 @@ function castDepth(shadow,matrix,P,actor,houseGhosted,loftMode){
  denDraw(depthDraw,P.x);drawWestGuard(depthDraw);drawChapterActors(depthDraw);drawInnActors(depthDraw);
  depthDraw(shopFrontBuffer,0,0,0);depthDraw(shopDoorBuffer,0,0,0);depthDraw(clerkBuffers[clerk.face],clerk.x-K.clerk.x,clerk.y,0);
  drawTall(depthDraw);
+ if(entryDecorVisible())depthDraw(map,0,0,0,innExterior.first,innExterior.count);
  if(!battle?.boss&&battleStage?.q>.15)depthDraw(battleDeck,battleStage.x,battleStage.y+battleStage.lift-.10,battleStage.z);
  if(actor&&(prairieReveal>.55||denLevel===2))drawCoinDrops(depthDraw);
  if(actor&&!(battle?.phase==='lose'&&battleStage?.defeat?.alpha<.55))depthDraw(actor,P.x,P.y,P.z);
@@ -9566,7 +9626,7 @@ function castDepth(shadow,matrix,P,actor,houseGhosted,loftMode){
 // Save stable coordinates and uncollected coin destinations, not in-flight animation state.
 const PROGRESS_KEY='pelarica.progress',PROGRESS_VERSION=1,PROGRESS_INTERVAL=1.10;
 let progressStable=null,progressWritten=null,progressElapsed=0,progressResetting=false,progressNewer=false;
-const stableProgress=()=>!storyIntro&&!battle&&!transit&&!denTran&&!(denLevel>=0&&(S.denFalling>0||S.denStair>=0))&&!(loftInside&&S.stairs)&&!(tallInside&&(S.flight??-1)>=0);
+const stableProgress=()=>!storyIntro&&!battle&&!transit&&!denTran&&!S.houseFall&&!(denLevel>=0&&(S.denFalling>0||S.denStair>=0))&&!(loftInside&&S.stairs)&&!(tallInside&&(S.flight??-1)>=0);
 function captureProgress(){
  if(!stableProgress()||progressResetting)return;
  const room=denLevel>=0?'den':tallInside?tallWhich:loftInside?'loft':shopInside?'shop':inside?'home':'outside';
@@ -9865,7 +9925,7 @@ function update(dt){
    transit=null;
   }
  }else{
-  const stick=dialog||reward?{x:0,y:0}:movement();
+  const stick=dialog||reward||S.houseFall?{x:0,y:0}:movement();
   const delta=padId!==null?R.padDirection(stick.x,stick.y,yaw,previousDenCamera?.yaw??yaw,lastCameraMat,lastPadGround,px/py):R.direction(stick.x,stick.y,yaw);
   const speed=R.speed(Math.hypot(stick.x,stick.y),padId!==null)*((loftInside&&S.stairs||tallInside&&S.flight>=0)?.79:1);
   const dx=delta.x*dt*speed,dz=delta.z*dt*speed,outside=denLevel<0&&!inside&&!shopInside&&!loftInside&&!tallInside;
@@ -9875,7 +9935,7 @@ function update(dt){
   if(!brotherHeard&&outside&&dx>.02&&S.x<=W.STORY_EAST.limit&&next.x>=W.STORY_EAST.limit-.035&&
    Math.abs(next.z-W.PRAIRIE_GATE.z)<.78&&S.x+dx-next.x>.003&&!dismissedHints.has(eastWatch))eastStop=true;
   open=0;fold=inside?1:0;loftOpen=0;loftFold=loftInside?1:0;shopOpen=0;shopFold=shopInside?1:0;tallOpen=0;tallFold=tallInside?1:0;
-  if(!dialog&&!reward){
+  if(!dialog&&!reward&&!S.houseFall&&!next.houseFall){
    if(!westGateWarned&&denLevel<0&&!inside&&!shopInside&&!loftInside&&!tallInside&&delta.x<-.40&&R.westGateBlocked(S,next,delta.x*dt*speed,delta.z*dt*speed,W)){
     westGateWarned=true;westStop=true;
    }
@@ -9893,6 +9953,7 @@ function update(dt){
    else if(R.autoEnter(S,next,delta.z,loftWorld,delta.x))beginHouse(true,next,'loft');
   }
  }
+ if(S.houseFall){next=R.advanceHouseFall(next,dt);if(!next.houseFall)playStep(true,R.stepBeat(moving));}
  loadHouse(open,fold);loadShop();
  const length=Math.hypot(next.x-S.x,next.z-S.z);
  walking=length>1e-5;
@@ -9900,11 +9961,11 @@ function update(dt){
   const prev=R.stepBeat(moving);
   moving+=length*11/3.22;
   const beat=R.stepBeat(moving);
-  if(beat!==prev&&!transit&&!next.denFalling)playStep(inside||loftInside||shopInside||tallInside||denLevel>=0,beat);
+  if(beat!==prev&&!transit&&!next.denFalling&&!next.houseFall)playStep(inside||loftInside||shopInside||tallInside||denLevel>=0,beat);
   aim={x:(next.x-S.x)/length,z:(next.z-S.z)/length};
   if(Math.abs(next.x-S.x)>length*.22)face=next.x>S.x?1:-1;
  }
- if((loftInside&&next.stairs&&!S.stairs)||(tallInside&&(next.flight??-1)>=0&&(S.flight??-1)<0))captureProgress();
+ if((next.houseFall&&!S.houseFall)||(loftInside&&next.stairs&&!S.stairs)||(tallInside&&(next.flight??-1)>=0&&(S.flight??-1)<0))captureProgress();
  if(denLevel>=0&&!denTran&&Number.isFinite(next.denHeight)){
   if(S.denFalling&&!next.denFalling)playStep(true,R.stepBeat(moving));
   if((next.denFalling||next.denStair>=0)&&!S.denFalling&&!(S.denStair>=0))captureProgress();
@@ -10094,7 +10155,7 @@ function update(dt){
  loftLowerVisible=loftCut&&loftPanelPhase<=.49;
  loftRoofVisible=true;loftThresholdFloorVisible=loftMode!=='ghost';
  loadLoft(loftOpen,loftLowerFold,loftUpperFold);
- const loftShadow=[loftMode,loftUpperVisible,Math.round(loftLowerFold*25),Math.round(loftUpperFold*25),Math.round(loftOpen*15),Math.round(shopFold*30),Math.round(shopOpen*20),tallWhich,tallLevel,Math.round(tallFold*24),Math.round(tallOpen*20),denView,Math.round(denAmount*25),Math.round(denOpen*25),...denWestFold.map(v=>Math.round(v*25)),P.x>=boneGate.x-28,denReveal>=.992].join(':');
+ const loftShadow=[loftMode,loftUpperVisible,Math.round(loftLowerFold*25),Math.round(loftUpperFold*25),Math.round(loftOpen*15),Math.round(shopFold*30),Math.round(shopOpen*20),tallWhich,tallLevel,entryDecorVisible(),Math.round(tallFold*24),Math.round(tallOpen*20),denView,Math.round(denAmount*25),Math.round(denOpen*25),...denWestFold.map(v=>Math.round(v*25)),P.x>=boneGate.x-28,denReveal>=.992].join(':');
  const longSun=!battle&&!stagePose&&!denInterior&&!inside&&!loftInside&&!shopInside&&!tallInside&&!transit&&!denTran;
  const driftSun=longSun&&shadowView&&Math.hypot(visualX-shadowView.x,cameraZ-shadowView.z)>.17;
  const forceShadow=coinShadowDirty||longSun!==shadowView?.wide||sceneChanged||denChanged||(!motion&&shadowWasWalking)||actorFace!==shadowFace||NPC.face!==lastNpcShadowFace||lastShadowGhost!==houseGhosted||lastLoftShadow!==loftShadow;
@@ -10155,13 +10216,18 @@ function update(dt){
  const healLight=Math.max(placeItemUse(cameraMat,drawP),placeInnRecovery(cameraMat,drawP));placeBattle(cameraMat,drawP);placeExpNotice(cameraMat,drawP);placeLevelNotice(cameraMat,drawP);placeFieldImpact(cameraMat);placeCoinPickup(cameraMat,drawP);
  placeDialogue(cameraMat,drawP);renderIntroSpeech(cameraMat);placeHopperAlert(cameraMat);gl.uniformMatrix4fv(view,false,cameraMat);
  useSun(target,shadowMat,shadowView?.wide?Sun.OUTDOOR_SLOPE_SCALE:1);gl.uniform3f(lighting.daylight,...l.tint);gl.uniform1f(lighting.flow,flowPhase);
- gl.uniform1f(lighting.opacity,1);gl.uniform1f(lighting.lampReceive,1);
+ gl.uniform1f(lighting.opacity,1);gl.uniform1f(lighting.lampReceive,1);gl.uniform1f(lighting.innEntryLight,entryLampStrength());
  gl.uniform1f(lighting.strength,0);
  for(let i=3;i>=0;i--)draw(scenery[i]);
  gl.uniform1f(lighting.strength,target?l.shadow:0);
  const canFade=prairieReveal<.999?fadeable.filter(o=>o.kind!=='prairie-tree'):fadeable;
  if(prairieReveal<.999)for(const o of prairieTreeBlockers){o.alpha=1;o.hold=0;}
  fading=R.fadeOccluders(terrain,canFade,{...drawP,bodyScale:Rig.SCALE},eye,dt);
+ const upperCut=tallInside&&!tallTransit&&tallLevel>=0?upperHouseWalls.filter(o=>o.kind.startsWith(tallWhich+'-')&&Number(o.kind.at(-1))>tallLevel):[];
+ for(const o of upperHouseWalls)if(!upperCut.includes(o)){o.alpha=1;o.hold=0;}
+ // Test against the standing paper polygons, so a window never falsely
+ // triggers the fade and the next story doesn't simply vanish on entry.
+ fading.push(...R.fadeOccluders(terrain,upperCut,{...drawP,bodyScale:Rig.SCALE},eye,dt));
  // Skip the offshore paper mesh when it is entirely below the camera.
  // The bound includes all sizes, row offsets and the maximum slide distance.
  let offshoreCropped=true;
@@ -10169,7 +10235,7 @@ function update(dt){
   const c=cameraMat, screenY=c[1]*x+c[5]*y+c[9]*zz+c[13], w=c[3]*x+c[7]*y+c[11]*zz+c[15];
   if(screenY+w>=0)offshoreCropped=false;
  }
- const hidden=Array.from(new Set([...fading,...(prairieReveal<.999&&prairieRange?[prairieRange]:[]),...ranges.filter(o=>o.kind==='west-gate-guard'||shopDynamic(o.kind)||tallSkip(o,tallLevel)),...(houseGhosted?cottage:[facade]),...loftObjects.filter(o=>loftSkip(o.kind,loftMode,loftUpperVisible)),...(waveRange&&offshoreCropped?[waveRange]:[])])).sort((a,b)=>a.first-b.first);
+ const hidden=Array.from(new Set([...fading,...(prairieReveal<.999&&prairieRange?[prairieRange]:[]),...ranges.filter(o=>o===innExterior&&!entryDecorVisible()||o.kind==='west-gate-guard'||shopDynamic(o.kind)||tallSkip(o,tallLevel)),...(houseGhosted?cottage:[facade]),...loftObjects.filter(o=>loftSkip(o.kind,loftMode,loftUpperVisible)),...(waveRange&&offshoreCropped?[waveRange]:[])])).sort((a,b)=>a.first-b.first);
  let start=0;
  for(const o of hidden){
   if(start!==o.first)draw(map,0,0,0,start,o.first-start);
@@ -10937,7 +11003,7 @@ resumeProgress();
  if(boot&&!savedJourney)startStoryIntro();
  captureProgress();
 const stageCarryInspect=()=>battleStage?.carry??fieldCarry;
-window.PelaricaPreview={inspect:()=>({x:S.x,z:S.z,renderedHero:lastRenderedHero?{...lastRenderedHero}:null,playerName,chapter:{brotherHeard,cryingChild:{...eastKid},soldier:{...soldier},resident:{...houseResident},retreatTaken:takenGroundPickups.has('garden-retreat'),focus:chapterFocus,sitting:0,aside:eastWatchAside,talk:dialog===eastWatch?'guard':dialog===eastChild?'child':null,page:lineIndex+1,guard:{x:eastWatch.x,z:eastWatch.z}},westGuard:{facing:westGuardFacing,turn:westGuardTurn,clock:westGuardClock,warning:westGateWarned,talking:dialog===westWatch},intro:storyIntro?{phase:storyIntro.phase,t:storyIntro.t,hero:storyIntro.hero,bed:storyIntro.bed??null,voices:introViews.filter(a=>a.alpha>.05).length}:null,expNotice:expFly?{...expFly,text:expNotice.textContent}:null,victoryReturn:(battleStage?.returnAge??victoryTail?.returnAge)??null,items:pack.length,pack:[...pack],coins,exp:R.expProgress(totalExp),totalExp,coinDrops:coinDrops.map(c=>({...c,...{position:R.coinDropPose(c,W)}})),coinNoticeCount,respawnReveal,trade:dialog?.sale??null,buyChoice,reward,itemUse:activeItemUse(),growth:{open:growthOpen,cardPhase:growthMotion?.phase??null,holding:waitingOnGrowth(),levelNotice:levelFly?.t??null,ticks:growthTicks?{...growthTicks}:null,claimed:growthClaimed,maxHp,maxMp,slotCap,cursor:growthCursor},groundTaken:[...takenGroundPickups],bagTab,bagCursor,bagPage:bagPage+1,clerk:{x:clerk.x,z:clerk.z,face:clerk.face},omamori:R.charmSummary(charmPack),charms:charmPack.map(row=>({...row})),shopSold:[...shopSold],shopStockKey,toolMode,marks:marks.length,skin,bgmLevel,seLevel,denLevel,denView,denWingAlpha,denHiddenProps,denHeight:S.denHeight??null,denStair:S.denStair??-1,denFalling:!!S.denFalling,denZone,denZoom,denCameraMix:denFocus,denReveal,denCameraX,denCameraScale,renderYaw:previousDenCamera?.yaw??yaw,denSliding:!!denSlide,denOpen,musicKey:currentMusicKey(),denFold:denAmount,bonePassageAlpha:bonePassageSides.map(o=>o.alpha),denTransit:denTran?.kind??null,denMonster:denView===2,denBossDefeated,bossDecision,cellKeyState,keyFall:!!keyFall,brotherRescued,brotherExit:!!brotherExit,bossFinish:bossFinish?{...bossFinish}:null,bossFoeVisible:bossActor.visible,bossIdle:bossIdle.active?bossIdle.pose:null,bossEyes:bossActor.visible?bossActor.eyePose:bossFinish?.struck?'cross':bossDecision==='finish'?'gone':denBossDefeated?'gentle':'feral',fieldImpact:fieldImpact?{id:fieldImpact.foe.id,t:fieldImpact.t}:null,denWallFolds:denLastFold.slice(),denWestFolds:denWestFold.slice(),cameraX:center.x,gateSlide:gateSlide?.elapsed??null,prairieReveal,inPrairie:prairieShown,hopper:{...hoppers[0],visible:hopperActors[0].visible},enemies:hoppers.map(h=>({id:h.id,x:h.x,z:h.z,state:h.state,respawn:h.respawn,visible:hopperActors[h.id].visible,hitEyes:!!hopperActors[h.id].hitEyes,eyePose:hopperActors[h.id].eyePose??'normal',visualX:hopperActors[h.id].x})),hp:heroHp,mp:heroMp,attack:R.PLAYER_ATTACK,battle:battle?{phase:battle.phase,t:battle.t,hp:battle.hp,mp:battle.mp,foe:battle.enemy,id:battleTarget.id,boss:battle.boss,maxEnemy:battle.maxEnemy,first:battle.first,qty:battle.items,command,menuScreen:battleChoiceScreen,menuPage:battleChoicePage+1,foeHitEye:!!battleStage.foeHitEye,idle:battleStage.idle,defending:battle.defending,chainStrike:battle.chainStrike,timed:battle.timed,accepted:battle.queue.filter(s=>s.tap!==null).length,timing:R.counterOnBeat(battle),counterHit:R.counterTarget(battle)?.hit??null,counterReady:R.counterTarget(battle)?.ready??null,counterDeadline:R.counterTarget(battle)?.deadline??null,crouch:battleStage.crouch,glow:battleStage.counterGlow,swing:battleStage.swing,hits:battle.hits,style:battleStage.style,roll:battleStage.roll,positions:{heroX:battleStage.heroX,foeX:battleStage.foeX},wind:battleStage.wind,heroY:battleStage.heroY,bladeExposure:playerSockets?.bladeExposure,lineup:battleStage.entryHero?{hero:battleStage.entryHero,foe:battleStage.entryFoe}:null,cameraScale:battleStage.cameraScale,counterRate:battleStage.counterRate,counterScene:battleStage.counterScene,defeat:battleStage.defeat}:null,child:{...child},npcFace:NPC.face,npcX:NPC.x,npcZ:NPC.z,npcWalking:NPC.walking,walking,swing,gearCarry:stageCarryInspect(),gearQueued:queuedSwing,actionMode,spoken:dialogueIndex,speaking:!!dialog&&dialogueIndex<dialoguePlan.length,inside,loftInside,loftFloor:S.level??0,loftStairs:!!S.stairs,loftY:loftInside?R.loftY(S,W):null,loftFold,transit:!!transit,open,fold,loftOpen,loftUpperVisible,loftLowerVisible,loftLowerFold,loftUpperFold,loftRoofVisible,loftRoofLift,loftThresholdFloorVisible,doorAlpha,homeContentsVisible:ghostHome.alpha===1,sunBlocked:inside,padAnchor:anchor?{...anchor}:null,shopInside,shopFold,shopOpen,inn:{rest:innStay?.t??null,paid:innStay?.paid??false,offer:dialog===innHostTalk,keeper:{x:innKeeper.x,z:innKeeper.z},guest:{x:innGuest.x,z:innGuest.z}},familyInside:tallInside&&tallWhich==='lane',parents:familyActors.map(a=>({x:a.x,z:a.z,face:a.face})),tallInside,tallFloor:tallInside?S.level:null,tallFlight:tallInside?S.flight:null,tallY:tallInside?R.tallY(S,W,activeTall()):null,tallLevel,tallFold,tallOpen,viewMode,tilt,perspective,yaw,occluders:fading.map(o=>({kind:o.kind,alpha:o.alpha})),shadowMode:!!target,edge:W.PAPER_EDGE,zoom:z,zoomTarget:zGoal,vertices:map[1]}),matrix,viewMatrix:()=>lastCameraMat};
+window.PelaricaPreview={inspect:()=>({x:S.x,z:S.z,renderedHero:lastRenderedHero?{...lastRenderedHero}:null,playerName,chapter:{brotherHeard,cryingChild:{...eastKid},soldier:{...soldier},resident:{...houseResident},retreatTaken:takenGroundPickups.has('garden-retreat'),focus:chapterFocus,sitting:0,aside:eastWatchAside,talk:dialog===eastWatch?'guard':dialog===eastChild?'child':null,page:lineIndex+1,guard:{x:eastWatch.x,z:eastWatch.z}},westGuard:{facing:westGuardFacing,turn:westGuardTurn,clock:westGuardClock,warning:westGateWarned,talking:dialog===westWatch},intro:storyIntro?{phase:storyIntro.phase,t:storyIntro.t,hero:storyIntro.hero,bed:storyIntro.bed??null,voices:introViews.filter(a=>a.alpha>.05).length}:null,expNotice:expFly?{...expFly,text:expNotice.textContent}:null,victoryReturn:(battleStage?.returnAge??victoryTail?.returnAge)??null,items:pack.length,pack:[...pack],coins,exp:R.expProgress(totalExp),totalExp,coinDrops:coinDrops.map(c=>({...c,...{position:R.coinDropPose(c,W)}})),coinNoticeCount,respawnReveal,trade:dialog?.sale??null,buyChoice,reward,itemUse:activeItemUse(),growth:{open:growthOpen,cardPhase:growthMotion?.phase??null,holding:waitingOnGrowth(),levelNotice:levelFly?.t??null,ticks:growthTicks?{...growthTicks}:null,claimed:growthClaimed,maxHp,maxMp,slotCap,cursor:growthCursor},groundTaken:[...takenGroundPickups],bagTab,bagCursor,bagPage:bagPage+1,clerk:{x:clerk.x,z:clerk.z,face:clerk.face},omamori:R.charmSummary(charmPack),charms:charmPack.map(row=>({...row})),shopSold:[...shopSold],shopStockKey,toolMode,marks:marks.length,skin,bgmLevel,seLevel,denLevel,denView,denWingAlpha,denHiddenProps,denHeight:S.denHeight??null,denStair:S.denStair??-1,denFalling:!!S.denFalling,denZone,denZoom,denCameraMix:denFocus,denReveal,denCameraX,denCameraScale,renderYaw:previousDenCamera?.yaw??yaw,denSliding:!!denSlide,denOpen,musicKey:currentMusicKey(),denFold:denAmount,bonePassageAlpha:bonePassageSides.map(o=>o.alpha),denTransit:denTran?.kind??null,denMonster:denView===2,denBossDefeated,bossDecision,cellKeyState,keyFall:!!keyFall,brotherRescued,brotherExit:!!brotherExit,bossFinish:bossFinish?{...bossFinish}:null,bossFoeVisible:bossActor.visible,bossIdle:bossIdle.active?bossIdle.pose:null,bossEyes:bossActor.visible?bossActor.eyePose:bossFinish?.struck?'cross':bossDecision==='finish'?'gone':denBossDefeated?'gentle':'feral',fieldImpact:fieldImpact?{id:fieldImpact.foe.id,t:fieldImpact.t}:null,denWallFolds:denLastFold.slice(),denWestFolds:denWestFold.slice(),cameraX:center.x,gateSlide:gateSlide?.elapsed??null,prairieReveal,inPrairie:prairieShown,hopper:{...hoppers[0],visible:hopperActors[0].visible},enemies:hoppers.map(h=>({id:h.id,x:h.x,z:h.z,state:h.state,respawn:h.respawn,visible:hopperActors[h.id].visible,hitEyes:!!hopperActors[h.id].hitEyes,eyePose:hopperActors[h.id].eyePose??'normal',visualX:hopperActors[h.id].x})),hp:heroHp,mp:heroMp,attack:R.PLAYER_ATTACK,battle:battle?{phase:battle.phase,t:battle.t,hp:battle.hp,mp:battle.mp,foe:battle.enemy,id:battleTarget.id,boss:battle.boss,maxEnemy:battle.maxEnemy,first:battle.first,qty:battle.items,command,menuScreen:battleChoiceScreen,menuPage:battleChoicePage+1,foeHitEye:!!battleStage.foeHitEye,idle:battleStage.idle,defending:battle.defending,chainStrike:battle.chainStrike,timed:battle.timed,accepted:battle.queue.filter(s=>s.tap!==null).length,timing:R.counterOnBeat(battle),counterHit:R.counterTarget(battle)?.hit??null,counterReady:R.counterTarget(battle)?.ready??null,counterDeadline:R.counterTarget(battle)?.deadline??null,crouch:battleStage.crouch,glow:battleStage.counterGlow,swing:battleStage.swing,hits:battle.hits,style:battleStage.style,roll:battleStage.roll,positions:{heroX:battleStage.heroX,foeX:battleStage.foeX},wind:battleStage.wind,heroY:battleStage.heroY,bladeExposure:playerSockets?.bladeExposure,lineup:battleStage.entryHero?{hero:battleStage.entryHero,foe:battleStage.entryFoe}:null,cameraScale:battleStage.cameraScale,counterRate:battleStage.counterRate,counterScene:battleStage.counterScene,defeat:battleStage.defeat}:null,child:{...child},npcFace:NPC.face,npcX:NPC.x,npcZ:NPC.z,npcWalking:NPC.walking,walking,swing,gearCarry:stageCarryInspect(),gearQueued:queuedSwing,actionMode,spoken:dialogueIndex,speaking:!!dialog&&dialogueIndex<dialoguePlan.length,inside,loftInside,loftFloor:S.level??0,loftStairs:!!S.stairs,loftY:loftInside?R.loftY(S,W):null,loftFold,transit:!!transit,open,fold,loftOpen,loftUpperVisible,loftLowerVisible,loftLowerFold,loftUpperFold,loftRoofVisible,loftRoofLift,loftThresholdFloorVisible,doorAlpha,homeContentsVisible:ghostHome.alpha===1,sunBlocked:inside,padAnchor:anchor?{...anchor}:null,shopInside,shopFold,shopOpen,inn:{rest:innStay?.t??null,paid:innStay?.paid??false,offer:dialog===innHostTalk,keeper:{x:innKeeper.x,z:innKeeper.z},guest:{x:innGuest.x,z:innGuest.z}},houseFall:S.houseFall??null,innEntryLight:entryLampStrength(),innEntryVisible:entryDecorVisible(),familyInside:tallInside&&tallWhich==='lane',parents:familyActors.map(a=>({x:a.x,z:a.z,face:a.face})),tallInside,tallFloor:tallInside?S.level:null,tallFlight:tallInside?S.flight:null,tallY:tallInside?R.tallY(S,W,activeTall()):null,tallLevel,tallFold,tallOpen,viewMode,tilt,perspective,yaw,occluders:fading.map(o=>({kind:o.kind,alpha:o.alpha})),shadowMode:!!target,edge:W.PAPER_EDGE,zoom:z,zoomTarget:zGoal,vertices:map[1]}),matrix,viewMatrix:()=>lastCameraMat};
 if(boot)await boot.stage(92,'冒険を開いています');
 requestAnimationFrame(frame);
 }
