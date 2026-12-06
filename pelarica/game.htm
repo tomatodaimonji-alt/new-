@@ -375,7 +375,7 @@
  box-shadow:0 2px #8d6945,0 3px 3px #62452e67,inset 0 0 0 2px #f3d1a66e,inset 0 -2px 0 #a87c4d57;
 }
 
-</style></head><body><main id="scene" data-control-skin="a" data-release="試作 179"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
+</style></head><body><main id="scene" data-control-skin="a" data-release="試作 180"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
 <div id="introDark" aria-hidden="true" hidden></div>
 <div id="introCrowd" aria-hidden="true" hidden>
  <span class="intro-call" id="introCall0"></span><span class="intro-call" id="introCall1"></span><span class="intro-call" id="introCall2"></span><span class="intro-call" id="introCall3"></span><span class="intro-call" id="introCall4"></span><span class="intro-call" id="introCall5"></span><span class="intro-call" id="introCall6"></span>
@@ -420,7 +420,7 @@
  </section><span class="glass pill bat" id="power" data-charging="false" aria-label="バッテリー"><svg width="31" height="12" viewBox="0 0 31 12" aria-hidden="true"><rect x="1" y="1" width="17" height="10" rx="2" stroke="#f7ebce" fill="none"/><path d="M20 4v4" stroke="#f7ebce"/><rect id="batfill" x="3" y="3" width="0" height="6" rx="1" fill="#c9d9a1"/><path class="charge-icon" d="M27.5 0.8 22.2 7.1h3.6l-1.3 4.2L30.4 4.6h-3.7z" fill="#e8f5ad"/></svg><span id="battery">—</span></span></div>
 <div class="dev-stack left" aria-label="試作情報">
  <button class="glass pill" id="warpRevision" type="button">改修地点付近にワープ</button>
- <span class="glass pill" id="currentVersion">現在 v179</span>
+ <span class="glass pill" id="currentVersion">現在 v180</span>
 </div>
 <div class="dev-stack right" aria-label="ツール">
  <button class="glass pill" id="noteToggle" type="button" aria-controls="noteLayer" aria-pressed="false">メモ</button>
@@ -10027,7 +10027,7 @@ const tabItems=$('bagItems'),tabCharms=$('bagCharms'),bagHelp=$('bagHelp');
 const bagPrev=$('bagPrev'),bagNext=$('bagNext'),bagPageNumber=$('bagPageNumber');
 const bagList=$('bagList'),bagActions=$('bagActions'),bagDetailSlot=$('bagDetailSlot'),shopProductHome=$('shopProductHome');
 const bagUse=$('bagUse'),bagSet=$('bagSet'),bagSetNotice=$('bagSetNotice'),bagRemove=$('bagRemove'),bagCancel=$('bagCancel');
-let bagRows=[],bagSelected=null,bagActionCursor=0,bagOptions=[];
+let bagRows=[],bagSelected=null,bagActionCursor=0,bagOptions=[],bagSetBlocked=false;
 function bagCue(){
  const ctx=context();
  if(!ctx||document.hidden||seLevel<=0)return;
@@ -10039,6 +10039,22 @@ function bagCapacityIssue(charm){
  // If this is a duplicate, it replaces the equipped copy at no extra cost.
  const cost=R.charmCosts[charm.id]??0,free=Math.max(0,slotCap-R.charmCost(charmPack.filter(row=>row.id!==charm.id)));
  return cost>free?'お守り枠が足りないよ。必要 '+cost+'／空き '+free+'。': '';
+}
+function charmBlockedCue(){
+ const ctx=context();if(!ctx||seLevel<=0||document.hidden)return;
+ const play=()=>{
+  if(ctx.state!=='running'||seLevel<=0||document.hidden)return;
+  const rate=ctx.sampleRate,key='charm:blocked:'+rate;
+  if(!clips[key]){
+   const n=Math.round(.154*rate),clip=ctx.createBuffer(1,n,rate),out=clip.getChannelData(0);
+   const knock=(u,f)=>u<=0?0:Math.min(1,u/.003)*Math.exp(-u*47)*
+    (.138*Math.sin(2*Math.PI*f*u)+.048*Math.sin(2*Math.PI*2.43*f*u)*Math.exp(-42*u));
+   for(let i=0;i<n;i++){const t=i/rate;out[i]=(knock(t,335)+.88*knock(t-.055,224))*Math.min(1,(n-i)/(rate*.018));}
+   clips[key]=clip;
+  }
+  const src=ctx.createBufferSource();src.buffer=clips[key];src.connect(effectsOutput(ctx));src.start();
+ };
+ if(ctx.state==='running')play();else if(ctx.resume)Promise.resolve(ctx.resume()).then(play).catch(()=>{});
 }
 function charmFastenCue(on){
  const ctx=context();if(!ctx||seLevel<=0||document.hidden)return;
@@ -10075,8 +10091,9 @@ function refreshBagActions(){
  bagUse.hidden=!item;bagSet.hidden=bagRemove.hidden=item;
  bagSet.disabled=!!battle||!charm||charm.on;
  bagRemove.disabled=!!battle||!charm?.on;
- const issue=bagCapacityIssue(charm);
- bagSetNotice.hidden=!row||!issue;
+ const issue=row&&bagSetBlocked?bagCapacityIssue(charm):'';
+ bagSetNotice.hidden=!issue;
+ bagSetNotice.setAttribute('data-tried',String(!!issue));
  if(bagSetNotice.textContent!==issue)bagSetNotice.textContent=issue;
  const choices=[bagUse,bagSet,bagRemove,bagCancel];
  bagOptions=row?choices.filter(el=>!el.hidden&&!el.disabled):[];
@@ -10084,13 +10101,13 @@ function refreshBagActions(){
  for(const el of choices)el.setAttribute('data-current',String(el===bagOptions[bagActionCursor]));
 }
 function openBagActions(row){
- bagSetNotice.setAttribute('data-tried','false');bagSelected=row;bagActionCursor=0;
+ bagSetBlocked=false;bagSelected=row;bagActionCursor=0;
  // Exactly the same art/description used in the shop, without price or wallet.
  bagDetailSlot.appendChild(shopProduct);showProduct(row.cmd,false);refreshBagActions();resetInputs();
 }
 function closeBagActions(){
  if(bagSelected){shopProduct.hidden=true;shopProductHome.appendChild(shopProduct);}
- bagSelected=null;refreshBagActions();resetInputs();
+ bagSelected=null;bagSetBlocked=false;refreshBagActions();resetInputs();
 }
 function runBagAction(el){
  if(toolMode!=='inventory'||!bagSelected||!bagOptions.includes(el))return;
@@ -10098,8 +10115,8 @@ function runBagAction(el){
  if(!battle&&(el===bagSet||el===bagRemove)){
   const on=el===bagSet;
   if(!R.equipCharm(charmPack,row.charmIndex,on,slotCap)){
-   bagSetNotice.setAttribute('data-tried','true');bagActionCursor=bagOptions.indexOf(el);
-   refreshBagActions();bagCue();return;
+   bagSetBlocked=true;bagActionCursor=bagOptions.indexOf(el);
+   refreshBagActions();charmBlockedCue();return;
   }
   charmFastenCue(on);closeBagActions();bagRefresh();refreshHud();flushProgress();return;
  }
@@ -10167,6 +10184,8 @@ function moveBagCursor(next){
  bagCursor=next;bagCue();bagRefresh();
 }
 function bagVertical(d){
+ if(bagCursor<2){if(d>0)moveBagCursor(2);return;}
+ if(bagCursor===2&&d<0){moveBagCursor(bagTab==='items'?0:1);return;}
  let next=bagCursor+d;
  // The paging arrows are on the same horizontal row as Back. A down
  // press from the last item goes straight to Back, even on longer lists.
@@ -10191,7 +10210,7 @@ function activateBag(){
  if(!cmd)return;
  if(cmd==='back'){showInventory(false);return;}
  if(cmd==='prev'||cmd==='next'){bagTurn(cmd==='prev'?-1:1);return;}
- if(cmd==='items'||cmd==='charms'){bagCue();if(bagTab!==cmd)bagPage=0;bagTab=cmd;bagCursor=2;bagRefresh();return;}
+ if(cmd==='items'||cmd==='charms'){bagCue();if(bagTab!==cmd)bagPage=0;bagTab=cmd;bagRefresh();return;}
  if(row.itemIndex!==undefined||row.charmIndex!==undefined){bagCue();openBagActions(row);}
 }
 function showInventory(on,withCue=true){
