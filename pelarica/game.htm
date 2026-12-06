@@ -334,7 +334,7 @@
  box-shadow:0 2px #8d6945,0 3px 3px #62452e67,inset 0 0 0 2px #f3d1a66e,inset 0 -2px 0 #a87c4d57;
 }
 
-</style></head><body><main id="scene" data-control-skin="a" data-release="試作 165"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
+</style></head><body><main id="scene" data-control-skin="a" data-release="試作 166"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
 <div id="introDark" aria-hidden="true" hidden></div>
 <div id="introCrowd" aria-hidden="true" hidden>
  <span class="intro-call" id="introCall0"></span><span class="intro-call" id="introCall1"></span><span class="intro-call" id="introCall2"></span><span class="intro-call" id="introCall3"></span><span class="intro-call" id="introCall4"></span><span class="intro-call" id="introCall5"></span><span class="intro-call" id="introCall6"></span>
@@ -379,7 +379,7 @@
  </section><span class="glass pill bat" id="power" data-charging="false" aria-label="バッテリー"><svg width="31" height="12" viewBox="0 0 31 12" aria-hidden="true"><rect x="1" y="1" width="17" height="10" rx="2" stroke="#f7ebce" fill="none"/><path d="M20 4v4" stroke="#f7ebce"/><rect id="batfill" x="3" y="3" width="0" height="6" rx="1" fill="#c9d9a1"/><path class="charge-icon" d="M27.5 0.8 22.2 7.1h3.6l-1.3 4.2L30.4 4.6h-3.7z" fill="#e8f5ad"/></svg><span id="battery">—</span></span></div>
 <div class="dev-stack left" aria-label="試作情報">
  <button class="glass pill" id="warpRevision" type="button">改修地点付近にワープ</button>
- <span class="glass pill" id="currentVersion">現在 v165</span>
+ <span class="glass pill" id="currentVersion">現在 v166</span>
 </div>
 <div class="dev-stack right" aria-label="ツール">
  <button class="glass pill" id="noteToggle" type="button" aria-controls="noteLayer" aria-pressed="false">メモ</button>
@@ -1208,15 +1208,18 @@ const BATTLE_PATH={
 // relative to the blade swing, but the stance begins already in range.
 const CHAIN_OPENER={...BATTLE_PATH.attack,link:1.019,back:1.04,end:1.38};
 const CHAIN_FOLLOW={hit:bladeContact(.218),swing:.218,brace:.033,link:.610,back:.633,end:.962};
-const battlePlan=(name,chain=0)=>name==='attack'&&chain?(chain===1?CHAIN_OPENER:CHAIN_FOLLOW):BATTLE_PATH[name];
+// The den monster plants both feet, raises its striking arm, holds it,
+ // then sweeps down. This one timeline drives both the mesh and the guard.
+const BOSS_SWEEP=Object.freeze({go:.08,arrive:.50,brace:.51,lift:.85,sweep:1.045,hit:1.235,follow:1.37,back:1.49,end:1.89,gap:.98});
+const battlePlan=(name,chain=0,boss=false)=>name==='enemy'&&boss?BOSS_SWEEP:name==='attack'&&chain?(chain===1?CHAIN_OPENER:CHAIN_FOLLOW):BATTLE_PATH[name];
 const continuesChain=b=>b.phase==='attack'&&b.chainStrike>0&&b.chainStrike<3&&b.timed;
 const KO_EXTRA_SWAY=.31;
 const DEATH_TURN={fallCue:.394+KO_EXTRA_SWAY,coverStart:1.13+KO_EXTRA_SWAY,coverEnd:1.93+KO_EXTRA_SWAY,holdEnd:2.37+KO_EXTRA_SWAY,reveal:.56};
 const BATTLE_DUR={intro:.83,foldIntro:1.10,item:.60,win:1.28+KO_EXTRA_SWAY,escape:.50,escapeFail:.64,lose:DEATH_TURN.holdEnd,
  ...Object.fromEntries(Object.entries(BATTLE_PATH).map(([k,p])=>[k,p.end]))};
 const BATTLE_WINDOW=.13;
-const battlePeak=(phase,chain=0)=>phase==='attack'||phase==='opening'||phase==='enemy'?battlePlan(phase,chain).hit:-1;
-const battlePhaseEnd=b=>continuesChain(b)?battlePlan(b.phase,b.chainStrike).link:battlePlan(b.phase,b.chainStrike)?.end??BATTLE_DUR[b.phase];
+const battlePeak=(phase,chain=0,boss=false)=>phase==='attack'||phase==='opening'||phase==='enemy'?battlePlan(phase,chain,boss).hit:-1;
+const battlePhaseEnd=b=>continuesChain(b)?battlePlan(b.phase,b.chainStrike).link:battlePlan(b.phase,b.chainStrike,b.boss)?.end??BATTLE_DUR[b.phase];
 const battleWindow=phase=>phase==='attack'||phase==='opening'?{before:.113,after:.079}:phase==='enemy'?{before:.119,after:.080}:{before:BATTLE_WINDOW,after:BATTLE_WINDOW};
 const OMAMORI_CAP=1, CHAIN_MP=3, OMAMORI_LIMIT=10;
 const charmCosts=Object.freeze({defense:0,chain:1,retreat:1});
@@ -1243,8 +1246,8 @@ function charmSummary(slots){
  return Object.fromEntries(charmIds.map(id=>[id,{owned:slots.some(o=>o.id===id),on:slots.some(o=>o.id===id&&o.on)}]));
 }
 const CHAIN_WINDOWS=[1,.72,.46];
-function onBeat(phase,t,chain=0){
- const k=battlePeak(phase,chain),w=battleWindow(phase),scale=phase==='attack'&&chain?CHAIN_WINDOWS[chain-1]:1;
+function onBeat(phase,t,chain=0,boss=false){
+ const k=battlePeak(phase,chain,boss),w=battleWindow(phase),scale=phase==='attack'&&chain?CHAIN_WINDOWS[chain-1]:1;
  return k>0&&t>=k-w.before*scale-1e-8&&t<=k+w.after*scale+1e-8;
 }
 function lastCounter(b,t,at='start'){
@@ -1287,7 +1290,7 @@ function counterFoe(b,v,t){
   if(!s.landed||s.hit>t)return sum;
   return sum+.09*curve(v,counterTime(b,s.hit),counterTime(b,s.hit)+.085);
  },0);
- return -BATTLE_HALF+SHIELD_GAP+.56*shove+follow;
+ return -BATTLE_HALF+(b.boss?BOSS_SWEEP.gap:SHIELD_GAP)+.56*shove+follow;
 }
 function counterStrikeX(b,s){
  const v=counterTime(b,s.hit);
@@ -1310,8 +1313,15 @@ function defeatMotion(phase,t){
  const drop=clamp((t-wait)/.145,0,1);
  return {down:true,fall:drop**1.72,sway,alpha:1-curve(t-KO_EXTRA_SWAY,phase==='win'?.53:.43,.98)};
 }
+function bossArmSweep(t){
+ const p=BOSS_SWEEP,wind=curve(t,p.brace,p.lift),impact=curve(t,p.sweep,p.hit);
+ const follow=curve(t,p.hit,p.follow),release=curve(t,p.follow,p.end);
+ return {angle:2.53*wind+2.87*impact+.43*follow+(2*Math.PI-5.83)*release,
+  cross:-.11*wind+.46*impact-.10*follow-.25*release,
+  brace:wind*(1-impact),force:impact*(1-release)};
+}
 function battleMotion(b){
- const p=battlePlan(b.phase,b.chainStrike),t=b.t;
+ const p=battlePlan(b.phase,b.chainStrike,b.boss),t=b.t;
  const h={heroX:-BATTLE_HALF,heroY:0,heroZ:0,foeX:BATTLE_HALF,hop:0,foePose:0,roll:0,swing:0,style:0,guard:0,deflect:0,wind:0,air:0,sheathe:0,comboRelease:0,crouch:0,counterGlow:0,stride:null,step:-1,foeHitEye:false};
  if(b.phase==='counter'){
   const active=lastCounter(b,t),landed=b.queue.filter(s=>s.landed&&s.hit<=t).at(-1);
@@ -1322,6 +1332,11 @@ function battleMotion(b){
   h.hop=Math.sin(Math.PI*curve(v,.009,.58))*.115;
   h.roll=-.44*curve(v,.010,.22)*(1-curve(v,.36,.82));
   h.foePose=.69*curve(v,.016,.22)*(1-curve(v,.35,.82));
+  if(b.boss){
+   const contact=bossArmSweep(BOSS_SWEEP.hit);
+   const recoil=curve(v,0,.23);
+   h.bossArm={angle:contact.angle+(.8831853)*recoil,cross:contact.cross*(1-recoil),brace:0,force:1-recoil};
+  }
   h.foeHitEye=v<.25; // recoil from the parry itself, before any counter
   if(landed){
    h.foeHitEye ||= t-landed.hit<.18;
@@ -1380,7 +1395,7 @@ function battleMotion(b){
  const frontStart=p===CHAIN_FOLLOW,back=continuesChain(b)?0:curve(t,p.back,p.end),go=frontStart?1:curve(t,p.go,p.arrive);
  const tap=b.guardTap??(p.hit-.04);
  const raised=commander?0:b.defending?.64+.36*curve(t,0,.17):b.timed?curve(t,tap,Math.max(tap+.001,Math.min(tap+.028,p.hit))):0;
- const gap=commander?SWORD_GAP:STRIKE_GAP+(SHIELD_GAP-STRIKE_GAP)*raised;
+ const gap=commander?SWORD_GAP:p===BOSS_SWEEP?p.gap:STRIKE_GAP+(SHIELD_GAP-STRIKE_GAP)*raised;
  const dash=p.spring?Math.pow(clamp((t-p.spring)/(p.hit-p.spring),0,1),1.72):0;
  const distance=2*BATTLE_HALF-gap,short=p.spring?.47:0;
  const reach=((distance-short)*go+short*dash)*(1-back);
@@ -1391,6 +1406,10 @@ function battleMotion(b){
   if(gait!==null)h.step=(t>=p.back?6:0)+Math.floor(path*5);
   h.wind=curve(t,p.brace,p.swing)*(1-curve(t,p.swing+.018,p.swing+.13));
   if(t>p.swing&&t<p.swing+SWORD_SWEEP)h.swing=(t-p.swing)/SWORD_SWEEP;
+ }else if(p===BOSS_SWEEP){
+  h.foeX-=reach;h.bossGait=gait;h.bossArm=bossArmSweep(t);
+  h.roll=.092*h.bossArm.brace-.13*h.bossArm.force;
+  h.guard=b.defending?raised:raised*(1-curve(t,p.hit+.11,p.back));h.sheathe=h.guard;
  }else{
   h.foeX-=reach;
   const wind=curve(t,p.brace,p.spring)*(1-curve(t,p.spring,p.hit));
@@ -1465,9 +1484,9 @@ function battleInput(b,input,rand=Math.random){
   return true;
  }
  if(input!=='confirm')return false;
- if(!b.timed&&!b.resolved&&onBeat(b.phase,b.t,b.chainStrike)){
+ if(!b.timed&&!b.resolved&&onBeat(b.phase,b.t,b.chainStrike,b.boss)){
   b.timed=true;
-  const hit=battlePeak(b.phase,b.chainStrike);
+  const hit=battlePeak(b.phase,b.chainStrike,b.boss);
   if(b.phase==='enemy'){
    b.guardTap=b.t;
    if(b.t>=hit)enemyHit(b,true,b.t-hit);
@@ -1488,7 +1507,7 @@ function battleInput(b,input,rand=Math.random){
 function battleTick(b,dt){
  if(b.outcome||b.phase==='menu')return b;
  b.t+=Math.max(0,dt);
- const name=b.phase, at=name==='item'?.28:battlePlan(name,b.chainStrike)?.hit;
+ const name=b.phase, at=name==='item'?.28:battlePlan(name,b.chainStrike,b.boss)?.hit;
  if(name==='attack'||name==='opening'){
   // Early good taps resolve at blade contact; slightly late taps can still
   // convert the hit. Without one, commit once the short input window closes.
@@ -1627,7 +1646,7 @@ function denTraverse(tr,t,w){
   y:.034+(D.base-.034)*(tr.enter?q:1-q),view:tr.enter||t<.58?0:-1,fold,open};
 }
 
-const R={PLAYER_ATTACK,PRAIRIE_WIN_EXP,DEN_WIN_EXP,EXP_LIMIT,expProgress,DEATH_TURN,coinDropTiming,COIN_PICK_RADIUS,prairieCoinDrops,coinDropPose,battleIdlePose,denBossIdle,denLandingAt,denWestCovers,denDoorIntent,denWalk,denTraverse,cameraX,inPrairie,prairieTownEntry,prairieSide,makeHopper,hopperViewPose,angleDelta,hopperSight,updateHopper,tickHopperSpawn,downHopper,encounter,startBattle,OMAMORI_CAP,OMAMORI_LIMIT,charmCost,equipCharm,restoreCharms,charmSummary,CHAIN_MP,escapeChance,battleCanSelect,battleInput,battleTick,battleMotion,defeatMotion,KO_EXTRA_SWAY,COUNTER_CONTACT,battlePeak,battleWindow,onBeat,canCounter,counterTarget,counterOnBeat,COUNTER_MAX,COUNTER_SLOW,COUNTER_BEAT,BATTLE_PATH,BATTLE_HALF,BATTLE_SLOTS,battleCameraScale,battleLineup,BATTLE_WINDOW,BATTLE_HP,BATTLE_MP,BATTLE_ITEM_HEAL,BATTLE_ENEMY_HP,BATTLE_BOSS_HP,BATTLE_DUR,battlePhaseEnd,HOPPER_RESPAWN,shopDoorIntent,shopTraverse,westGateBlocked,chapterGateWalk,surfGain,autoExit,speed,stepBeat,farEdge,autoEnter,HOME_TIME,homeCue,homeTraverse,insideWalk,loftWalk,loftY,tallWalk,tallY,npcPatrol,NPC_LOOP,childPatrol,CHILD_LOOP,shelter,covers,fadeOccluders,direction,padDirection,pad,walk,floor,clamp,point,turn,step,zoom:(a,b)=>clamp(a*b,.62,1.7),J,K,MIN,MAX};
+const R={PLAYER_ATTACK,PRAIRIE_WIN_EXP,DEN_WIN_EXP,EXP_LIMIT,expProgress,DEATH_TURN,coinDropTiming,COIN_PICK_RADIUS,prairieCoinDrops,coinDropPose,battleIdlePose,denBossIdle,denLandingAt,denWestCovers,denDoorIntent,denWalk,denTraverse,cameraX,inPrairie,prairieTownEntry,prairieSide,makeHopper,hopperViewPose,angleDelta,hopperSight,updateHopper,tickHopperSpawn,downHopper,encounter,startBattle,OMAMORI_CAP,OMAMORI_LIMIT,charmCost,equipCharm,restoreCharms,charmSummary,CHAIN_MP,escapeChance,battleCanSelect,battleInput,battleTick,battleMotion,defeatMotion,KO_EXTRA_SWAY,COUNTER_CONTACT,battlePeak,battleWindow,onBeat,canCounter,counterTarget,counterOnBeat,COUNTER_MAX,COUNTER_SLOW,COUNTER_BEAT,BATTLE_PATH,BOSS_SWEEP,BATTLE_HALF,BATTLE_SLOTS,battleCameraScale,battleLineup,BATTLE_WINDOW,BATTLE_HP,BATTLE_MP,BATTLE_ITEM_HEAL,BATTLE_ENEMY_HP,BATTLE_BOSS_HP,BATTLE_DUR,battlePhaseEnd,HOPPER_RESPAWN,shopDoorIntent,shopTraverse,westGateBlocked,chapterGateWalk,surfGain,autoExit,speed,stepBeat,farEdge,autoEnter,HOME_TIME,homeCue,homeTraverse,insideWalk,loftWalk,loftY,tallWalk,tallY,npcPatrol,NPC_LOOP,childPatrol,CHILD_LOOP,shelter,covers,fadeOccluders,direction,padDirection,pad,walk,floor,clamp,point,turn,step,zoom:(a,b)=>clamp(a*b,.62,1.7),J,K,MIN,MAX};
 if(typeof module!=='undefined')module.exports=R;else g.PelRoute=R;
 })(globalThis);
 </script><script>(function(root){
@@ -7379,15 +7398,16 @@ function updatePrairieEnemy(dt){
 // Reuse the exact paper parts of the field symbol, animated around their own
 // pivots. One dynamic batch; no extra overlapping layers or image cutouts.
 const bossParts=[[true,'normal'],[false,'normal'],[true,'squeeze'],[true,'knockout']].map(([feral,expression])=>Object.entries(W.denMonsterParts(-1,feral,expression)));
-function poseDenBoss(out,gentle=false,roll=0,gait=null,wind=0,strike=0,fall=0,sway=0,idle=null,eyePose=+gentle){
+function poseDenBoss(out,gentle=false,roll=0,gait=null,wind=0,strike=0,fall=0,sway=0,idle=null,eyePose=+gentle,arm=null){
  let cursor=0;
  const theta=-fall*1.54+sway, ct=Math.cos(theta),st=Math.sin(theta);
  const swing=gait===null?0:Math.sin(gait), bob=.044*Math.abs(swing);
  for(const [kind,{data,pivot,eyes}] of bossParts[eyePose]){
   const foot=kind==='nearLeg'?(idle?.near??0):kind==='farLeg'?(idle?.far??0):0;
   const breathing=kind.endsWith('Leg')?0:.019*(idle?.breath??0);
-  const angle=kind==='nearArm'?-.12*swing-.57*wind+.87*strike+(idle?.nearArm??0):kind==='farArm'?.12*swing-.19*wind+.30*strike+(idle?.farArm??0):
+  const angle=kind==='nearArm'?(arm?.angle??(-.12*swing-.57*wind+.87*strike+(idle?.nearArm??0))):kind==='farArm'?.12*swing-.19*wind+.30*strike+(idle?.farArm??0):
    kind==='nearLeg'?.20*swing-.040*foot:kind==='farLeg'?-.20*swing+.038*foot:kind==='head'?-.13*wind+.21*strike+.006*(idle?.breath??0):0;
+  const cross=kind==='nearArm'?(arm?.cross??0):0,cx=Math.cos(cross),sx=Math.sin(cross);
   const co=Math.cos(angle),si=Math.sin(angle), ox=pivot[0]-denBoss.x,oy=pivot[1]-W.denY(2),oz=pivot[2]-denBoss.z;
   const tilt=kind.endsWith('Leg')?roll*.28:roll,cr=Math.cos(tilt),sr=Math.sin(tilt);
   // The fallen head relaxes to one side; the recovered eye remains visible.
@@ -7396,7 +7416,8 @@ function poseDenBoss(out,gentle=false,roll=0,gait=null,wind=0,strike=0,fall=0,sw
    const a=data[i];
    let b=data[i+1];
    if(idle?.blink&&eyes)for(const e of eyes)if(i>=e.first&&i<e.last){b+=.91*idle.blink*(e.y-b);break;}
-   const x=ox+a*co-b*si,y=oy+a*si+b*co*rc-data[i+2]*rs+breathing+.118*foot,z=oz+b*co*rs+data[i+2]*rc;
+   const depth=data[i+2], foldedY=b*cx-depth*sx, foldedZ=b*sx+depth*cx;
+   const x=ox+a*co-foldedY*si,y=oy+a*si+foldedY*co*rc-foldedZ*rs+breathing+.118*foot,z=oz+foldedY*co*rs+foldedZ*rc;
    const yy=x*sr+y*cr;
    out[cursor++]=x*cr-y*sr;
    out[cursor++]=Math.max(.007,yy*ct-z*st+bob+fall*.82);
@@ -7427,19 +7448,18 @@ function updateBossIdle(dt){
 function updateDenBoss(){
  const a=bossActor;a.visible=!!battle?.boss;
  if(!a.visible)return;
- const {x,y,z,q,lift,foeX,entryFoe,foePose,roll,defeat,wind}=battleStage,floor=W.denY(2);
- const down=battle.phase==='win',enemy=battle.phase==='enemy';
- const p=R.BATTLE_PATH.enemy,t=battle.t;
- const strike=enemy?smoothStep(t,p.spring,p.hit)*(1-smoothStep(t,p.hit,p.back)):0;
- const gait=entryFoe?.gait??(enemy&&t>p.go&&t<p.arrive?(t-p.go)/(p.arrive-p.go)*Math.PI*4:null);
- const dip=enemy?(wind||0):0,fall=down?(defeat?.fall??0):0,sway=down?(defeat?.sway??0):0,lean=-(roll||0)*.7;
+ const {x,y,z,q,lift,foeX,entryFoe,roll,defeat,bossArm,bossGait}=battleStage,floor=W.denY(2);
+ const down=battle.phase==='win',arm=bossArm??null;
+ const strike=arm?.force??0;
+ const gait=entryFoe?.gait??bossGait??null;
+ const dip=arm?.brace??0,fall=down?(defeat?.fall??0):0,sway=down?(defeat?.sway??0):0,lean=-(roll||0)*.7;
  const gentle=down&&fall>=.995;
  const eyePose=down?(gentle?1:3):battleStage.foeHitEye?2:0,work=bossWork[eyePose];
  a.eyePose=['feral','gentle','squeeze','cross'][eyePose];
  const idle=battleStage.foeIdle;
- const key=[eyePose,lean,gait,dip,strike,fall,sway,idle?.breath,idle?.blink,idle?.nearArm,idle?.farArm].map(v=>typeof v==='number'?Math.round(v*180):v).join(':');
+ const key=[eyePose,lean,gait,dip,strike,fall,sway,arm?.angle,arm?.cross,idle?.breath,idle?.blink,idle?.nearArm,idle?.farArm].map(v=>typeof v==='number'?Math.round(v*180):v).join(':');
  if(key!==a.key){
-  poseDenBoss(work,gentle,lean,gait,dip,strike,fall,sway,idle,eyePose);
+  poseDenBoss(work,gentle,lean,gait,dip,strike,fall,sway,idle,eyePose,arm);
   gl.bindBuffer(gl.ARRAY_BUFFER,a.buffer[0]);gl.bufferData(gl.ARRAY_BUFFER,work,gl.DYNAMIC_DRAW);a.buffer[1]=work.length/7;a.key=key;
  }
  const progress=entryFoe?.progress??q;
@@ -7683,7 +7703,7 @@ function battleFrame(dt){
  const dock=.43+R.KO_EXTRA_SWAY; // after the enemy completes the paper tip
  const carry=entry?battleStage.carryFrom*(1-smoothStep(t,0,.24)):phase==='win'?smoothStep(t,dock,dock+.46):0;
  if(phase==='win')stowCues(battleStage.carry,carry);
- Object.assign(battleStage,pose,{q:grow,lift:grow*.10,entryHero,entryFoe,defeat,carry,idle,foeIdle,idleClock});
+ Object.assign(battleStage,pose,{q:grow,lift:grow*.10,entryHero,entryFoe,defeat,carry,idle,foeIdle,idleClock,bossArm:pose.bossArm??null,bossGait:pose.bossGait??null});
  if(phase==='win'&&defeat.alpha<=0){spawnPrairieLoot();stageBattleExp();}
  if(newCounterHit||newCritical){
   const {x,y,z,lift}=battleStage;
@@ -7761,7 +7781,7 @@ function placeBattle(matrix,P){
  const foeLabel=(b.boss?'草原の怪物':'ぴょこバッタ')+'のHP';
  if(foeMeter.pelaricaLabel!==foeLabel){foeMeter.pelaricaLabel=foeLabel;foeMeter.setAttribute('aria-label',foeLabel);}
  if(phase==='menu'){syncBattleChoices();positionBattleChoices(heroPoint);}
- actionBtn.classList.toggle('on-beat',isCombo?R.counterOnBeat(b):!b.timed&&!b.resolved&&R.onBeat(phase,t,b.chainStrike));
+ actionBtn.classList.toggle('on-beat',isCombo?R.counterOnBeat(b):!b.timed&&!b.resolved&&R.onBeat(phase,t,b.chainStrike,b.boss));
  battlePop.hidden=!(b.pop&&popTime>0);
  if(!battlePop.hidden){
   const hero=b.pop.side==='hero',point=hero?heroPoint:foePoint;
