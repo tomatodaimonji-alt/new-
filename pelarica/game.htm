@@ -144,6 +144,7 @@
 #scene.battling #pad,#scene.battling .actions,#scene.battling .control,#scene.battling #place,#scene.battling #prairieTitle{visibility:hidden}
 #scene.battling #action[data-mode=block],#scene.battling #action[data-mode=counter]{background:#506544;border-color:#f3dda1}
 #scene.battling #action[data-mode=busy]{visibility:hidden}
+#scene.battling.battle-victory #pad,#scene.battling.battle-victory #action{visibility:visible}
 #scene.battling #action.on-beat{border-color:#ffe0a0;box-shadow:0 0 0 3px #e5bd6777,0 0 20px #fae5a394,inset 0 0 0 4px #fff1be4d}
 #battle{position:absolute;inset:0;z-index:4;pointer-events:none;color:#433b29}
 #battle .paper-card{background:linear-gradient(105deg,#f6e9cd,#e7d8ac);border:1px solid #fff4d7;border-radius:14px 18px 12px 16px;box-shadow:1px 3px #a59464,3px 5px #807550,4px 7px 10px #23361d52}
@@ -350,7 +351,7 @@
  box-shadow:0 2px #8d6945,0 3px 3px #62452e67,inset 0 0 0 2px #f3d1a66e,inset 0 -2px 0 #a87c4d57;
 }
 
-</style></head><body><main id="scene" data-control-skin="a" data-release="試作 169"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
+</style></head><body><main id="scene" data-control-skin="a" data-release="試作 170"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
 <div id="introDark" aria-hidden="true" hidden></div>
 <div id="introCrowd" aria-hidden="true" hidden>
  <span class="intro-call" id="introCall0"></span><span class="intro-call" id="introCall1"></span><span class="intro-call" id="introCall2"></span><span class="intro-call" id="introCall3"></span><span class="intro-call" id="introCall4"></span><span class="intro-call" id="introCall5"></span><span class="intro-call" id="introCall6"></span>
@@ -395,7 +396,7 @@
  </section><span class="glass pill bat" id="power" data-charging="false" aria-label="バッテリー"><svg width="31" height="12" viewBox="0 0 31 12" aria-hidden="true"><rect x="1" y="1" width="17" height="10" rx="2" stroke="#f7ebce" fill="none"/><path d="M20 4v4" stroke="#f7ebce"/><rect id="batfill" x="3" y="3" width="0" height="6" rx="1" fill="#c9d9a1"/><path class="charge-icon" d="M27.5 0.8 22.2 7.1h3.6l-1.3 4.2L30.4 4.6h-3.7z" fill="#e8f5ad"/></svg><span id="battery">—</span></span></div>
 <div class="dev-stack left" aria-label="試作情報">
  <button class="glass pill" id="warpRevision" type="button">改修地点付近にワープ</button>
- <span class="glass pill" id="currentVersion">現在 v169</span>
+ <span class="glass pill" id="currentVersion">現在 v170</span>
 </div>
 <div class="dev-stack right" aria-label="ツール">
  <button class="glass pill" id="noteToggle" type="button" aria-controls="noteLayer" aria-pressed="false">メモ</button>
@@ -1955,15 +1956,27 @@ function westGuardPose(base,time,turn=0,dest=new Float32Array(base.length),local
  const g=WEST_GUARD,cx=local?0:g.x,y=local?0:floorY(g.x,g.z)+.026;
  // The hand-cut figure reverses as one piece; never squash its boots or spear.
  const breath=Math.sin(time*2.16),weight=Math.sin(time*1.29),mirror=turn<.5?1:-1;
+ const hand=.023*Math.sin(time*1.83+.4),shaft=.024*Math.sin(time*1.83+.4);
+ const head=.031*Math.sin(time*1.47+.7),hc=Math.cos(head),hs=Math.sin(head),sc=Math.cos(shaft),ss=Math.sin(shaft);
  for(let i=0;i<base.length;i+=7){
   const h=base[i+1]-y,dx=base[i]-cx,flex=Math.min(1,Math.max(0,(h-.19)/1.01));
   // Keep the boots and the planted end of the spear still; the upper
   // armor shifts with the breath and the spear tip follows the grip.
-  const x=dx+flex*(.022*weight+.007*breath*(h-.9));
+  if(parts&&i>=parts.spearFirst&&i<parts.spearEnd){
+   const u=dx-.434,v=h-.96;
+   dest[i]=cx+mirror*(.434+hand+.013*weight+u*sc-v*ss);
+   dest[i+1]=y+.96+.008*breath+u*ss+v*sc;
+   dest[i+2]=base[i+2]+.009*weight;
+   for(let j=3;j<7;j++)dest[i+j]=base[i+j];
+   continue;
+  }
+  const helmet=parts&&i>=parts.helmetFirst&&i<parts.helmetEnd;
+  const armed=parts&&(i>=parts.armFirst&&i<parts.armEnd||i>=parts.fingersFirst&&i<parts.fingersEnd);
+  const x=(helmet?dx*hc-(h-1.50)*hs:dx)+flex*(.022*weight+.007*breath*(h-.9))+(armed?hand*(1-easing((h-1.03)/.36)):0);
   const leg=step!==0&&i>=parts?.legsFirst&&i<parts.legsEnd?(i<parts.legSplit?-1:1):0;
   const stride=step*leg,boot=leg*(1-easing((h-.22)/.59));
   dest[i]=cx+x*mirror;
-  dest[i+1]=base[i+1]+flex*(.012*breath+.006*weight)+Math.max(0,stride)*.075*Math.abs(boot);
+  dest[i+1]=(helmet?y+1.50+dx*hs+(h-1.50)*hc:base[i+1])+flex*(.012*breath+.006*weight)+Math.max(0,stride)*.075*Math.abs(boot);
   dest[i+2]=base[i+2]+flex*.011*weight+step*boot*.105;
   for(let j=3;j<7;j++)dest[i+j]=base[i+j];
  }
@@ -2007,6 +2020,7 @@ function westGuard(m,object,face=WEST_GUARD.face,parts=null){
   plate([[-.225,.967],[.225,.973],[.222,1.028],[-.225,1.026]],.242,'#78684f',.035);
   plate([[-.051,.965],[.053,.966],[.051,1.04],[-.052,1.04]],.261,brass,.031);
   for(const s of [-1,1]){
+   if(parts&&s>0)parts.armFirst=m.a.length;
    const x=.279*s, w=s>0?1:.95, lift=s>0?.075:0;
    plate([[x-.097,1.408],[x+.099,1.407],[x+.174,1.317],[x+.154,1.210],[x-.121,1.222],[x-.162,1.298]],.161,blue,.205,line);
    plate([[x-.136,1.323],[x+.164,1.309],[x+.125,1.378],[x-.106,1.398]],.185,mid,.052);
@@ -2016,6 +2030,7 @@ function westGuard(m,object,face=WEST_GUARD.face,parts=null){
    plate([[x-.082,.796+lift],[x+.084,.798+lift],[x+.084,.933+lift],[x-.071,.931+lift]],.193,blue,.167,line);
    for(const u of [-.043,.003,.043])pin(x+u,.892+lift,.215,.012,edge);
   }
+  if(parts)parts.armEnd=parts.helmetFirst=m.a.length;
   // Side-profile paper helmet: rounded neck at the back, directional closed visor in front.
   plate([[-.230,1.575],[-.239,1.748],[-.197,1.892],[-.111,1.974],[.033,2.012],[.161,1.967],[.217,1.861],[.236,1.761],[.174,1.503],[-.139,1.478]],.149,blue,.284,line);
   plate([[-.213,1.764],[-.182,1.882],[-.099,1.958],[.033,1.987],[.147,1.949],[.199,1.847],[.207,1.789],[.112,1.811],[-.041,1.839]],.189,mid,.052);
@@ -2030,7 +2045,7 @@ function westGuard(m,object,face=WEST_GUARD.face,parts=null){
   }
   pin(-.139,1.686,.291,.029);pin(-.177,1.561,.231,.016);
   // Spear: one wood shaft, paper ferrule and folded metallic point.
-  if(parts)parts.spearFirst=m.a.length;
+  if(parts)parts.helmetEnd=parts.spearFirst=m.a.length;
   const S=(v,k=0)=>.335+v*.075+k;
   plate([[S(.025,-.025),.025],[S(.025,.025),.025],[S(2.085,.024),2.085],[S(2.085,-.022),2.085]],.242,'#8c7051',.047,'#bb9767');
   plate([[S(.041,-.029),.041],[S(.042,.029),.042],[S(.144,.028),.144],[S(.141,-.029),.141]],.253,line,.055);
@@ -2038,10 +2053,11 @@ function westGuard(m,object,face=WEST_GUARD.face,parts=null){
   const z=.270,h=S(2.2);
   plate([[h-.029,2.006],[h-.096,2.162],[h+.002,2.429],[h+.089,2.160],[h+.029,2.006]],z,mid,.048,'#c3c3b4');
   plate([[h+.003,2.429],[h-.003,2.158],[h+.032,2.049],[h+.087,2.161]],z+.025,'#b3b7b1',.027);
-  if(parts)parts.spearEnd=m.a.length;
+  if(parts)parts.spearEnd=parts.fingersFirst=m.a.length;
   // Fingers go in front of the shaft where it passes the right gauntlet.
   plate([[.384,.891],[.469,.898],[.475,.951],[.461,1.010],[.396,.999]],.277,blue,.090,line);
   for(const v of [.924,.95,.978])plate([[.399,v-.007],[.468,v+.001],[.468,v+.008],[.397,v+.003]],.286,mid,.013);
+  if(parts)parts.fingersEnd=m.a.length;
   if(face<0)for(let i=first;i<m.a.length;i+=7)m.a[i]=2*g.x-m.a[i];
  });
 }
@@ -3115,8 +3131,8 @@ const EAST_DISTRICT=Object.freeze({
 const STORY_CHILD=Object.freeze({x:54.10,z:EAST_DISTRICT.garden.front+.58,y:1.30,r:1.33});
 const GARDEN_SOLDIER=Object.freeze({x:56.90,z:-5.65,y:2.15,r:1.33});
 const GARDEN_RETREAT=Object.freeze({x:53.05,z:-7.75,y:.75,r:.82});
-function woundedSoldierGeometry(){
- const g=WEST_GUARD,b=g.mesh(),base=floorY(g.x,g.z)+.026,m=mesh();
+function woundedSoldierGeometry(parts=null){
+ const g=WEST_GUARD,b=g.mesh(1,parts),base=floorY(g.x,g.z)+.026,m=mesh();
  for(let i=0;i<b.length;i+=7){
   const x=b[i]-g.x,z=b[i+2]-g.z,h=b[i+1]-base;
   m.a.push(x,h,z,
@@ -6923,7 +6939,7 @@ const clerkBase=terrain.slice(clerkRange.first*7,(clerkRange.first+clerkRange.co
 const clerkMirror=clerkBase.slice();
 for(let i=0;i<clerkMirror.length;i+=7)clerkMirror[i]=2*K.clerk.x-clerkMirror[i];
 const clerkBuffers={1:buffer(clerkBase),'-1':buffer(clerkMirror)};
-const clerk={x:K.clerk.x,z:K.clerk.z,face:1};
+const clerk={x:K.clerk.x,z:K.clerk.z,y:0,face:1,clock:.60,foot:0,walking:false};
 const shopDynamic=k=>shopParts.has(k)||k==='east-shop-clerk'||k.startsWith('east-shop-stock-');
 let shopInside=false,shopFold=0,shopOpen=0,shopFocus=0,lastShopFold=0,lastShopOpen=0;
 function loadShop(){
@@ -7836,7 +7852,7 @@ function finishBattle(result){
  }
  fieldCarry=result==='escape'?0:1;gearHold=0;queuedSwing=false;
  battleGrace=1.55;counterImpact=criticalImpact=null;counterSpark.hidden=guardSpark.hidden=true;resetInputs();battle=null;battleStage=null;battleTarget=null;
- battleMusic(false);scene.classList.toggle('battling',false);actionBtn.classList.toggle('on-beat',false);battlePanel.hidden=true;battleWipe.hidden=!respawnReveal;scene.classList.toggle('battle-command',false);if(!document.hidden)flushProgress();
+ battleMusic(false);scene.classList.toggle('battling',false);scene.classList.toggle('battle-victory',false);actionBtn.classList.toggle('on-beat',false);battlePanel.hidden=true;battleWipe.hidden=!respawnReveal;scene.classList.toggle('battle-command',false);if(!document.hidden)flushProgress();
 }
 function advanceVictoryCamera(stage,dt){
  stage.returnAge=Math.min(VICTORY_RETURN,(stage.returnAge??0)+dt);
@@ -7946,6 +7962,7 @@ function placeBattle(matrix,P){
   return;
  }
  const phase=b.phase,t=b.t,intro=phase==='intro'||phase==='foldIntro',isCombo=phase==='counter';
+ scene.classList.toggle('battle-victory',phase==='win');
  battlePanel.setAttribute('data-phase',phase);
  const parryAge=isCombo?t:phase==='enemy'&&b.recoil?.parried?t-b.recoil.at:Infinity;
  const guardBurst=parryAge<=GUARD_SPARK_TIME;
@@ -8115,12 +8132,15 @@ const INTRO_STAND={x:3.62,z:-4.96},INTRO_BED={x:3.48,y:.755,z:-6.004},INTRO_STAN
 const INTRO_SHORE_X=7.36,INTRO_SHORE_Z=W.coast(INTRO_SHORE_X)-1.45;
 const INTRO_HOST={x:2.11,z:-4.98,y:2.13,r:1.34,kind:'talk',hint:true,name:'川べりの家の住人',
  lines:[{text:'顔色がよくなったね。東の門が騒がしくても、今日は無理しなくていい。疲れたら戻っておいで。'}]};
+const houseResident={...INTRO_HOST,clock:.28,face:1,foot:0,walking:false};
+const houseResidentTalk={...INTRO_HOST};
 const introDark=$('introDark'),introCrowd=$('introCrowd'),introNamePanel=$('introNamePanel'),introNameValue=$('introNameValue'),introNameError=$('introNameError');
 const introCalls=Array.from({length:7},(_,i)=>$('introCall'+i));
 const introActors=[],introViews=[];
 const shoreWords=['おーい！ 誰かいる！','波が来る、急いで！','布を持ってきたよ！','ねえ、大丈夫？','息はしてるか？','そっち持てる？','家で休ませよう！'];
 const helpWords=['よし、もう波は来ない。','まぶたが動いた！','乾いた布を、こっちに。','……聞こえる？','少し下がってあげて。','声は出さなくていいよ。','ベッドを空けてくる！'];
 const introFormation=[[-2.25,-.89],[-1.10,-1.12],[.27,-1.20],[1.28,-.68],[2.08,-1.56],[-.82,-2.22],[1.06,-2.22]];
+const residentMeshes={};
 let introHostMesh=null,introPlayerMesh=null,introClosed=null,introOpen=null,introScratch=null,introBedRig=null,introBedSleep=null;
 function normalizeIntroName(str){
  return Array.from(String(str??'').replace(/[\u0000-\u001f\u007f-\u009f]/g,'').trim()).slice(0,12).join('');
@@ -8318,7 +8338,11 @@ function renderIntroSpeech(matrix){
 }
 function drawIntroPeople(emit){
  if(storyIntro){for(const a of introViews)emit(a.mesh,a.x,a.y,a.z);}
- else if(inside&&playerName){prepareIntroModels();emit(introHostMesh,INTRO_HOST.x,H.y,INTRO_HOST.z);}
+ else if(inside&&playerName){
+  const f=houseResident.face,k=9*f+Math.round(4+houseResident.foot*4);
+  const draw=residentMeshes[k]??=(buffer(introVillager(f,(Math.round(4+houseResident.foot*4)-4)/4,1)));
+  emit(draw,houseResident.x,H.y,houseResident.z);
+ }
 }
 const WARES=Object.freeze({
  herb:{name:'回復草',price:3,desc:'HPを5回復',detail:'使うとHPを5回復する。使い切り。',offset:.78},
@@ -8347,10 +8371,16 @@ const groundPickups=[
 const ambushChest={...W.AMBUSH_CHEST,y:W.AMBUSH_CHEST.y+.65,kind:'read',hint:true,name:'古い小箱'};
 const ambushChestKey='den-ambush';
 const ambushChestMeshes=[buffer(W.ambushChestGeometry(false)),buffer(W.ambushChestGeometry(true))];
-const soldierBase=W.woundedSoldierGeometry(),soldierVerts=new Float32Array(soldierBase.length),soldierMesh=buffer(soldierBase);
+const soldierParts={},soldierBase=W.woundedSoldierGeometry(soldierParts),soldierVerts=new Float32Array(soldierBase.length),soldierMesh=buffer(soldierBase);
 const beforeEastLines=eastWatch.lines,afterEastLines=Talk.eastWatchAfter(),beforeChildLines=eastChild.lines;
-const eastKidMesh=buffer(Rig.townChild(-1,0,true));
-let eastWatchAside=0,chapterFocus=0,chapterClock=0,eastGuardFrame=-1,soldierFrame=-1;
+const eastKid={...W.STORY_CHILD,face:-1,clock:0,foot:0,walking:false};
+const soldier={...W.GARDEN_SOLDIER,face:1,clock:0,foot:0,walking:false};
+const eastKidMeshes={};
+function eastKidMesh(){
+ const foot=Math.round(4+eastKid.foot*4),key=(brotherHeard?30:0)+eastKid.face*9+foot;
+ return eastKidMeshes[key]??=(buffer(Rig.townChild(eastKid.face,(foot-4)/4,!brotherHeard)));
+}
+let eastWatchAside=0,chapterFocus=0,chapterClock=0,eastGuardFrame=-1,soldierFrame='';
 
 const talks=[npcTalk,childTalk,...shopTargets,...Talk.talks.filter(t=>t!==npcOriginal),Talk.gardenSign(W.GARDEN_SIGN),westWatch,eastChild,eastWatch,gardenSoldier];
 const guardParts={},westGuardBase=W.WEST_GUARD.mesh(1,guardParts),westGuardVerts=new Float32Array(westGuardBase.length),westGuardBuffer=buffer(westGuardBase);
@@ -8366,7 +8396,7 @@ function updateWestGuard(dt){
  const frame=Math.floor(westGuardClock*24);
  if(frame===westGuardFrame&&old===westGuardTurn)return;
  westGuardFrame=frame;
- W.WEST_GUARD.pose(westGuardBase,westGuardClock,smoothStep(westGuardTurn,0,1),westGuardVerts);
+ W.WEST_GUARD.pose(westGuardBase,westGuardClock,smoothStep(westGuardTurn,0,1),westGuardVerts,false,0,guardParts);
  gl.bindBuffer(gl.ARRAY_BUFFER,westGuardBuffer[0]);gl.bufferData(gl.ARRAY_BUFFER,westGuardVerts,gl.DYNAMIC_DRAW);
 }
 function drawWestGuard(emit){
@@ -8375,7 +8405,7 @@ function drawWestGuard(emit){
 
 const eastGuardVerts=new Float32Array(westGuardBase.length),eastGuardBuffer=buffer(westGuardBase);
 function updateChapterActors(dt){
- const g=W.STORY_EAST,c=W.STORY_CHILD;
+ const g=W.STORY_EAST;
  const focus=dialog===eastWatch&&dialog.lines[lineIndex]?.focus==='gardenChild'?1:0;
  chapterFocus+=(focus-chapterFocus)*(1-Math.exp(-dt*(focus?5.8:6.8)));
  if(chapterFocus<.002)chapterFocus=0;else if(chapterFocus>.998)chapterFocus=1;
@@ -8391,20 +8421,16 @@ function updateChapterActors(dt){
  const moving=eastWatchAside>0&&eastWatchAside<1;
  const stride=moving?Math.sin(eastWatchAside*Math.PI*4)*Math.sin(eastWatchAside*Math.PI):0;
  W.WEST_GUARD.pose(westGuardBase,chapterClock,1,eastGuardVerts,false,stride,guardParts);
- if(tick!==soldierFrame){
-  soldierFrame=tick;W.WEST_GUARD.pose(soldierBase,chapterClock,0,soldierVerts,true);
-  gl.bindBuffer(gl.ARRAY_BUFFER,soldierMesh[0]);gl.bufferData(gl.ARRAY_BUFFER,soldierVerts,gl.DYNAMIC_DRAW);
- }
  gl.bindBuffer(gl.ARRAY_BUFFER,eastGuardBuffer[0]);gl.bufferData(gl.ARRAY_BUFFER,eastGuardVerts,gl.DYNAMIC_DRAW);
 }
 function drawChapterActors(emit){
- const g=W.WEST_GUARD,c=W.STORY_CHILD;
+ const g=W.WEST_GUARD,c=eastKid;
  if(Math.abs(S.x-eastWatch.x)<25)emit(eastGuardBuffer,eastWatch.x-g.x,W.floorY(eastWatch.x,eastWatch.z)-W.floorY(g.x,g.z),eastWatch.z-g.z);
  if(Math.abs(S.x-c.x)<21||chapterFocus>0){
   const f=(brotherHeard?.005:.024)*(1+Math.sin(chapterClock*(brotherHeard?2.85:7.3)))*.5;
-  emit(eastKidMesh,c.x,W.floorY(c.x,c.z)+f,c.z);
+  emit(eastKidMesh(),c.x,W.floorY(c.x,c.z)+f,c.z);
  }
- const a=W.GARDEN_SOLDIER;
+ const a=soldier;
  if(Math.abs(S.x-a.x)<19||chapterFocus>0)emit(soldierMesh,a.x,W.floorY(a.x,a.z)+.014,a.z);
  for(const p of groundPickups){
   if(!takenGroundPickups.has(p.key)&&(Math.abs(S.x-p.x)<19||chapterFocus>0))emit(p.mesh,p.x,W.floorY(p.x,p.z)+.013,p.z);
@@ -8413,7 +8439,51 @@ function drawChapterActors(emit){
 }
 
 let npcTime=0,childTime=0,npcPose=folk[NPC.face][4],childPose=childPoses[child.face][4];
+// Little patrols: pauses, two short walks, then back to the original spot.
+function localStroll(a,origin,dt,talking,dx,dz,stride=1){
+ if(talking){
+  if(Math.abs(S.x-a.x)>.025)a.face=S.x<a.x?-1:1;
+  a.walking=false;a.foot=0;return;
+ }
+ a.clock=(a.clock+dt)%9.2;
+ const t=a.clock,step=t>=1.65&&t<3.47||t>=4.52&&t<6.78||t>=7.57;
+ const u=t<3.47?smoothStep(t,1.65,3.47):t<6.78?1-2*smoothStep(t,4.52,6.78):-1+smoothStep(t,7.57,9.2);
+ const x=origin.x+u*dx,z=origin.z+u*dz;
+ if(Math.abs(x-a.x)>.0001)a.face=x<a.x?-1:1;
+ a.x=x;a.z=z;a.walking=step;
+ a.foot=step?Math.sin(u*Math.hypot(dx,dz)*11)*stride:0;
+}
+function updateLocalResidents(dt){
+ if(storyIntro||battle)return;
+ if(Math.abs(S.x-W.STORY_CHILD.x)<17){
+  localStroll(eastKid,W.STORY_CHILD,dt,dialog===eastChild,.33,.083,.61);
+  eastChild.x=eastKid.x;eastChild.z=eastKid.z;
+  eastChild.y=W.STORY_CHILD.y+W.floorY(eastKid.x,eastKid.z)-W.floorY(W.STORY_CHILD.x,W.STORY_CHILD.z);
+ }
+ if(Math.abs(S.x-W.GARDEN_SOLDIER.x)<17){
+  localStroll(soldier,W.GARDEN_SOLDIER,dt,dialog===gardenSoldier,.35,.13,.63);
+  gardenSoldier.x=soldier.x;gardenSoldier.z=soldier.z;
+  gardenSoldier.y=W.GARDEN_SOLDIER.y+W.floorY(soldier.x,soldier.z)-W.floorY(W.GARDEN_SOLDIER.x,W.GARDEN_SOLDIER.z);
+  const key=Math.floor((chapterClock+soldier.clock)*20)+':'+soldier.face+':'+Math.round(soldier.foot*9);
+  if(key!==soldierFrame){
+   soldierFrame=key;W.WEST_GUARD.pose(soldierBase,chapterClock,soldier.face<0?1:0,soldierVerts,true,soldier.foot,soldierParts);
+   gl.bindBuffer(gl.ARRAY_BUFFER,soldierMesh[0]);gl.bufferData(gl.ARRAY_BUFFER,soldierVerts,gl.DYNAMIC_DRAW);
+  }
+ }
+ if(inside&&playerName){
+  localStroll(houseResident,INTRO_HOST,dt,dialog===houseResidentTalk,.24,.08,.71);
+  houseResidentTalk.x=houseResident.x;houseResidentTalk.z=houseResident.z;
+ }
+ if(Math.abs(S.x-K.clerk.x)<12){
+  const before=clerk.face,x=clerk.x;
+  localStroll(clerk,K.clerk,dt,dialog===shopClerkTalk||!!dialog?.sale,.23,0,.52);
+  clerk.y=Math.abs(clerk.foot)*.018;
+  if(before!==clerk.face||Math.abs(x-clerk.x)>.003)lampReady=false;
+  shopClerkTalk.x=clerk.x;shopClerkTalk.z=clerk.z;
+ }
+}
 function updateNpc(dt){
+ updateLocalResidents(dt);
  if(dialog===npcTalk){
   if(Math.abs(S.x-NPC.x)>.025)NPC.face=S.x<NPC.x?-1:1;
   NPC.walking=false;NPC.foot=0;
@@ -8463,7 +8533,7 @@ function syncAction(){
  if(!bossAvailable)dismissedHints.delete(bossTalk);
  if(!shopInside)dismissedHints.delete(shopClerkTalk);
  const chestAvailable=denLevel===0&&!denTran&&!S.denFalling&&!(S.denStair>=0)&&!takenGroundPickups.has(ambushChestKey);
- const targets=storyIntro||growthOpen?[]:inside&&playerName?[INTRO_HOST]:shopInside?[shopClerkTalk]:denLevel>=0?(bossAvailable?[bossTalk]:chestAvailable?[ambushChest]:[]):talks;
+ const targets=storyIntro||growthOpen?[]:inside&&playerName?[houseResidentTalk]:shopInside?[shopClerkTalk]:denLevel>=0?(bossAvailable?[bossTalk]:chestAvailable?[ambushChest]:[]):talks;
  for(const t of targets){
   const d=t.ware?Math.hypot((S.x-t.x)*1.14,(S.z-t.front)*.7):t===bossTalk?Math.hypot((S.x-denBoss.x)*.77,S.z-denBoss.z):Math.hypot(S.x-t.x,S.z-t.z);
   // Rearm by distance to this target, not by which target happens to be closest.
@@ -8471,7 +8541,7 @@ function syncAction(){
   if(d>=t.r)dismissedHints.delete(t);
   if(d<t.r&&d<best){best=d;nearby=t;}
  }
- if(inside&&nearby!==INTRO_HOST||loftInside||tallInside||transit||denTran)nearby=null;
+ if(inside&&nearby!==houseResidentTalk||loftInside||tallInside||transit||denTran)nearby=null;
  const next=storyIntro?(['talkBefore','talkAfter'].includes(storyIntro.phase)?'confirm':'busy'):respawnReveal||fieldImpact||fieldUse?'busy':growthOpen||reward||toolMode==='inventory'?'confirm':battle?({menu:'confirm',opening:'strike',attack:'strike',enemy:battle.resolved?'busy':'block',counter:R.canCounter(battle)?'counter':'busy'}[battle.phase]||'busy'):dialog?'confirm':transit?'busy':nearby?.kind||'attack';
  inventoryToggle.disabled=!canOpenInventory();refreshHud();
  const icon=next==='talk'?nearby?.ware?'inspect':'face':next==='read'?'inspect':next==='confirm'?'confirm':next==='block'?'shield':'sword';
@@ -8700,7 +8770,7 @@ function castLamp(actor,P,actorInside,eyeProjection,casters){
  for(const o of casters)gl.drawArrays(gl.TRIANGLES,o.first,o.count);
  if(casters===shopCasters){
   const clerkBuffer=clerkBuffers[clerk.face];
-  gl.bindBuffer(gl.ARRAY_BUFFER,clerkBuffer[0]);gl.vertexAttribPointer(depthP,3,gl.FLOAT,false,28,0);gl.drawArrays(gl.TRIANGLES,0,clerkBuffer[1]);
+  gl.bindBuffer(gl.ARRAY_BUFFER,clerkBuffer[0]);gl.vertexAttribPointer(depthP,3,gl.FLOAT,false,28,0);gl.uniform3f(depthOff,clerk.x-K.clerk.x,clerk.y,0);gl.drawArrays(gl.TRIANGLES,0,clerkBuffer[1]);
  }
  if(actorInside){
   gl.bindBuffer(gl.ARRAY_BUFFER,actor[0]);gl.vertexAttribPointer(depthP,3,gl.FLOAT,false,28,0);gl.uniform3f(depthOff,P.x,P.y,P.z);
@@ -8742,7 +8812,7 @@ function castDepth(shadow,matrix,P,actor,houseGhosted,loftMode){
   depthDraw(map,0,loftRoofLift,0,loftRoof.first,loftRoof.count);
  }
  denDraw(depthDraw,P.x);drawWestGuard(depthDraw);drawChapterActors(depthDraw);
- depthDraw(shopFrontBuffer,0,0,0);depthDraw(shopDoorBuffer,0,0,0);depthDraw(clerkBuffers[clerk.face],0,0,0);
+ depthDraw(shopFrontBuffer,0,0,0);depthDraw(shopDoorBuffer,0,0,0);depthDraw(clerkBuffers[clerk.face],clerk.x-K.clerk.x,clerk.y,0);
  if(tallLevel>=0)depthDraw(tallFacadeBuffer,0,0,0);depthDraw(tallDoorBuffer,0,0,0);
  if(!battle?.boss&&battleStage?.q>.15)depthDraw(battleDeck,battleStage.x,battleStage.y+battleStage.lift-.10,battleStage.z);
  if(actor&&(prairieReveal>.55||denLevel===2))drawCoinDrops(depthDraw);
@@ -9192,7 +9262,7 @@ function update(dt){
  const wantYaw=yaw-.59*doorNear;
  const wantVisualX=center.x+.77*doorNear,az=center.z+(den.entryZ-center.z)*.63*doorNear;
  const pan=(key,target)=>denSlide?denSlide.from[key]+(target-denSlide.from[key])*denSlideT:target;
- const focusMix=(base,target)=>base+(target-base)*chapterFocus,flower=W.STORY_CHILD;
+ const focusMix=(base,target)=>base+(target-base)*chapterFocus,flower=eastKid;
  const visualX=focusMix(pan('x',wantVisualX),flower.x+.30),aimY=focusMix(pan('y',wantAimY),.98),
   cameraZ=focusMix(pan('z',az),flower.z-.53),lookTilt=focusMix(pan('tilt',wantTilt),.35),cameraYaw=pan('yaw',wantYaw);
  // Fade only the coastal extension, and only after passing the door.
@@ -9249,7 +9319,7 @@ function update(dt){
  const longSun=!battle&&!stagePose&&!denInterior&&!inside&&!loftInside&&!shopInside&&!tallInside&&!transit&&!denTran;
  const driftSun=longSun&&shadowView&&Math.hypot(visualX-shadowView.x,cameraZ-shadowView.z)>.17;
  const forceShadow=coinShadowDirty||longSun!==shadowView?.wide||sceneChanged||denChanged||(!motion&&shadowWasWalking)||actorFace!==shadowFace||NPC.face!==lastNpcShadowFace||lastShadowGhost!==houseGhosted||lastLoftShadow!==loftShadow;
- if(target&&l.shadow>.001&&(forceShadow||(shadowAge>=1/30&&(motion||movingCoins||(Math.abs(P.x-W.WEST_GUARD.x)<10||Math.abs(P.x-W.STORY_EAST.x)<10)&&shadowAge>=1/12||driftSun||NPC.walking||hoppers.some(h=>hopperActors[h.id].visible&&h.moving)||child.walking&&Math.abs(P.x-child.x)<10||Math.abs(open-shadowDoor)>.008||Math.abs(fold-shadowFold)>.007||!shadowReady)))){
+ if(target&&l.shadow>.001&&(forceShadow||(shadowAge>=1/30&&(motion||movingCoins||(Math.abs(P.x-W.WEST_GUARD.x)<10||Math.abs(P.x-W.STORY_EAST.x)<10)&&shadowAge>=1/12||driftSun||NPC.walking||eastKid.walking||soldier.walking||clerk.walking||inside&&houseResident.walking||hoppers.some(h=>hopperActors[h.id].visible&&h.moving)||child.walking&&Math.abs(P.x-child.x)<10||Math.abs(open-shadowDoor)>.008||Math.abs(fold-shadowFold)>.007||!shadowReady)))){
   shadowMat=longSun?Sun.outdoorMatrix(visualX,cameraZ,l.dir,SIZE):Sun.matrix(P.x,P.z,l.dir,SIZE);
   shadowView={wide:longSun,x:visualX,z:cameraZ};
   castDepth(target,shadowMat,drawP,actor,houseGhosted,loftMode);coinShadowDirty=false;lastLoftShadow=loftShadow;lastShadowGhost=houseGhosted;lastNpcShadowFace=NPC.face;shadowAge=0;shadowReady=true;shadowWasWalking=motion;shadowFace=actorFace;shadowDoor=open;shadowFold=fold;
@@ -9320,7 +9390,7 @@ function update(dt){
  if(start<map[1])draw(map,0,0,0,start,map[1]-start);
  gl.uniform1f(lighting.denTime,denTime);
  denDraw(draw,P.x,true);drawWestGuard(draw);drawChapterActors(draw);
- draw(shopFrontBuffer);draw(shopDoorBuffer);draw(clerkBuffers[clerk.face]);
+ draw(shopFrontBuffer);draw(shopDoorBuffer);draw(clerkBuffers[clerk.face],clerk.x-K.clerk.x,clerk.y,0);
  if(tallLevel>=0)draw(tallFacadeBuffer);draw(tallDoorBuffer);
  if(!houseGhosted){draw(facadeBuffer);draw(doorBuffer);}
  if(loftMode!=='ghost'){
@@ -9969,7 +10039,7 @@ resumeProgress();
  if(boot&&!savedJourney)startStoryIntro();
  captureProgress();
 const stageCarryInspect=()=>battleStage?.carry??fieldCarry;
-window.PelaricaPreview={inspect:()=>({x:S.x,z:S.z,playerName,chapter:{brotherHeard,retreatTaken:takenGroundPickups.has('garden-retreat'),focus:chapterFocus,sitting:0,aside:eastWatchAside,talk:dialog===eastWatch?'guard':dialog===eastChild?'child':null,page:lineIndex+1,guard:{x:eastWatch.x,z:eastWatch.z}},westGuard:{facing:westGuardFacing,turn:westGuardTurn,clock:westGuardClock,warning:westGateWarned,talking:dialog===westWatch},intro:storyIntro?{phase:storyIntro.phase,t:storyIntro.t,hero:storyIntro.hero,bed:storyIntro.bed??null,voices:introViews.filter(a=>a.alpha>.05).length}:null,expNotice:expFly?{...expFly,text:expNotice.textContent}:null,victoryReturn:(battleStage?.returnAge??victoryTail?.returnAge)??null,items:pack.length,pack:[...pack],coins,exp:R.expProgress(totalExp),totalExp,coinDrops:coinDrops.map(c=>({...c,...{position:R.coinDropPose(c,W)}})),coinNoticeCount,respawnReveal,trade:dialog?.sale??null,buyChoice,reward,itemUse:activeItemUse(),growth:{open:growthOpen,claimed:growthClaimed,maxHp,maxMp,slotCap,cursor:growthCursor},groundTaken:[...takenGroundPickups],bagTab,bagCursor,bagPage:bagPage+1,clerk:{x:clerk.x,z:clerk.z,face:clerk.face},omamori:R.charmSummary(charmPack),charms:charmPack.map(row=>({...row})),shopSold:[...shopSold],shopStockKey,toolMode,marks:marks.length,skin,bgmLevel,seLevel,denLevel,denView,denWingAlpha,denHiddenProps,denHeight:S.denHeight??null,denStair:S.denStair??-1,denFalling:!!S.denFalling,denZone,denZoom,denCameraMix:denFocus,denReveal,denCameraX,denCameraScale,renderYaw:previousDenCamera?.yaw??yaw,denSliding:!!denSlide,denOpen,musicKey:currentMusicKey(),denFold:denAmount,bonePassageAlpha:bonePassageSides.map(o=>o.alpha),denTransit:denTran?.kind??null,denMonster:denView===2,denBossDefeated,bossFoeVisible:bossActor.visible,bossIdle:bossIdle.active?bossIdle.pose:null,bossEyes:bossActor.visible?bossActor.eyePose:denBossDefeated?'gentle':'feral',fieldImpact:fieldImpact?{id:fieldImpact.foe.id,t:fieldImpact.t}:null,denWallFolds:denLastFold.slice(),denWestFolds:denWestFold.slice(),cameraX:center.x,gateSlide:gateSlide?.elapsed??null,prairieReveal,inPrairie:prairieShown,hopper:{...hoppers[0],visible:hopperActors[0].visible},enemies:hoppers.map(h=>({id:h.id,x:h.x,z:h.z,state:h.state,respawn:h.respawn,visible:hopperActors[h.id].visible,hitEyes:!!hopperActors[h.id].hitEyes,eyePose:hopperActors[h.id].eyePose??'normal',visualX:hopperActors[h.id].x})),hp:heroHp,mp:heroMp,attack:R.PLAYER_ATTACK,battle:battle?{phase:battle.phase,t:battle.t,hp:battle.hp,mp:battle.mp,foe:battle.enemy,id:battleTarget.id,boss:battle.boss,maxEnemy:battle.maxEnemy,first:battle.first,qty:battle.items,command,menuScreen:battleChoiceScreen,menuPage:battleChoicePage+1,foeHitEye:!!battleStage.foeHitEye,idle:battleStage.idle,defending:battle.defending,chainStrike:battle.chainStrike,timed:battle.timed,accepted:battle.queue.filter(s=>s.tap!==null).length,timing:R.counterOnBeat(battle),counterHit:R.counterTarget(battle)?.hit??null,counterReady:R.counterTarget(battle)?.ready??null,counterDeadline:R.counterTarget(battle)?.deadline??null,crouch:battleStage.crouch,glow:battleStage.counterGlow,swing:battleStage.swing,hits:battle.hits,style:battleStage.style,roll:battleStage.roll,positions:{heroX:battleStage.heroX,foeX:battleStage.foeX},wind:battleStage.wind,heroY:battleStage.heroY,bladeExposure:playerSockets?.bladeExposure,lineup:battleStage.entryHero?{hero:battleStage.entryHero,foe:battleStage.entryFoe}:null,cameraScale:battleStage.cameraScale,counterRate:battleStage.counterRate,counterScene:battleStage.counterScene,defeat:battleStage.defeat}:null,child:{...child},npcFace:NPC.face,npcX:NPC.x,npcZ:NPC.z,npcWalking:NPC.walking,walking,swing,gearCarry:stageCarryInspect(),gearQueued:queuedSwing,actionMode,spoken:dialogueIndex,speaking:!!dialog&&dialogueIndex<dialoguePlan.length,inside,loftInside,loftFloor:S.level??0,loftStairs:!!S.stairs,loftY:loftInside?R.loftY(S,W):null,loftFold,transit:!!transit,open,fold,loftOpen,loftUpperVisible,loftLowerVisible,loftLowerFold,loftUpperFold,loftRoofVisible,loftRoofLift,loftThresholdFloorVisible,doorAlpha,homeContentsVisible:ghostHome.alpha===1,sunBlocked:inside,padAnchor:anchor?{...anchor}:null,shopInside,shopFold,shopOpen,tallInside,tallFloor:tallInside?S.level:null,tallFlight:tallInside?S.flight:null,tallY:tallInside?R.tallY(S,W):null,tallLevel,tallFold,tallOpen,viewMode,tilt,perspective,yaw,occluders:fading.map(o=>({kind:o.kind,alpha:o.alpha})),shadowMode:!!target,edge:W.PAPER_EDGE,zoom:z,zoomTarget:zGoal,vertices:map[1]}),matrix,viewMatrix:()=>lastCameraMat};
+window.PelaricaPreview={inspect:()=>({x:S.x,z:S.z,playerName,chapter:{brotherHeard,cryingChild:{...eastKid},soldier:{...soldier},resident:{...houseResident},retreatTaken:takenGroundPickups.has('garden-retreat'),focus:chapterFocus,sitting:0,aside:eastWatchAside,talk:dialog===eastWatch?'guard':dialog===eastChild?'child':null,page:lineIndex+1,guard:{x:eastWatch.x,z:eastWatch.z}},westGuard:{facing:westGuardFacing,turn:westGuardTurn,clock:westGuardClock,warning:westGateWarned,talking:dialog===westWatch},intro:storyIntro?{phase:storyIntro.phase,t:storyIntro.t,hero:storyIntro.hero,bed:storyIntro.bed??null,voices:introViews.filter(a=>a.alpha>.05).length}:null,expNotice:expFly?{...expFly,text:expNotice.textContent}:null,victoryReturn:(battleStage?.returnAge??victoryTail?.returnAge)??null,items:pack.length,pack:[...pack],coins,exp:R.expProgress(totalExp),totalExp,coinDrops:coinDrops.map(c=>({...c,...{position:R.coinDropPose(c,W)}})),coinNoticeCount,respawnReveal,trade:dialog?.sale??null,buyChoice,reward,itemUse:activeItemUse(),growth:{open:growthOpen,claimed:growthClaimed,maxHp,maxMp,slotCap,cursor:growthCursor},groundTaken:[...takenGroundPickups],bagTab,bagCursor,bagPage:bagPage+1,clerk:{x:clerk.x,z:clerk.z,face:clerk.face},omamori:R.charmSummary(charmPack),charms:charmPack.map(row=>({...row})),shopSold:[...shopSold],shopStockKey,toolMode,marks:marks.length,skin,bgmLevel,seLevel,denLevel,denView,denWingAlpha,denHiddenProps,denHeight:S.denHeight??null,denStair:S.denStair??-1,denFalling:!!S.denFalling,denZone,denZoom,denCameraMix:denFocus,denReveal,denCameraX,denCameraScale,renderYaw:previousDenCamera?.yaw??yaw,denSliding:!!denSlide,denOpen,musicKey:currentMusicKey(),denFold:denAmount,bonePassageAlpha:bonePassageSides.map(o=>o.alpha),denTransit:denTran?.kind??null,denMonster:denView===2,denBossDefeated,bossFoeVisible:bossActor.visible,bossIdle:bossIdle.active?bossIdle.pose:null,bossEyes:bossActor.visible?bossActor.eyePose:denBossDefeated?'gentle':'feral',fieldImpact:fieldImpact?{id:fieldImpact.foe.id,t:fieldImpact.t}:null,denWallFolds:denLastFold.slice(),denWestFolds:denWestFold.slice(),cameraX:center.x,gateSlide:gateSlide?.elapsed??null,prairieReveal,inPrairie:prairieShown,hopper:{...hoppers[0],visible:hopperActors[0].visible},enemies:hoppers.map(h=>({id:h.id,x:h.x,z:h.z,state:h.state,respawn:h.respawn,visible:hopperActors[h.id].visible,hitEyes:!!hopperActors[h.id].hitEyes,eyePose:hopperActors[h.id].eyePose??'normal',visualX:hopperActors[h.id].x})),hp:heroHp,mp:heroMp,attack:R.PLAYER_ATTACK,battle:battle?{phase:battle.phase,t:battle.t,hp:battle.hp,mp:battle.mp,foe:battle.enemy,id:battleTarget.id,boss:battle.boss,maxEnemy:battle.maxEnemy,first:battle.first,qty:battle.items,command,menuScreen:battleChoiceScreen,menuPage:battleChoicePage+1,foeHitEye:!!battleStage.foeHitEye,idle:battleStage.idle,defending:battle.defending,chainStrike:battle.chainStrike,timed:battle.timed,accepted:battle.queue.filter(s=>s.tap!==null).length,timing:R.counterOnBeat(battle),counterHit:R.counterTarget(battle)?.hit??null,counterReady:R.counterTarget(battle)?.ready??null,counterDeadline:R.counterTarget(battle)?.deadline??null,crouch:battleStage.crouch,glow:battleStage.counterGlow,swing:battleStage.swing,hits:battle.hits,style:battleStage.style,roll:battleStage.roll,positions:{heroX:battleStage.heroX,foeX:battleStage.foeX},wind:battleStage.wind,heroY:battleStage.heroY,bladeExposure:playerSockets?.bladeExposure,lineup:battleStage.entryHero?{hero:battleStage.entryHero,foe:battleStage.entryFoe}:null,cameraScale:battleStage.cameraScale,counterRate:battleStage.counterRate,counterScene:battleStage.counterScene,defeat:battleStage.defeat}:null,child:{...child},npcFace:NPC.face,npcX:NPC.x,npcZ:NPC.z,npcWalking:NPC.walking,walking,swing,gearCarry:stageCarryInspect(),gearQueued:queuedSwing,actionMode,spoken:dialogueIndex,speaking:!!dialog&&dialogueIndex<dialoguePlan.length,inside,loftInside,loftFloor:S.level??0,loftStairs:!!S.stairs,loftY:loftInside?R.loftY(S,W):null,loftFold,transit:!!transit,open,fold,loftOpen,loftUpperVisible,loftLowerVisible,loftLowerFold,loftUpperFold,loftRoofVisible,loftRoofLift,loftThresholdFloorVisible,doorAlpha,homeContentsVisible:ghostHome.alpha===1,sunBlocked:inside,padAnchor:anchor?{...anchor}:null,shopInside,shopFold,shopOpen,tallInside,tallFloor:tallInside?S.level:null,tallFlight:tallInside?S.flight:null,tallY:tallInside?R.tallY(S,W):null,tallLevel,tallFold,tallOpen,viewMode,tilt,perspective,yaw,occluders:fading.map(o=>({kind:o.kind,alpha:o.alpha})),shadowMode:!!target,edge:W.PAPER_EDGE,zoom:z,zoomTarget:zGoal,vertices:map[1]}),matrix,viewMatrix:()=>lastCameraMat};
 if(boot)await boot.stage(92,'冒険を開いています');
 requestAnimationFrame(frame);
 }
