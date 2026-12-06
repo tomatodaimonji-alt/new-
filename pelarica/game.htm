@@ -336,7 +336,7 @@
  box-shadow:0 2px #8d6945,0 3px 3px #62452e67,inset 0 0 0 2px #f3d1a66e,inset 0 -2px 0 #a87c4d57;
 }
 
-</style></head><body><main id="scene" data-control-skin="a" data-release="試作 154"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
+</style></head><body><main id="scene" data-control-skin="a" data-release="試作 155"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
 <div id="introDark" aria-hidden="true" hidden></div>
 <div id="introCrowd" aria-hidden="true" hidden>
  <span class="intro-call" id="introCall0"></span><span class="intro-call" id="introCall1"></span><span class="intro-call" id="introCall2"></span><span class="intro-call" id="introCall3"></span><span class="intro-call" id="introCall4"></span><span class="intro-call" id="introCall5"></span><span class="intro-call" id="introCall6"></span>
@@ -381,7 +381,7 @@
  </section><span class="glass pill bat" id="power" data-charging="false" aria-label="バッテリー"><svg width="31" height="12" viewBox="0 0 31 12" aria-hidden="true"><rect x="1" y="1" width="17" height="10" rx="2" stroke="#f7ebce" fill="none"/><path d="M20 4v4" stroke="#f7ebce"/><rect id="batfill" x="3" y="3" width="0" height="6" rx="1" fill="#c9d9a1"/><path class="charge-icon" d="M27.5 0.8 22.2 7.1h3.6l-1.3 4.2L30.4 4.6h-3.7z" fill="#e8f5ad"/></svg><span id="battery">—</span></span></div>
 <div class="dev-stack left" aria-label="試作情報">
  <button class="glass pill" id="warpRevision" type="button">改修地点付近にワープ</button>
- <span class="glass pill" id="currentVersion">現在 v154</span>
+ <span class="glass pill" id="currentVersion">現在 v155</span>
 </div>
 <div class="dev-stack right" aria-label="ツール">
  <button class="glass pill" id="noteToggle" type="button" aria-controls="noteLayer" aria-pressed="false">メモ</button>
@@ -1010,7 +1010,7 @@ function expProgress(total){
  const n=Math.floor((Math.sqrt(81+4*total)-9)/2);
  return {level:n+1,earned:total-n*(n+9),required:10+2*n};
 }
-const COIN_PICK_RADIUS=.46,COIN_GRAVITY=11.4;
+const COIN_PICK_RADIUS=.46,COIN_GRAVITY=11.4,COIN_RELEASE_GAP=.11;
 function coinDropTiming(c,w){
  const floorY=floor(c,w)+.013;
  const rise=c.rise??0, flight=rise>0?Math.sqrt(2*rise/COIN_GRAVITY)+Math.sqrt(2*Math.max(.04,c.fromY+rise-floorY)/COIN_GRAVITY):0;
@@ -1045,7 +1045,7 @@ function prairieCoinDrops(origin,w,rand=Math.random,existing=[]){
    }
   }
   const randomHeight=rand(),rise=.27+.45*randomHeight;
-  items.push({x:target.x,z:target.z,fromX:origin.x,fromZ:origin.z,fromY:origin.y,age:0,rise,bounceCount:randomHeight<.34?1:randomHeight<.78?2:3});
+  items.push({x:target.x,z:target.z,fromX:origin.x,fromZ:origin.z,fromY:origin.y,age:i?-i*COIN_RELEASE_GAP:0,rise,bounceCount:randomHeight<.34?1:randomHeight<.78?2:3});
  }
  return items;
 }
@@ -1056,8 +1056,8 @@ function coinDropPose(c,w,timing=coinDropTiming(c,w)){
   const b=bounces.find(o=>c.age<o.end),t=(c.age-b.start)/(b.end-b.start);
   return {x:c.x,y:floorY+4*b.height*t*(1-t),z:c.z};
  }
- const t=clamp(c.age/flight,0,1),u=1-(1-t)**1.23;
- const y=c.fromY+Math.sqrt(2*COIN_GRAVITY*c.rise)*c.age-.5*COIN_GRAVITY*c.age**2;
+ const age=Math.max(0,c.age),t=clamp(age/flight,0,1),u=1-(1-t)**1.23;
+ const y=c.fromY+Math.sqrt(2*COIN_GRAVITY*c.rise)*age-.5*COIN_GRAVITY*age**2;
  return {x:c.fromX+(c.x-c.fromX)*u,z:c.fromZ+(c.z-c.fromZ)*u,y:Math.max(floorY,y)};
 }
 function battleIdlePose(t){
@@ -7271,8 +7271,9 @@ function updateCoinDrops(dt,canPick){
  for(let i=0;i<coinDrops.length;){
   const c=coinDrops[i],timing=c.timing;
   const previous=c.age;c.age=Math.min(timing.end,previous+dt);
-  if(previous<c.age){
+  if(previous<c.age&&c.age>=0){
    movingCoins=true;
+   if(previous<0)coinShadowDirty=true;
    for(let n=0;n<timing.taps.length;n++){
     const at=timing.taps[n];
     if(previous<at&&c.age>=at){
@@ -7294,7 +7295,7 @@ function updateCoinDrops(dt,canPick){
 }
 function drawCoinDrops(emit){
  for(const c of coinDrops){
-  if(Math.abs(c.x-S.x)>23)continue;
+  if(c.age<0||Math.abs(c.x-S.x)>23)continue;
   const q=R.coinDropPose(c,W,c.timing);
   emit(coinMesh,q.x,q.y,q.z);
  }
