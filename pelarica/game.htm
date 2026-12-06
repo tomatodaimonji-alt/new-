@@ -200,7 +200,7 @@
 #levelNotice{--notice-ink:#684822;--notice-paper:#ffe5a2}
 #levelNotice,#coinPickup,.stat-pickup{position:absolute;z-index:7;transform:translate(-50%,-100%);pointer-events:none;white-space:nowrap;font:var(--stat-weight) clamp(16px,5.7vmin,25px)/1.12 var(--ui-font);font-variant-numeric:tabular-nums;color:var(--notice-paper,#e6f2b9);paint-order:stroke fill;-webkit-text-stroke:2px var(--notice-ink,#3f5234);text-shadow:0 2px #30402b,0 3px 5px #252c2673;letter-spacing:.035em}
 .stat-pickup{display:flex;align-items:center;gap:4px}
-#hpPickup{--notice-ink:#6a2a37;--notice-paper:#ffc0b6}
+#hpPickup{--notice-ink:#315b33;--notice-paper:#d9ffb7}
 #mpPickup{--notice-ink:#214c68;--notice-paper:#b5f3fc}
 #expPickup{--notice-ink:#70491f;--notice-paper:#ffdf89}
 #coinPickup{display:flex;align-items:center;gap:4px;--notice-ink:#664520;--notice-paper:#ffe6a2}
@@ -457,7 +457,7 @@
  #scene #playerStats .hud-token{width:1.28em;height:1.28em}
 }
 
-</style></head><body><main id="scene" data-control-skin="a" data-release="試作 203"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
+</style></head><body><main id="scene" data-control-skin="a" data-release="試作 204"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
 <div id="innFade" aria-hidden="true" hidden></div><div id="innHealHp" class="inn-recover" hidden></div><div id="innHealMp" class="inn-recover" hidden></div>
 <div id="introDark" aria-hidden="true" hidden></div>
 <div id="introCrowd" aria-hidden="true" hidden>
@@ -503,7 +503,7 @@
  </section><span class="glass pill bat" id="power" data-charging="false" aria-label="バッテリー"><svg width="31" height="12" viewBox="0 0 31 12" aria-hidden="true"><rect x="1" y="1" width="17" height="10" rx="2" stroke="#f7ebce" fill="none"/><path d="M20 4v4" stroke="#f7ebce"/><rect id="batfill" x="3" y="3" width="0" height="6" rx="1" fill="#c9d9a1"/><path class="charge-icon" d="M27.5 0.8 22.2 7.1h3.6l-1.3 4.2L30.4 4.6h-3.7z" fill="#e8f5ad"/></svg><span id="battery">—</span></span></div>
 <div class="dev-stack left" aria-label="試作情報">
  <button class="glass pill" id="warpRevision" type="button">改修地点付近にワープ</button>
- <span class="glass pill" id="currentVersion">現在 v203</span>
+ <span class="glass pill" id="currentVersion">現在 v204</span>
 </div>
 <div class="dev-stack right" aria-label="ツール">
  <button class="glass pill" id="noteToggle" type="button" aria-controls="noteLayer" aria-pressed="false">メモ</button>
@@ -8752,14 +8752,16 @@ growthButtons.forEach((el,i)=>{el.onclick=()=>chooseGrowth(i);});
 const charmLive=id=>charmPack.some(o=>o.id===id&&o.on);
 let respawnReveal=0,fieldImpact=null;
 const levelNotice=$('levelNotice');
-let levelFly=null,fieldUse=null;
+let levelFly=null,fieldUse=null,heartRecovery=null;
 const FIELD_USE_MOVE_AT=.26;
 const useArt=$('useArt'),useArtIcon=$('useArtIcon'),healNumber=$('healNumber'),healAura=$('healAura'),healRing=$('healRing'),healParticles=$('healParticles');
 const healSparks=Array.from({length:9},(_,i)=>$('healParticle'+i));
 function activeItemUse(){
- return battle?.phase==='item'?{id:'herb',t:battle.t,gain:battleStage?.healed??0}:cellKeyUse??fieldUse;
+ if(battle)return battle.phase==='item'?{id:'herb',t:battle.t,gain:battleStage?.healed??0}:null;
+ return cellKeyUse??fieldUse??heartRecovery;
 }
 function advanceFieldUse(dt){
+ if(heartRecovery&&(heartRecovery.t+=dt)>=R.ITEM_USE.end)heartRecovery=null;
  if(!fieldUse)return;
  fieldUse.t+=dt;
  if(!fieldUse.applied&&fieldUse.t>=R.ITEM_USE.heal){
@@ -8774,7 +8776,7 @@ function advanceFieldUse(dt){
 }
 function placeItemUse(matrix,p){
  const u=activeItemUse();
- const showItem=!!u&&u.t<R.ITEM_USE.showUntil,age=u?u.t-R.ITEM_USE.heal:-1;
+ const showItem=!!u&&!u.pickup&&u.t<R.ITEM_USE.showUntil,age=u?u.t-R.ITEM_USE.heal:-1;
  const showHeal=!!u&&u.gain>0&&age>=0;
  useArt.hidden=!showItem;healNumber.hidden=healAura.hidden=!showHeal;
  if(!showItem&&!showHeal)return 0;
@@ -8974,7 +8976,11 @@ function updateStatusDrops(dt,canPick){
   note.age=COIN_NOTICE_TIME;note.value.textContent='+'+note.count;
   note.node.setAttribute('aria-label',statusLabel[kind]+' +'+note.count);
  }
- if(gains.hp)fieldAccent('restore',.62);
+ if(gains.hp){
+  heartRecovery={id:'hp',t:R.ITEM_USE.heal,pickup:true,
+   gain:gains.hp+(heartRecovery&&heartRecovery.t<R.ITEM_USE.heal+.26?heartRecovery.gain:0)};
+  fieldAccent('restore',.88);
+ }
  if(gains.mp)fieldAccent('manaRestore',.64,gains.hp?.055:0);
  queueHudTicks('exp',expBefore,totalExp);
  flushProgress();
@@ -8982,7 +8988,7 @@ function updateStatusDrops(dt,canPick){
 function placeStatusPickups(matrix,p){
  const visible=[];
  for(const kind of statusKinds){
-  const note=statusNotices[kind];note.node.hidden=note.age<=0||!!battle;
+  const note=statusNotices[kind];note.node.hidden=kind==='hp'||note.age<=0||!!battle;
   if(!note.node.hidden)visible.push(note);
   if(kind!=='exp'){
    const card=growthCards[kind==='hp'?0:1],pulse=note.age>COIN_NOTICE_TIME-.23;
@@ -8993,7 +8999,7 @@ function placeStatusPickups(matrix,p){
  // or covering the top of the character.
  const count=visible.length+Number(coinNoticeAge>0&&!battle);
  visible.forEach((note,i)=>placeHeadReward(note.node,matrix,p,COIN_NOTICE_TIME-note.age,COIN_NOTICE_TIME,.29,0,66,
-  (i-(count-1)/2)*Math.min(66,cssW*.135)));
+  (i-(count-1)/2)*Math.min(66,cssW*.135)-(heartRecovery?34:0)));
 }
 const keyLanding={x:denBoss.x-2.02,z:denBoss.z+.81};
 function launchCellKey(withCoins){
@@ -9086,9 +9092,9 @@ function drawCoinDrops(emit){
 function placeCoinPickup(matrix,p){
  coinPickup.hidden=coinNoticeAge<=0||!!battle;
  if(coinPickup.hidden)return;
- const alongside=statusKinds.filter(kind=>statusNotices[kind].age>0).length;
+ const alongside=statusKinds.filter(kind=>kind!=='hp'&&statusNotices[kind].age>0).length;
  placeHeadReward(coinPickup,matrix,p,COIN_NOTICE_TIME-coinNoticeAge,COIN_NOTICE_TIME,.29,0,56,
-  alongside*.5*Math.min(66,cssW*.135));
+  alongside*.5*Math.min(66,cssW*.135)+(heartRecovery?34:0));
 }
 function showHopper(a,x,y,z,ground,direction,phase,roll=0,down=false,fall=0,alpha=1,side=null,sway=0,hitEyes=false){
  Object.assign(a,{x,y,z,ground,alpha,down,fall,hitEyes:!down&&hitEyes,eyePose:down?'cross':hitEyes?'squeeze':'normal'});
@@ -10764,7 +10770,7 @@ function resumeProgress(){
    }
   }
  }
- statusDrops.length=0;
+ statusDrops.length=0;heartRecovery=null;
  for(const kind of statusKinds)Object.assign(statusNotices[kind],{age:0,count:0});
  if(Array.isArray(data.statusLoot)){
   for(const d of data.statusLoot.slice(0,STATUS_LOOT_LIMIT)){
@@ -11074,6 +11080,14 @@ function update(dt){
   denSlide=walked&&previousDenCamera?{time:0,from:previousDenCamera,reveal:denReveal}:null;
   denZone=nextDen;
   denTitleTime=nextDen?2.5:0;
+  if(walked){
+   if(nextDen){
+    // Each visit gets fresh ordinary patrols. Stairs, the stone entrance,
+    // and loading a save mid-visit deliberately do not reset that visit.
+    fragments.forEach((h,i)=>Object.assign(h,R.makeFragment(W.DEN_FRAGMENTS[i])));
+   }else if(R.inPrairie(P.x,W))prairieTitleTime=2.5;
+   flushProgress();
+  }
   shadowAge=10;
  }else if(denSlide)denSlide.time=Math.min(DEN_SLIDE_TIME,denSlide.time+dt);
  lastDenX=P.x;
@@ -11146,9 +11160,12 @@ function update(dt){
   y:P.y+(stagePose.y+.112+(stagePose.heroY||0)-(handoff.y??P.y))*bq
  }:P);
  lastRenderedHero=drawP;
- const motion=!!storyIntro||!!brotherExit||!!fieldImpact||walking||swing>0||queuedSwing||(fieldCarry>0&&fieldCarry<1)||!!battle,actorFace=lineup?(Math.cos(lineup.heading)>=0?1:-1):actionPose&&bq>.18||waitingOnGrowth()?1:swing>0||queuedSwing?swingFace:face;
+ // Reuse a short recovery lift without holding up field movement.
+ const itemPose=activeItemUse(),recoverAge=itemPose?itemPose.t-R.ITEM_USE.heal:-1;
+ const recoverLift=!battle&&itemPose?.gain>0?1.48*smoothStep(recoverAge,0,.14)*(1-smoothStep(recoverAge,.14,.39)):0;
+ const motion=recoverLift>0||!!storyIntro||!!brotherExit||!!fieldImpact||walking||swing>0||queuedSwing||(fieldCarry>0&&fieldCarry<1)||!!battle,actorFace=lineup?(Math.cos(lineup.heading)>=0?1:-1):actionPose&&bq>.18||waitingOnGrowth()?1:swing>0||queuedSwing?swingFace:face;
  const heroKO=battle?.phase==='lose'?actionPose?.defeat:null,heroAlpha=heroKO?.alpha??1;
- const l=light,actor=storyIntro||innStay?.bed?introPose():animatePlayer(actorFace,actionPose?.stride??(walking?moving:undefined),actionPose?.swing||(swing>0?1-swing/Rig.DURATION:0),transit?smoothStep(transit.t,0,.24)*(1-smoothStep(transit.t,.78,1)):0,actionPose?.guard,actionPose?.deflect,actionPose?.style,actionPose?.wind,actionPose?.air,actionPose?.sheathe,actionPose?.comboRelease,actionPose?.crouch,!!heroKO,heroKO?.fall??0,heroKO?.sway??0,actionPose?.carry??fieldCarry,actionPose?.idle?.heroBreath,actionPose?.idle?.heroShift);
+ const l=light,actor=storyIntro||innStay?.bed?introPose():animatePlayer(actorFace,actionPose?.stride??(walking?moving:undefined),actionPose?.swing||(swing>0?1-swing/Rig.DURATION:0),transit?smoothStep(transit.t,0,.24)*(1-smoothStep(transit.t,.78,1)):0,actionPose?.guard,actionPose?.deflect,actionPose?.style,actionPose?.wind,actionPose?.air,actionPose?.sheathe,actionPose?.comboRelease,actionPose?.crouch,!!heroKO,heroKO?.fall??0,heroKO?.sway??0,actionPose?.carry??fieldCarry,actionPose?.idle?.heroBreath??recoverLift,actionPose?.idle?.heroShift??recoverLift*.38);
  const nearHome=1-R.clamp((Math.abs(P.x-2.1)-2.0)/6.0,0,1);
  const wantAimY=1+perspective*4+1.42*homeFocus+1.12*nearHome*(1-homeFocus)*(1-coastal)-.46*coastal+loftFocus*(1.67+loftAltitude*.57)+shopFocus*.82+tallFocus*(1.59+tallAltitude*.88)-cellarCamera*2.25+denAltitude+denFocus*1.16+doorNear*.69;
  const wantTilt=tilt+cellarCamera*.29+.036*doorNear-.168*denFocus-.055*shopFocus-.045*loftFocus*(1-Math.min(1,loftAltitude/2.9));
