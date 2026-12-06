@@ -376,7 +376,7 @@
  box-shadow:0 2px #8d6945,0 3px 3px #62452e67,inset 0 0 0 2px #f3d1a66e,inset 0 -2px 0 #a87c4d57;
 }
 
-</style></head><body><main id="scene" data-control-skin="a" data-release="試作 181"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
+</style></head><body><main id="scene" data-control-skin="a" data-release="試作 182"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
 <div id="introDark" aria-hidden="true" hidden></div>
 <div id="introCrowd" aria-hidden="true" hidden>
  <span class="intro-call" id="introCall0"></span><span class="intro-call" id="introCall1"></span><span class="intro-call" id="introCall2"></span><span class="intro-call" id="introCall3"></span><span class="intro-call" id="introCall4"></span><span class="intro-call" id="introCall5"></span><span class="intro-call" id="introCall6"></span>
@@ -421,7 +421,7 @@
  </section><span class="glass pill bat" id="power" data-charging="false" aria-label="バッテリー"><svg width="31" height="12" viewBox="0 0 31 12" aria-hidden="true"><rect x="1" y="1" width="17" height="10" rx="2" stroke="#f7ebce" fill="none"/><path d="M20 4v4" stroke="#f7ebce"/><rect id="batfill" x="3" y="3" width="0" height="6" rx="1" fill="#c9d9a1"/><path class="charge-icon" d="M27.5 0.8 22.2 7.1h3.6l-1.3 4.2L30.4 4.6h-3.7z" fill="#e8f5ad"/></svg><span id="battery">—</span></span></div>
 <div class="dev-stack left" aria-label="試作情報">
  <button class="glass pill" id="warpRevision" type="button">改修地点付近にワープ</button>
- <span class="glass pill" id="currentVersion">現在 v181</span>
+ <span class="glass pill" id="currentVersion">現在 v182</span>
 </div>
 <div class="dev-stack right" aria-label="ツール">
  <button class="glass pill" id="noteToggle" type="button" aria-controls="noteLayer" aria-pressed="false">メモ</button>
@@ -7543,14 +7543,14 @@ function maybeGrowth(dt){
  if(fieldUse||growthOpen||growthTicks||growthWait>0||hudTicks.exp||levelFly&&waitingOnGrowth()||storyIntro||battle||dialog||reward||transit||denTran||fieldImpact||respawnReveal||toolMode||!soundPanel.hidden)return;
  const options=growthChoices();
  if(!options.length){growthClaimed+=pending;releaseGrowthShot();flushProgress();return;}
- growthOpen=true;growthCursor=options[0];resetInputs();paintGrowth();growthPanel.hidden=false;scene.classList.toggle('menu-pad',true);
+ growthOpen=true;growthCursor=options[0];keepGrowthThumb();paintGrowth();growthPanel.hidden=false;scene.classList.toggle('menu-pad',true);
 }
 function chooseGrowth(i){
  if(!growthOpen||toolMode||!growthChoices().includes(i))return;
  const values=growthValues(),next=Math.min(growthLimits[i],values[i]+growthSteps[i]),added=next-values[i];
  const shown=growthActual()[i];
  if(i===0){maxHp=next;heroHp+=added;}else if(i===1){maxMp=next;heroMp+=added;}else slotCap=next;
- growthClaimed++;growthOpen=false;growthWait=.28;growthPanel.hidden=true;resetInputs();scene.classList.toggle('menu-pad',false);
+ growthClaimed++;growthOpen=false;growthWait=.28;growthPanel.hidden=true;keepGrowthThumb();scene.classList.toggle('menu-pad',false);
  growthTicks={i,age:0,next:.08,last:null,step:0,remaining:added,value:values[i],current:shown};
  growthCards[i].setAttribute('data-raised','true');
  if(growthClaimed>=R.expProgress(totalExp).level-1||!growthChoices().length)releaseGrowthShot();
@@ -8089,7 +8089,7 @@ function battleFrame(dt){
  if(b.outcome==='win'&&(!expFly||!levelWin&&expFly.t>=EXP_NOTICE_TIME-VICTORY_EXP_OVERLAP)){
   const stage=battleStage;
   stage.hold=levelWin;stage.returnAge=0;
-  if(levelWin)resetInputs();
+  if(levelWin)keepGrowthThumb();
   else advanceVictoryCamera(stage,dt);
   // Return the field controls at the first camera-return frame.
   // victoryTail keeps the whole remainder of the camera move independent.
@@ -9833,6 +9833,12 @@ function resetPad(){
  pad.classList.toggle('engaged',false);pad.style.left='';pad.style.top='';
 }
 function resetInputs(){resetPad();keys.clear();pointers.clear();pinch=null;inputBounds=null;}
+function keepGrowthThumb(){
+ // Ignore gameplay during the level-up, but don't orphan a live touch.
+ // A held menu direction will not repeat unless the thumb moves again.
+ if(pinch||padId===null||pointers.size!==1||!pointers.has(padId)){resetInputs();return;}
+ keys.clear();menuTilt=0;menuRepeat=0;
+}
 window.addEventListener('resize',()=>{if(toolMode)resizePending=true;else fit();resetInputs();});
 const gesture=()=>{const [a,b]=pointers.values();return Math.hypot(b.x-a.x,b.y-a.y)};
 function menuPadDown(e,surface){
@@ -9848,7 +9854,16 @@ canvas.addEventListener('pointerdown',e=>{
  if(menuNav()){menuPadDown(e,canvas);return;}
  // A thumb can already be down during the victory notice. Keep its
  // capture and direction across the first frame of the camera return.
- if(storyIntro||toolMode||waitingOnGrowth()||(battle&&battle.phase!=='win')||dialog||reward||transit||pointers.size>=2||e.button>0)return;
+ if(storyIntro||toolMode||(battle&&battle.phase!=='win')||dialog||reward||transit||pointers.size>=2||e.button>0)return;
+ if(waitingOnGrowth()){
+  if(pointers.size)return;
+  const bounds=canvas.getBoundingClientRect();inputBounds=bounds;
+  const q=screenPoint(e),w=rotated?bounds.height:bounds.width,h=rotated?bounds.width:bounds.height;
+  if(q.x>=w*.5){inputBounds=null;return;}
+  e.preventDefault();canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,q);
+  radius=R.clamp(.28*Math.min(w,h),80,124)*.35;placePad(e.pointerId,q);
+  return;
+ }
  if(!pointers.size)inputBounds=canvas.getBoundingClientRect();
  const q=screenPoint(e);
  canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,q);
