@@ -517,7 +517,7 @@
 #denRuneLeave{font:inherit;white-space:nowrap;color:#4c3d2e;border:1px solid #ac895e;background:#d8bd8d;border-radius:7px;padding:3px 11px;touch-action:manipulation}
 #denRuneLeave[data-current=true]{background:#fff1c4;border-color:#8c693d}
 
-</style></head><body><main id="scene" data-control-skin="a" data-release="試作 230"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
+</style></head><body><main id="scene" data-control-skin="a" data-release="試作 231"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
 <div id="reedFade" aria-hidden="true" hidden></div><div id="innFade" aria-hidden="true" hidden></div><div id="innHealHp" class="inn-recover" hidden></div><div id="innHealMp" class="inn-recover" hidden></div>
 <div id="introDark" aria-hidden="true" hidden></div>
 <div id="introCrowd" aria-hidden="true" hidden>
@@ -563,7 +563,7 @@
  </section><span class="glass pill bat" id="power" data-charging="false" aria-label="バッテリー"><svg width="31" height="12" viewBox="0 0 31 12" aria-hidden="true"><rect x="1" y="1" width="17" height="10" rx="2" stroke="#f7ebce" fill="none"/><path d="M20 4v4" stroke="#f7ebce"/><rect id="batfill" x="3" y="3" width="0" height="6" rx="1" fill="#c9d9a1"/><path class="charge-icon" d="M27.5 0.8 22.2 7.1h3.6l-1.3 4.2L30.4 4.6h-3.7z" fill="#e8f5ad"/></svg><span id="battery">—</span></span></div>
 <div class="dev-stack left" aria-label="試作情報">
  <button class="glass pill" id="warpRevision" type="button">改修地点付近にワープ</button>
- <span class="glass pill" id="currentVersion">現在 v230</span>
+ <span class="glass pill" id="currentVersion">現在 v231</span>
 </div>
 <div class="dev-stack right" aria-label="ツール">
  <button class="glass pill" id="noteToggle" type="button" aria-controls="noteLayer" aria-pressed="false">メモ</button>
@@ -9337,11 +9337,13 @@ const denVbos={shell:[buffer(denFirstArt),buffer(W.denRoom(1)),buffer(W.denRoom(
  props:[0,1,2].map(f=>buffer(W.denProps(f))),stairs:denStairArt.map(buffer),
  roof:buffer(W.denCrown()),outside:buffer(W.denExterior(false,denOutsideSpans)),shoreWing:buffer(W.denShoreWing()),monster:buffer(W.denMonster(-1)),
  door:buffer(denDoorData),eastDoor:buffer(W.denEastDoor()),eastBones:buffer(W.denEastBones()),ridge:buffer(boneRidgeData),threshold:buffer(W.denThreshold(denThresholdSpans)),approach:buffer(boneApproachData)};
-const denCryptMasks=[
- ...denDeckSpans.map(o=>({...denOcclusionMesh(denFirstArt,'crypt-deck',o.first,o.count),vbo:denVbos.shell[0]})),
- {...denOcclusionMesh(W.denFold(denPanelData[0],0,1,new Float32Array(denPanelData[0].length)),'crypt-front'),vbo:denVbos.panel[0]},
- {...denOcclusionMesh(denStairArt[0],'crypt-stair'),vbo:denVbos.stairs[0]}
-];
+// The back landing still reads as a floor above the pit, but the near
+// walkways must not draw or cast shadows across the cellar play space.
+const denCryptDeck=denDeckSpans.map(o=>{
+ const m=denOcclusionMesh(denFirstArt,'crypt-deck',o.first,o.count);
+ const c=W.DEN_CRYPT;
+ return {...o,keep:m.hi[2]<=-5.17||m.hi[0]<c.left+.42||m.lo[0]>c.right-.68};
+});
 const denFoldData=denPanelData.map(d=>new Float32Array(d.length));
 let denLevel=-1,denView=-1,denAmount=0,denTran=null,denFocus=0,denAltitude=0,denOpen=0,denDoorLast=0,denDoorFoldLast=0,denWestHold=0,denWingAlpha=1,denZone=false,denZoom=0,denTime=0,denTitleTime=0;
 const DEN_SLIDE_TIME=.82;
@@ -9552,8 +9554,8 @@ function updateBoneTrap(dt){
 function drawBoneHazards(emit,color,below){
  for(const lane of rollLanes){
   const r=lane.roll,d=lane.debris;
-  if(r&&(!below||r.falling))emit(lane.mesh,r.x,r.y,r.z);
-  if(!d||(below&&d.y>=0)||(!color&&d.alpha<.7))continue;
+  if(r&&(!below||r.falling&&r.y<den.base-.28))emit(lane.mesh,r.x,r.y,r.z);
+  if(!d||(below&&d.y>=den.base-.28)||(!color&&d.alpha<.7))continue;
   const blend=color&&d.alpha<.999;
   if(blend){
    gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
@@ -9649,14 +9651,15 @@ function denDraw(emit,at,color=false){
   emit(buriedChestMeshes[+takenGroundPickups.has(ambushChestKey)],chest.x,chest.y,chest.z);
  }
  if(denCellarSection()){
-  // Remove only levels above 1F. The actual first-floor scenery and
-  // open pit remain one continuous structure above the cellar.
+  // Deliberate cutaway: skip the foreground deck, its stone lips/rails,
+  // the dropped facade, and the staircase leading to 2F. Retain the rear
+  // vista and the actual cellar staircase drawn above this branch.
   emit(denVbos.shell[0],0,0,0,denDeckCount,denVbos.shell[0][1]-denDeckCount);
-  for(const o of denCryptMasks)if(!color||o.alpha===1)emit(o.vbo,0,0,0,o.first,o.count);
-  emit(denVbos.west[0],0,0,0);emit(denVbos.props[0],0,0,0);emit(denBoneScenery,0,0,0);
+  for(const o of denCryptDeck)if(o.keep)emit(denVbos.shell[0],0,0,0,o.first,o.count);
+  emit(denVbos.west[0],0,0,0);emit(denVbos.props[0],0,0,0);
   emit(denVbos.door,0,0,0);emit(denVbos.eastDoor,0,0,0);
   if(at>den.right-26)emit(denVbos.eastBones,0,0,0);
-  drawBoneHazards(emit,color,false);
+  drawBoneHazards(emit,color,true);
   if(color){gl.uniform1f(lighting.denInk,0);gl.uniform1f(lighting.denClipX,0);}
   return;
  }
@@ -13112,17 +13115,6 @@ function update(dt){
  const stairAlpha=denStairMask.hold>0?.30:1;
  denStairMask.alpha=mayFadeStair?denStairMask.alpha+(stairAlpha-denStairMask.alpha)*(1-Math.exp(-dt*(stairAlpha<1?27:13))):1;
  if(denStairMask.alpha>.997)denStairMask.alpha=1;
- const cryptSections=denCellarSection();
- for(const o of denCryptMasks){
-  if(!cryptSections){o.alpha=1;o.hold=0;continue;}
-  o.hold=R.covers(o.data,o,{...drawP,bodyScale:Rig.SCALE},eye)?.125:Math.max(0,o.hold-dt);
-  const frontDeck=o.kind==='crypt-deck'&&o.lo[2]>=1.09&&o.hi[2]>3.06&&o.hi[0]>128.28;
-  const goal=o.kind==='crypt-front'?(o.hold>0?.060:.13):frontDeck?(o.hold>0?.095:.22):o.hold>0?.26:1;
-  o.alpha+=(goal-o.alpha)*(1-Math.exp(-dt*(o.hold>0?31:14)));
-  if(o.alpha>.997)o.alpha=1;
- }
-
-
  // The side holding the gate only falls while the upright masonry would
  // obscure the actor. Keep it upright during the actual door swing.
  const cutWest=denView>=0&&(!denTran||(denTran.kind==='door'&&denTran.enter&&denTran.t>.82));
@@ -13332,20 +13324,6 @@ function update(dt){
   gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
   gl.uniform1f(lighting.opacity,passage.alpha);emitBonePassage(draw,passage.side);gl.uniform1f(lighting.opacity,1);
   gl.disable(gl.BLEND);gl.depthFunc(gl.LEQUAL);gl.depthMask(true);
- }
- if(denCellarMode&&denReveal>.992&&denCryptMasks.some(o=>o.alpha<1)){
-  gl.uniform1f(lighting.denInk,1);
-  const hidden=denCryptMasks.filter(o=>o.alpha<1);
-  // Batch the nearest faces in a shared depth mask: adjacent flagstones
-  // stay translucent instead of darkening where their decorative layers overlap.
-  gl.colorMask(false,false,false,false);
-  for(const o of hidden)draw(o.vbo,0,0,0,o.first,o.count);
-  gl.colorMask(true,true,true,true);
-  gl.depthMask(false);gl.depthFunc(gl.EQUAL);gl.enable(gl.BLEND);
-  gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-  for(const o of hidden){gl.uniform1f(lighting.opacity,o.alpha);draw(o.vbo,0,0,0,o.first,o.count);}
-  gl.uniform1f(lighting.opacity,1);gl.disable(gl.BLEND);gl.depthFunc(gl.LEQUAL);gl.depthMask(true);
-  gl.uniform1f(lighting.denInk,0);
  }
  if(denReveal>.992&&denStairMask.alpha<1){
   const stairs=denVbos.stairs[1];
@@ -14055,7 +14033,7 @@ resumeProgress();
  if(boot&&!savedJourney)startStoryIntro();
  captureProgress();
 const stageCarryInspect=()=>battleStage?.carry??fieldCarry;
-window.PelaricaPreview={inspect:()=>({reed:reed?{area:reed.reach?'reach':'gate',x:reed.x,z:reed.z,water:reed.water,opening:reed.opening,...reedSaved,target:reedSaved.water,water:reed.water}:null,reedTransition:reedTransit?.destination??null,x:S.x,z:S.z,renderedHero:lastRenderedHero?{...lastRenderedHero}:null,playerName,chapter:{brotherHeard,cryingChild:{...eastKid},brother:brotherAtTown()?{...brotherTown}:null,soldier:{...soldier},resident:{...houseResident},retreatTaken:takenGroundPickups.has('garden-retreat'),focus:chapterFocus,sitting:0,aside:eastWatchAside,talk:dialog===eastWatch?'guard':dialog===eastChild?'child':null,page:lineIndex+1,guard:{x:eastWatch.x,z:eastWatch.z}},westGuard:{facing:westGuardFacing,turn:westGuardTurn,clock:westGuardClock,warning:westGateWarned,talking:dialog===westWatch},intro:storyIntro?{phase:storyIntro.phase,t:storyIntro.t,hero:storyIntro.hero,bed:storyIntro.bed??null,voices:introViews.filter(a=>a.alpha>.05).length}:null,expNotice:statusNotices.exp.age?{t:COIN_NOTICE_TIME-statusNotices.exp.age,text:'EXP +'+statusNotices.exp.count}:null,statusDrops:statusDrops.map(c=>({...c,position:R.coinDropPose(c,W)})),pickupNotices:Object.fromEntries(statusKinds.map(id=>[id,statusNotices[id].count])),victoryReturn:(battleStage?.returnAge??victoryTail?.returnAge)??null,items:pack.length,pack:[...pack],coins,exp:R.expProgress(totalExp),totalExp,coinDrops:coinDrops.map(c=>({...c,...{position:R.coinDropPose(c,W)}})),coinNoticeCount,respawnReveal,trade:dialog?.sale??null,buyChoice,reward,itemUse:activeItemUse(),growth:{open:growthOpen,confirm:growthConfirm?{...growthConfirm}:null,cardPhase:growthMotion?.phase??null,holding:waitingOnGrowth(),levelNotice:levelFly?.t??null,ticks:growthTicks?{...growthTicks}:null,claimed:growthClaimed,maxHp,maxMp,slotCap,cursor:growthCursor},groundTaken:[...takenGroundPickups],bagTab,bagCursor,bagPage:bagPage+1,clerk:{x:clerk.x,z:clerk.z,face:clerk.face},omamori:R.charmSummary(charmPack),charms:charmPack.map(row=>({...row})),shopSold:[...shopSold],shopStockKey,toolMode,marks:marks.length,skin,bgmLevel,seLevel,denLevel,denView,denWingAlpha,denStairAlpha:denStairMask.alpha,denCryptVeils:denCryptMasks.filter(o=>o.alpha<1).map(o=>({kind:o.kind,alpha:o.alpha})),denHiddenProps,denPuzzles:{terminal:denRuneOpen,cursor:denRuneCursor,cellar:denIsBelow(S),returnStair:onReturnStairs(S),rolls:rollLanes.map(l=>l.roll?{...l.roll}:null),debris:rollLanes.map(l=>l.debris?{x:l.debris.x,y:l.debris.y,z:l.debris.z,age:l.debris.age,alpha:l.debris.alpha,count:l.debris.pieces.length}:null),bridge:denBridgeTurn,tiles:[...denTiles],solved:denRiddleSolved,bones:boneRoll?{...boneRoll}:null,stumble:!!boneTrapShove,boneContact:boneContact?{...boneContact}:null},denHeight:S.denHeight??null,denStair:S.denStair??-1,denFalling:!!S.denFalling,denZone,denZoom,denCameraMix:denFocus,denReveal,denCameraX,denCameraScale,renderYaw:previousDenCamera?.yaw??yaw,denSliding:!!denSlide,denOpen,musicKey:currentMusicKey(),denFold:denAmount,bonePassageAlpha:bonePassageSides.map(o=>o.alpha),denTransit:denTran?.kind??null,denMonster:denView===2,denBossDefeated,bossDecision,cellKeyState,cellDoorSwing,keyFall:!!keyFall,brotherRescued,brotherExit:!!brotherExit,bossFinish:bossFinish?{...bossFinish}:null,bossFoeVisible:bossActor.visible,bossIdle:bossIdle.active?bossIdle.pose:null,bossEyes:bossActor.visible?bossActor.eyePose:bossFinish?.struck?'cross':bossDecision==='finish'?'gone':denBossDefeated?'gentle':'feral',fieldImpact:fieldImpact?{id:fieldImpact.foe.id,t:fieldImpact.t}:null,denWallFolds:denLastFold.slice(),denWestFolds:denWestFold.slice(),cameraX:center.x,gateSlide:gateSlide?.elapsed??null,prairieReveal,inPrairie:prairieShown,hopper:{...hoppers[0],visible:hopperActors[0].visible},fragments:fragments.map(h=>({...h,visible:hopperActors[h.id].visible,eyePose:hopperActors[h.id].eyePose})),enemies:hoppers.map(h=>({id:h.id,x:h.x,z:h.z,state:h.state,respawn:h.respawn,visible:hopperActors[h.id].visible,hitEyes:!!hopperActors[h.id].hitEyes,eyePose:hopperActors[h.id].eyePose??'normal',visualX:hopperActors[h.id].x})),hp:heroHp,mp:heroMp,attack:R.PLAYER_ATTACK,battle:battle?{phase:battle.phase,t:battle.t,hp:battle.hp,mp:battle.mp,foe:battle.enemy,id:battleTarget.id,kind:battle.kind,boss:battle.boss,maxEnemy:battle.maxEnemy,first:battle.first,qty:battle.items,command,menuScreen:battleChoiceScreen,menuPage:battleChoicePage+1,foeHitEye:!!battleStage.foeHitEye,idle:battleStage.idle,defending:battle.defending,chainStrike:battle.chainStrike,timed:battle.timed,accepted:battle.queue.filter(s=>s.tap!==null).length,timing:R.counterOnBeat(battle),counterHit:R.counterTarget(battle)?.hit??null,counterReady:R.counterTarget(battle)?.ready??null,counterDeadline:R.counterTarget(battle)?.deadline??null,crouch:battleStage.crouch,glow:battleStage.counterGlow,swing:battleStage.swing,hits:battle.hits,style:battleStage.style,roll:battleStage.roll,positions:{heroX:battleStage.heroX,foeX:battleStage.foeX},wind:battleStage.wind,heroY:battleStage.heroY,bladeExposure:playerSockets?.bladeExposure,lineup:battleStage.entryHero?{hero:battleStage.entryHero,foe:battleStage.entryFoe}:null,cameraScale:battleStage.cameraScale,counterRate:battleStage.counterRate,counterScene:battleStage.counterScene,defeat:battleStage.defeat}:null,child:{...child},npcFace:NPC.face,npcX:NPC.x,npcZ:NPC.z,npcWalking:NPC.walking,walking,swing,gearCarry:stageCarryInspect(),gearQueued:queuedSwing,actionMode,spoken:dialogueIndex,speaking:!!dialog&&dialogueIndex<dialoguePlan.length,inside,loftInside,loftFloor:S.level??0,loftStairs:!!S.stairs,loftY:loftInside?R.loftY(S,W):null,loftFold,transit:!!transit,open,fold,loftOpen,loftUpperVisible,loftLowerVisible,loftLowerFold,loftUpperFold,loftRoofVisible,loftRoofLift,loftThresholdFloorVisible,doorAlpha,homeContentsVisible:ghostHome.alpha===1,sunBlocked:inside,padAnchor:anchor?{...anchor}:null,shopInside,shopFold,shopOpen,inn:{rest:innStay?.t??null,paid:innStay?.paid??false,offer:dialog===innHostTalk,keeper:{x:innKeeper.x,z:innKeeper.z},guest:{x:innGuest.x,z:innGuest.z}},shelter:{inside:tallInside&&tallWhich==='shelter',cellar:cellarSection(),worker:workerPoseFrame,camera:cellarCamera},houseFall:S.houseFall??null,innEntryLight:entryLampStrength(),innEntryVisible:entryDecorVisible(),familyInside:tallInside&&tallWhich==='lane',parents:familyActors.map(a=>({x:a.x,z:a.z,face:a.face})),tallInside,tallFloor:tallInside?S.level:null,tallFlight:tallInside?S.flight:null,tallY:tallInside?R.tallY(S,W,activeTall()):null,tallLevel,tallFold,tallOpen,viewMode,tilt,perspective,yaw,occluders:fading.map(o=>({kind:o.kind,alpha:o.alpha})),shadowMode:!!target,edge:W.PAPER_EDGE,zoom:z,zoomTarget:zGoal,vertices:map[1]}),matrix,viewMatrix:()=>lastCameraMat};
+window.PelaricaPreview={inspect:()=>({reed:reed?{area:reed.reach?'reach':'gate',x:reed.x,z:reed.z,water:reed.water,opening:reed.opening,...reedSaved,target:reedSaved.water,water:reed.water}:null,reedTransition:reedTransit?.destination??null,x:S.x,z:S.z,renderedHero:lastRenderedHero?{...lastRenderedHero}:null,playerName,chapter:{brotherHeard,cryingChild:{...eastKid},brother:brotherAtTown()?{...brotherTown}:null,soldier:{...soldier},resident:{...houseResident},retreatTaken:takenGroundPickups.has('garden-retreat'),focus:chapterFocus,sitting:0,aside:eastWatchAside,talk:dialog===eastWatch?'guard':dialog===eastChild?'child':null,page:lineIndex+1,guard:{x:eastWatch.x,z:eastWatch.z}},westGuard:{facing:westGuardFacing,turn:westGuardTurn,clock:westGuardClock,warning:westGateWarned,talking:dialog===westWatch},intro:storyIntro?{phase:storyIntro.phase,t:storyIntro.t,hero:storyIntro.hero,bed:storyIntro.bed??null,voices:introViews.filter(a=>a.alpha>.05).length}:null,expNotice:statusNotices.exp.age?{t:COIN_NOTICE_TIME-statusNotices.exp.age,text:'EXP +'+statusNotices.exp.count}:null,statusDrops:statusDrops.map(c=>({...c,position:R.coinDropPose(c,W)})),pickupNotices:Object.fromEntries(statusKinds.map(id=>[id,statusNotices[id].count])),victoryReturn:(battleStage?.returnAge??victoryTail?.returnAge)??null,items:pack.length,pack:[...pack],coins,exp:R.expProgress(totalExp),totalExp,coinDrops:coinDrops.map(c=>({...c,...{position:R.coinDropPose(c,W)}})),coinNoticeCount,respawnReveal,trade:dialog?.sale??null,buyChoice,reward,itemUse:activeItemUse(),growth:{open:growthOpen,confirm:growthConfirm?{...growthConfirm}:null,cardPhase:growthMotion?.phase??null,holding:waitingOnGrowth(),levelNotice:levelFly?.t??null,ticks:growthTicks?{...growthTicks}:null,claimed:growthClaimed,maxHp,maxMp,slotCap,cursor:growthCursor},groundTaken:[...takenGroundPickups],bagTab,bagCursor,bagPage:bagPage+1,clerk:{x:clerk.x,z:clerk.z,face:clerk.face},omamori:R.charmSummary(charmPack),charms:charmPack.map(row=>({...row})),shopSold:[...shopSold],shopStockKey,toolMode,marks:marks.length,skin,bgmLevel,seLevel,denLevel,denView,denWingAlpha,denStairAlpha:denStairMask.alpha,denCryptCutaway:denCellarSection(),denHiddenProps,denPuzzles:{terminal:denRuneOpen,cursor:denRuneCursor,cellar:denIsBelow(S),returnStair:onReturnStairs(S),rolls:rollLanes.map(l=>l.roll?{...l.roll}:null),debris:rollLanes.map(l=>l.debris?{x:l.debris.x,y:l.debris.y,z:l.debris.z,age:l.debris.age,alpha:l.debris.alpha,count:l.debris.pieces.length}:null),bridge:denBridgeTurn,tiles:[...denTiles],solved:denRiddleSolved,bones:boneRoll?{...boneRoll}:null,stumble:!!boneTrapShove,boneContact:boneContact?{...boneContact}:null},denHeight:S.denHeight??null,denStair:S.denStair??-1,denFalling:!!S.denFalling,denZone,denZoom,denCameraMix:denFocus,denReveal,denCameraX,denCameraScale,renderYaw:previousDenCamera?.yaw??yaw,denSliding:!!denSlide,denOpen,musicKey:currentMusicKey(),denFold:denAmount,bonePassageAlpha:bonePassageSides.map(o=>o.alpha),denTransit:denTran?.kind??null,denMonster:denView===2,denBossDefeated,bossDecision,cellKeyState,cellDoorSwing,keyFall:!!keyFall,brotherRescued,brotherExit:!!brotherExit,bossFinish:bossFinish?{...bossFinish}:null,bossFoeVisible:bossActor.visible,bossIdle:bossIdle.active?bossIdle.pose:null,bossEyes:bossActor.visible?bossActor.eyePose:bossFinish?.struck?'cross':bossDecision==='finish'?'gone':denBossDefeated?'gentle':'feral',fieldImpact:fieldImpact?{id:fieldImpact.foe.id,t:fieldImpact.t}:null,denWallFolds:denLastFold.slice(),denWestFolds:denWestFold.slice(),cameraX:center.x,gateSlide:gateSlide?.elapsed??null,prairieReveal,inPrairie:prairieShown,hopper:{...hoppers[0],visible:hopperActors[0].visible},fragments:fragments.map(h=>({...h,visible:hopperActors[h.id].visible,eyePose:hopperActors[h.id].eyePose})),enemies:hoppers.map(h=>({id:h.id,x:h.x,z:h.z,state:h.state,respawn:h.respawn,visible:hopperActors[h.id].visible,hitEyes:!!hopperActors[h.id].hitEyes,eyePose:hopperActors[h.id].eyePose??'normal',visualX:hopperActors[h.id].x})),hp:heroHp,mp:heroMp,attack:R.PLAYER_ATTACK,battle:battle?{phase:battle.phase,t:battle.t,hp:battle.hp,mp:battle.mp,foe:battle.enemy,id:battleTarget.id,kind:battle.kind,boss:battle.boss,maxEnemy:battle.maxEnemy,first:battle.first,qty:battle.items,command,menuScreen:battleChoiceScreen,menuPage:battleChoicePage+1,foeHitEye:!!battleStage.foeHitEye,idle:battleStage.idle,defending:battle.defending,chainStrike:battle.chainStrike,timed:battle.timed,accepted:battle.queue.filter(s=>s.tap!==null).length,timing:R.counterOnBeat(battle),counterHit:R.counterTarget(battle)?.hit??null,counterReady:R.counterTarget(battle)?.ready??null,counterDeadline:R.counterTarget(battle)?.deadline??null,crouch:battleStage.crouch,glow:battleStage.counterGlow,swing:battleStage.swing,hits:battle.hits,style:battleStage.style,roll:battleStage.roll,positions:{heroX:battleStage.heroX,foeX:battleStage.foeX},wind:battleStage.wind,heroY:battleStage.heroY,bladeExposure:playerSockets?.bladeExposure,lineup:battleStage.entryHero?{hero:battleStage.entryHero,foe:battleStage.entryFoe}:null,cameraScale:battleStage.cameraScale,counterRate:battleStage.counterRate,counterScene:battleStage.counterScene,defeat:battleStage.defeat}:null,child:{...child},npcFace:NPC.face,npcX:NPC.x,npcZ:NPC.z,npcWalking:NPC.walking,walking,swing,gearCarry:stageCarryInspect(),gearQueued:queuedSwing,actionMode,spoken:dialogueIndex,speaking:!!dialog&&dialogueIndex<dialoguePlan.length,inside,loftInside,loftFloor:S.level??0,loftStairs:!!S.stairs,loftY:loftInside?R.loftY(S,W):null,loftFold,transit:!!transit,open,fold,loftOpen,loftUpperVisible,loftLowerVisible,loftLowerFold,loftUpperFold,loftRoofVisible,loftRoofLift,loftThresholdFloorVisible,doorAlpha,homeContentsVisible:ghostHome.alpha===1,sunBlocked:inside,padAnchor:anchor?{...anchor}:null,shopInside,shopFold,shopOpen,inn:{rest:innStay?.t??null,paid:innStay?.paid??false,offer:dialog===innHostTalk,keeper:{x:innKeeper.x,z:innKeeper.z},guest:{x:innGuest.x,z:innGuest.z}},shelter:{inside:tallInside&&tallWhich==='shelter',cellar:cellarSection(),worker:workerPoseFrame,camera:cellarCamera},houseFall:S.houseFall??null,innEntryLight:entryLampStrength(),innEntryVisible:entryDecorVisible(),familyInside:tallInside&&tallWhich==='lane',parents:familyActors.map(a=>({x:a.x,z:a.z,face:a.face})),tallInside,tallFloor:tallInside?S.level:null,tallFlight:tallInside?S.flight:null,tallY:tallInside?R.tallY(S,W,activeTall()):null,tallLevel,tallFold,tallOpen,viewMode,tilt,perspective,yaw,occluders:fading.map(o=>({kind:o.kind,alpha:o.alpha})),shadowMode:!!target,edge:W.PAPER_EDGE,zoom:z,zoomTarget:zGoal,vertices:map[1]}),matrix,viewMatrix:()=>lastCameraMat};
 if(boot)await boot.stage(92,'冒険を開いています');
 requestAnimationFrame(frame);
 }
