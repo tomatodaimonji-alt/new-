@@ -75,6 +75,8 @@
 #inventoryPanel [data-current=true]{background:#4e6652;color:#fff3d6;border-color:#52674d;box-shadow:inset 0 0 0 1px #f6e8bc,0 0 0 1px #52674d}
 #bagActions{position:absolute;inset:0;z-index:1;display:grid;place-items:center;border-radius:inherit;background:#40352465}
 .bag-actions-paper{width:min(188px,86%);display:grid;gap:4px;text-align:center;padding:9px 11px;background:#eee1c2;border:1px solid #fff1d6;border-radius:9px 10px 8px 11px;box-shadow:1px 2px #967a51,2px 4px #574a38a0}
+#bagSetNotice{margin:0;padding:5px 7px;border:1px solid #bd906b;border-radius:5px 7px 6px 5px;background:#f2d5b4;color:#613f2a;font:650 clamp(10px,3vmin,12px)/1.4 var(--ui-font);text-align:left}
+#bagSetNotice[data-tried=true]{border-color:#a66042;background:#f3ceb0}
 #bagDetailPaper{width:min(304px,94%);gap:6px}
 #bagDetailPaper #shopProduct{text-align:left;margin:0 0 3px}
 #bagDetailPaper #bagDetailBack{justify-self:end;min-width:70px}
@@ -351,7 +353,7 @@
  box-shadow:0 2px #8d6945,0 3px 3px #62452e67,inset 0 0 0 2px #f3d1a66e,inset 0 -2px 0 #a87c4d57;
 }
 
-</style></head><body><main id="scene" data-control-skin="a" data-release="試作 171"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
+</style></head><body><main id="scene" data-control-skin="a" data-release="試作 172"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
 <div id="introDark" aria-hidden="true" hidden></div>
 <div id="introCrowd" aria-hidden="true" hidden>
  <span class="intro-call" id="introCall0"></span><span class="intro-call" id="introCall1"></span><span class="intro-call" id="introCall2"></span><span class="intro-call" id="introCall3"></span><span class="intro-call" id="introCall4"></span><span class="intro-call" id="introCall5"></span><span class="intro-call" id="introCall6"></span>
@@ -396,7 +398,7 @@
  </section><span class="glass pill bat" id="power" data-charging="false" aria-label="バッテリー"><svg width="31" height="12" viewBox="0 0 31 12" aria-hidden="true"><rect x="1" y="1" width="17" height="10" rx="2" stroke="#f7ebce" fill="none"/><path d="M20 4v4" stroke="#f7ebce"/><rect id="batfill" x="3" y="3" width="0" height="6" rx="1" fill="#c9d9a1"/><path class="charge-icon" d="M27.5 0.8 22.2 7.1h3.6l-1.3 4.2L30.4 4.6h-3.7z" fill="#e8f5ad"/></svg><span id="battery">—</span></span></div>
 <div class="dev-stack left" aria-label="試作情報">
  <button class="glass pill" id="warpRevision" type="button">改修地点付近にワープ</button>
- <span class="glass pill" id="currentVersion">現在 v171</span>
+ <span class="glass pill" id="currentVersion">現在 v172</span>
 </div>
 <div class="dev-stack right" aria-label="ツール">
  <button class="glass pill" id="noteToggle" type="button" aria-controls="noteLayer" aria-pressed="false">メモ</button>
@@ -477,7 +479,8 @@
    <strong id="bagActionTitle"></strong>
    <button type="button" id="bagDetail">詳細</button>
    <button type="button" id="bagUse">使う</button>
-   <button type="button" id="bagSet">セットする</button>
+   <button type="button" id="bagSet" aria-describedby="bagSetNotice">セットする</button>
+   <p id="bagSetNotice" aria-live="polite" hidden></p>
    <button type="button" id="bagRemove">外す</button>
    <button type="button" id="bagCancel">戻る</button>
   </div>
@@ -9768,7 +9771,7 @@ const tabItems=$('bagItems'),tabCharms=$('bagCharms'),bagHelp=$('bagHelp');
 const bagPrev=$('bagPrev'),bagNext=$('bagNext'),bagPageNumber=$('bagPageNumber');
 const bagList=$('bagList'),bagActions=$('bagActions'),bagActionTitle=$('bagActionTitle');
 const bagDetail=$('bagDetail'),bagDetailBack=$('bagDetailBack'),bagActionPaper=$('bagActionPaper'),bagDetailPaper=$('bagDetailPaper');
-const bagUse=$('bagUse'),bagSet=$('bagSet'),bagRemove=$('bagRemove'),bagCancel=$('bagCancel');
+const bagUse=$('bagUse'),bagSet=$('bagSet'),bagSetNotice=$('bagSetNotice'),bagRemove=$('bagRemove'),bagCancel=$('bagCancel');
 let bagRows=[],bagSelected=null,bagDetailOpen=false,bagActionCursor=0,bagOptions=[];
 function bagCue(){
  const ctx=context();
@@ -9796,24 +9799,70 @@ function showBagDetail(on){
  resetInputs();
 }
 bagDetailBack.onclick=()=>{if(toolMode==='inventory'&&bagDetailOpen){bagCue();showBagDetail(false);}};
+function bagCapacityIssue(charm){
+ if(!charm||charm.on)return '';
+ // If this is a duplicate, it replaces the equipped copy at no extra cost.
+ const cost=R.charmCosts[charm.id]??0,free=Math.max(0,slotCap-R.charmCost(charmPack.filter(row=>row.id!==charm.id)));
+ return cost>free?'お守り枠が足りないよ。必要 '+cost+'／空き '+free+'。': '';
+}
+function charmFastenCue(on){
+ const ctx=context();if(!ctx||seLevel<=0||document.hidden)return;
+ const play=()=>{
+  if(ctx.state!=='running'||document.hidden)return;
+  const key='charm:'+on+':'+ctx.sampleRate;
+  if(!clips[key]){
+   const dur=on?.208:.238,rate=ctx.sampleRate,n=Math.round(dur*rate);
+   const clip=ctx.createBuffer(1,n,rate),out=clip.getChannelData(0);
+   let rand=0x1af77d,smooth=0;
+   const bell=(t,at,f,decay)=>{
+    const u=t-at;if(u<=0)return 0;
+    const w=2*Math.PI*f*u;
+    return Math.min(1,u/.0035)*(Math.sin(w)+.23*Math.sin(w*2.07)*Math.exp(-20*u))*Math.exp(-u*decay);
+   };
+   for(let i=0;i<n;i++){
+    const t=i/rate,u=Math.max(0,t-(on?.024:.038));
+    rand=(Math.imul(rand,1664525)+1013904223)>>>0;
+    const raw=rand/2147483648-1;smooth=.77*smooth+.23*raw;
+    const snap=u>0?(.064*(raw-smooth)+.057*smooth)*Math.min(1,u/.001)*Math.exp(-u*(on?92:65)):0;
+    const tone=on?.091*bell(t,0,660,27)+.080*bell(t,.030,1109,22)+.029*bell(t,.066,1479,29):
+     .091*bell(t,0,740,27)+.083*bell(t,.051,466,21)+.024*bell(t,.092,349,23);
+    out[i]=(snap+tone)*Math.min(1,(dur-t)/.028);
+   }
+   clips[key]=clip;
+  }
+  const voice=ctx.createBufferSource();voice.buffer=clips[key];voice.connect(effectsOutput(ctx));voice.start();
+ };
+ if(ctx.state==='running')play();else if(ctx.resume)Promise.resolve(ctx.resume()).then(play).catch(()=>{});
+}
 function refreshBagActions(){
  const row=bagSelected,item=row?.itemIndex!==undefined,charm=charmPack[row?.charmIndex];
  bagActions.hidden=!row;bagList.inert=!!row;
  bagUse.hidden=!item;bagSet.hidden=bagRemove.hidden=item;
  bagSet.disabled=!!battle||!charm||charm.on;
  bagRemove.disabled=!!battle||!charm?.on;
+ const issue=bagCapacityIssue(charm);
+ bagSetNotice.hidden=!row||!issue;
+ if(bagSetNotice.textContent!==issue)bagSetNotice.textContent=issue;
  const choices=[bagDetail,bagUse,bagSet,bagRemove,bagCancel];
  bagOptions=row?choices.filter(el=>!el.hidden&&!el.disabled):[];
  bagActionCursor=R.clamp(bagActionCursor,0,Math.max(0,bagOptions.length-1));
  for(const el of choices)el.setAttribute('data-current',String(el===bagOptions[bagActionCursor]));
  if(row)bagActionTitle.textContent=WARES[row.cmd].name;
 }
-function openBagActions(row){bagSelected=row;bagActionCursor=0;refreshBagActions();resetInputs();}
+function openBagActions(row){bagSetNotice.setAttribute('data-tried','false');bagSelected=row;bagActionCursor=0;refreshBagActions();resetInputs();}
 function closeBagActions(){showBagDetail(false);bagSelected=null;refreshBagActions();resetInputs();}
 function runBagAction(el){
  if(toolMode!=='inventory'||!bagSelected||bagDetailOpen||!bagOptions.includes(el))return;
  if(el===bagDetail){bagCue();bagActionCursor=0;refreshBagActions();showBagDetail(true);return;}
  const row=bagSelected;
+ if(!battle&&(el===bagSet||el===bagRemove)){
+  const on=el===bagSet;
+  if(!R.equipCharm(charmPack,row.charmIndex,on,slotCap)){
+   bagSetNotice.setAttribute('data-tried','true');bagActionCursor=bagOptions.indexOf(el);
+   refreshBagActions();bagCue();return;
+  }
+  charmFastenCue(on);closeBagActions();bagRefresh();refreshHud();flushProgress();return;
+ }
  bagCue();closeBagActions();
  if(el===bagCancel)return;
  if(el===bagUse){
@@ -9821,9 +9870,6 @@ function runBagAction(el){
    fieldUse={id:pack[row.itemIndex],index:row.itemIndex,t:0,gain:0,applied:false};
    swing=0;queuedSwing=false;showInventory(false,false);resetInputs();syncAction();
   }else bagHelp.textContent='HPはいっぱいだよ。';
- }else if(!battle&&(el===bagSet||el===bagRemove)){
-  if(R.equipCharm(charmPack,row.charmIndex,el===bagSet,slotCap)){bagRefresh();refreshHud();flushProgress();}
-  else bagHelp.textContent='お守り枠が足りないよ。';
  }
 }
 for(const el of [bagDetail,bagUse,bagSet,bagRemove,bagCancel])el.onclick=()=>runBagAction(el);
