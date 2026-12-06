@@ -376,7 +376,7 @@
  box-shadow:0 2px #8d6945,0 3px 3px #62452e67,inset 0 0 0 2px #f3d1a66e,inset 0 -2px 0 #a87c4d57;
 }
 
-</style></head><body><main id="scene" data-control-skin="a" data-release="試作 183"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
+</style></head><body><main id="scene" data-control-skin="a" data-release="試作 184"><canvas id="field" aria-label="左半分を触れて指を倒すと移動、二本指で拡大縮小"></canvas>
 <div id="introDark" aria-hidden="true" hidden></div>
 <div id="introCrowd" aria-hidden="true" hidden>
  <span class="intro-call" id="introCall0"></span><span class="intro-call" id="introCall1"></span><span class="intro-call" id="introCall2"></span><span class="intro-call" id="introCall3"></span><span class="intro-call" id="introCall4"></span><span class="intro-call" id="introCall5"></span><span class="intro-call" id="introCall6"></span>
@@ -421,7 +421,7 @@
  </section><span class="glass pill bat" id="power" data-charging="false" aria-label="バッテリー"><svg width="31" height="12" viewBox="0 0 31 12" aria-hidden="true"><rect x="1" y="1" width="17" height="10" rx="2" stroke="#f7ebce" fill="none"/><path d="M20 4v4" stroke="#f7ebce"/><rect id="batfill" x="3" y="3" width="0" height="6" rx="1" fill="#c9d9a1"/><path class="charge-icon" d="M27.5 0.8 22.2 7.1h3.6l-1.3 4.2L30.4 4.6h-3.7z" fill="#e8f5ad"/></svg><span id="battery">—</span></span></div>
 <div class="dev-stack left" aria-label="試作情報">
  <button class="glass pill" id="warpRevision" type="button">改修地点付近にワープ</button>
- <span class="glass pill" id="currentVersion">現在 v183</span>
+ <span class="glass pill" id="currentVersion">現在 v184</span>
 </div>
 <div class="dev-stack right" aria-label="ツール">
  <button class="glass pill" id="noteToggle" type="button" aria-controls="noteLayer" aria-pressed="false">メモ</button>
@@ -7162,7 +7162,7 @@ function emitBonePassage(emit,wantedSide=0){
  }
 }
 
-let denBossDefeated=false,bossDecision='',bossFinish=null,cellKeyState=0,keyFall=null,brotherRescued=false,brotherExit=null,legacyBossLoot=false;
+let denBossDefeated=false,bossDecision='',bossFinish=null,cellKeyState=0,keyFall=null,brotherRescued=false,brotherExit=null,cellKeyUse=null,legacyBossLoot=false;
 // Key state: 0 not released, 1 on the floor, 2 carried, 3 used.
 const cell=W.DEN_CELL,cellMeshes=[false,true].map(open=>buffer(W.denCellGeometry(open))),cellKeyMesh=buffer(W.denKeyGeometry()),cellBlanketMesh=buffer(W.denCellBlanket());
 const denBoss={...den.monster,id:'den-boss',boss:true};
@@ -7205,6 +7205,8 @@ function denDraw(emit,at,color=false){
   emit(denVbos.shell[f],0,0,0);emit(denVbos.panel[f],0,0,0);emit(denVbos.west[f],0,0,0);emit(denVbos.props[f],0,0,0);
  }
  emit(cellMeshes[+(cellKeyState===3)],0,0,0);emit(cellBlanketMesh,0,0,0);
+ const kin=brotherCellPose();
+ if(kin)emit(brotherMesh(kin.face,kin.foot),kin.x,kin.y,kin.z);
  for(const stairs of denVbos.stairs)emit(stairs,0,0,0);
  const ck=W.AMBUSH_CHEST;
  emit(ambushChestMeshes[+takenGroundPickups.has(ambushChestKey)],ck.x,ck.y,ck.z);
@@ -7228,10 +7230,11 @@ function denDraw(emit,at,color=false){
  if(color)gl.uniform1f(lighting.denClipX,0);
 }
 function loadDen(){
- if(denDoorLast!==denOpen||denDoorFoldLast!==denWestFold[0]){
-  denDoorLast=denOpen;denDoorFoldLast=denWestFold[0];
+ const doorOpen=Math.max(denOpen,brotherExit?.doorOpen??0);
+ if(denDoorLast!==doorOpen||denDoorFoldLast!==denWestFold[0]){
+  denDoorLast=doorOpen;denDoorFoldLast=denWestFold[0];
   gl.bindBuffer(gl.ARRAY_BUFFER,denVbos.door[0]);
-  const door=W.denDoorFold(denDoorData,denOpen,denDoorWork);
+  const door=W.denDoorFold(denDoorData,doorOpen,denDoorWork);
   gl.bufferData(gl.ARRAY_BUFFER,W.denWestFold(door,0,denWestFold[0],denDoorSideWork),gl.DYNAMIC_DRAW);
  }
  for(let f=0;f<3;f++){
@@ -7594,7 +7597,7 @@ const FIELD_USE_MOVE_AT=.26;
 const useArt=$('useArt'),useArtIcon=$('useArtIcon'),healNumber=$('healNumber'),healAura=$('healAura'),healRing=$('healRing'),healParticles=$('healParticles');
 const healSparks=Array.from({length:9},(_,i)=>$('healParticle'+i));
 function activeItemUse(){
- return battle?.phase==='item'?{id:'herb',t:battle.t,gain:battleStage?.healed??0}:fieldUse;
+ return battle?.phase==='item'?{id:'herb',t:battle.t,gain:battleStage?.healed??0}:cellKeyUse??fieldUse;
 }
 function advanceFieldUse(dt){
  if(!fieldUse)return;
@@ -8622,17 +8625,67 @@ function brotherMesh(face,foot=0){
  return brotherMeshes[id]??=buffer(Rig.townChild(face,(n-4)/4,false,true));
 }
 function openCell(){
- if(cellKeyState!==2||denLevel!==1)return;
- cellKeyState=3;playDoor(false,true);shadowReady=false;startFieldDialogue(brotherThanks);flushProgress();
+ if(cellKeyState!==2||denLevel!==1||cellKeyUse)return;
+ cellKeyUse={id:'cell-key',t:0};swing=0;queuedSwing=false;resetInputs();syncAction();
 }
+function advanceCellKeyUse(dt){
+ if(!cellKeyUse)return;
+ if((cellKeyUse.t+=dt)<R.ITEM_USE.heal)return;
+ cellKeyUse=null;cellKeyState=3;playDoor(false,true);shadowReady=false;startFieldDialogue(brotherThanks);flushProgress();
+}
+const lowerFlight=den.stairs[0],stepMid=(lowerFlight.back+lowerFlight.z+lowerFlight.d)*.5;
+const brotherRoute=[
+ // Clear the bars through the actual center of the gate before turning right.
+ {x:cell.x,z:cell.front+.78,f:1},
+ {x:lowerFlight.x1+.32,z:cell.front+.78,f:1},
+ {x:lowerFlight.x1+.32,z:stepMid,f:1},
+ // The right landing goes down the entire staircase, toward the west.
+ {x:lowerFlight.x0-.24,z:stepMid,f:1},
+ {x:lowerFlight.x0-.24,z:-6.27,f:0},
+ {x:den.left+2.07,z:-6.27,f:0},
+ {x:den.left+2.07,z:den.entryZ,f:0},
+ {x:den.left+den.westClearance+.07,z:den.entryZ,f:0}
+];
+const brotherAtTown=()=>brotherRescued&&!brotherExit;
 function startBrotherExit(){
- if(!brotherRescued){brotherRescued=true;brotherExit={t:0};flushProgress();}
+ if(brotherRescued)return;
+ brotherRescued=true;
+ brotherExit={t:0,index:0,distance:0,foot:0,face:1,p:{x:brotherCell.x,z:brotherCell.z,denHeight:W.denY(1)}};
+ flushProgress();
+}
+function advanceBrotherExit(dt){
+ const a=brotherExit;if(!a)return;
+ a.t+=dt;
+ const goal=brotherRoute[a.index],p=a.p;
+ if(!goal){
+  const old=a.doorT??0,q=a.doorT=Math.min(1,old+dt/1.38),shot=R.denTraverse({enter:false,from:p},q,W);
+  a.doorPose=shot;a.doorOpen=shot.open;a.face=-1;
+  if(denLevel===0||denLevel<0&&Math.abs(S.x-den.left)<10){
+   if(old<.14&&q>=.14)playDoor(false,true);
+   if(old<.75&&q>=.75)playDoor(true,true);
+  }
+  a.foot=Math.sin((a.distance+(p.x-shot.x))*10)*.86;
+  if(q>=1){brotherExit=null;shadowReady=false;}
+  return;
+ }
+ const dx=goal.x-p.x,dz=goal.z-p.z,d=Math.hypot(dx,dz);
+ const step=d>1e-6?Math.min(1,dt*(p.denStair>=0?3.37:4.13)/d):0;
+ if(step) {
+  const after=R.denWalk(p,dx*step,dz*step,W,goal.f,dt,true);
+  const travelled=Math.hypot(after.x-p.x,after.z-p.z);
+  const oldBeat=R.stepBeat(a.distance*3.42);
+  a.distance+=travelled;a.p=after;a.foot=Math.sin(a.distance*10)*.86;
+  if(Math.abs(after.x-p.x)>.018)a.face=Math.sign(after.x-p.x);
+  const beat=R.stepBeat(a.distance*3.42);
+  if(beat!==oldBeat&&denLevel>=0&&Math.abs(S.x-after.x)<8&&Math.abs((S.denHeight??W.denY(denLevel))-after.denHeight)<3)playStep(true,beat,'foe');
+ }
+ if(Math.hypot(goal.x-a.p.x,goal.z-a.p.z)<.026)a.index++;
 }
 function brotherCellPose(){
- if(!brotherExit)return !brotherRescued?{x:brotherCell.x,z:brotherCell.z,face:S.x<brotherCell.x?-1:1,foot:0,alpha:1}:null;
- const t=brotherExit.t,front=smoothStep(t,0,.84),away=smoothStep(t,.79,2.4);
- return {x:brotherCell.x+(cell.x-brotherCell.x)*front-away*3.4,z:brotherCell.z+(cell.front+1.09-brotherCell.z)*front,
-  face:t<.77?1:-1,foot:Math.sin(t*13)*.93,alpha:1-smoothStep(t,1.62,2.4)};
+ const a=brotherExit;
+ if(a)return {x:a.doorPose?.x??a.p.x,z:a.doorPose?.z??a.p.z,y:(a.doorPose?.y??a.p.denHeight)+.012,
+  face:a.face,foot:a.foot,stair:a.p.denStair??-1,index:a.index,alpha:1};
+ return !brotherRescued?{x:brotherCell.x,z:brotherCell.z,y:W.denY(1)+.012,face:S.x<brotherCell.x?-1:1,foot:0,alpha:1}:null;
 }
 const soldier={...W.GARDEN_SOLDIER,face:1,clock:0,foot:0,walking:false};
 const eastKidMeshes={};
@@ -8686,7 +8739,7 @@ function updateChapterActors(dt){
 function drawChapterActors(emit){
  const g=W.WEST_GUARD,c=eastKid;
  if(Math.abs(S.x-eastWatch.x)<25)emit(eastGuardBuffer,eastWatch.x-g.x,W.floorY(eastWatch.x,eastWatch.z)-W.floorY(g.x,g.z),eastWatch.z-g.z);
- if(brotherRescued&&denLevel<0&&Math.abs(S.x-brotherTown.x)<21)
+ if(brotherAtTown()&&denLevel<0&&Math.abs(S.x-brotherTown.x)<21)
   emit(brotherMesh(brotherTown.face,brotherTown.foot),brotherTown.x,W.floorY(brotherTown.x,brotherTown.z)+.01,brotherTown.z);
  if(Math.abs(S.x-c.x)<21||chapterFocus>0){
   const f=(brotherHeard?.005:.024)*(1+Math.sin(chapterClock*(brotherHeard?2.85:7.3)))*.5;
@@ -8717,7 +8770,7 @@ function localStroll(a,origin,dt,talking,dx,dz,stride=1){
 }
 function updateLocalResidents(dt){
  if(storyIntro||battle)return;
- if(brotherRescued&&Math.abs(S.x-brotherTownOrigin.x)<17){
+ if(brotherAtTown()&&Math.abs(S.x-brotherTownOrigin.x)<17){
   localStroll(brotherTown,brotherTownOrigin,dt,dialog===brotherTownTalk,.21,.045,.60);
   Object.assign(brotherTownTalk,{x:brotherTown.x,z:brotherTown.z,y:W.floorY(brotherTown.x,brotherTown.z)+1.49});
  }
@@ -8781,7 +8834,7 @@ const inventoryToggle=$('inventoryToggle'),inventoryPanel=$('inventoryPanel'),in
 let reward=null,buyChoice=0,bagTab='items',bagCursor=0,bagPage=0;
 const shopChoices=$('shopChoices'),shopProduct=$('shopProduct'),buyYes=$('buyYes'),buyNo=$('buyNo');
 const acquirePanel=$('acquirePanel'),acquireName=$('acquireName');
-const canOpenInventory=()=>!waitingOnGrowth()&&!bossFinish&&!storyIntro&&!fieldUse&&!growthOpen&&!reward&&!dialog&&!transit&&!denTran&&!battle&&!fieldImpact&&!respawnReveal;
+const canOpenInventory=()=>!cellKeyUse&&!waitingOnGrowth()&&!bossFinish&&!storyIntro&&!fieldUse&&!growthOpen&&!reward&&!dialog&&!transit&&!denTran&&!battle&&!fieldImpact&&!respawnReveal;
 const hudValues=['hudLv','hudHp','hudMp','hudCharms','hudExp','hudCoins'].map($);
 function refreshHud(){
  if(hudTicks.coin&&hudTicks.coin.target!==coins){
@@ -8805,9 +8858,9 @@ function syncAction(){
   const cellAvailable=denLevel===1&&!denTran&&!S.denFalling&&!(S.denStair>=0)&&!brotherRescued;
  const afterBoss=denBossDefeated&&!bossFinish&&bossDecision!=='finish'&&!battle&&!denTran&&denLevel===2&&!S.denFalling&&!(S.denStair>=0);
  const aftermath=bossDecision==='spare'?(cellKeyState?silentBoss:spareTalk):weakTalk;
- const targets=storyIntro||growthOpen||waitingOnGrowth()?[]:inside&&playerName?[houseResidentTalk]:shopInside?[shopClerkTalk]:denLevel>=0?
+ const targets=storyIntro||growthOpen||waitingOnGrowth()||cellKeyUse?[]:inside&&playerName?[houseResidentTalk]:shopInside?[shopClerkTalk]:denLevel>=0?
   (bossAvailable?[bossTalk]:afterBoss?[aftermath]:cellAvailable?[cellKeyState===2?cellLock:cellKeyState===3?brotherThanks:brotherCell]:chestAvailable?[ambushChest]:[]):
-  brotherRescued?[...talks,brotherTownTalk]:talks;
+  brotherAtTown()?[...talks,brotherTownTalk]:talks;
  for(const t of targets){
   const d=t.ware?Math.hypot((S.x-t.x)*1.14,(S.z-t.front)*.7):(t===bossTalk||t===aftermath)?Math.hypot((S.x-denBoss.x)*.77,S.z-denBoss.z):Math.hypot(S.x-t.x,S.z-t.z);
   // Rearm by distance to this target, not by which target happens to be closest.
@@ -8817,7 +8870,7 @@ function syncAction(){
   if(d<t.r&&d<best){best=d;nearby=t;}
  }
  if(inside&&nearby!==houseResidentTalk||loftInside||tallInside||transit||denTran)nearby=null;
- const next=storyIntro?(['talkBefore','talkAfter'].includes(storyIntro.phase)?'confirm':'busy'):respawnReveal||fieldImpact||fieldUse||bossFinish&&bossDecision!=='finish'?'busy':growthOpen||reward||toolMode==='inventory'?'confirm':waitingOnGrowth()?'busy':battle?({menu:'confirm',opening:'strike',attack:'strike',enemy:battle.resolved?'busy':'block',counter:R.canCounter(battle)?'counter':'busy'}[battle.phase]||'busy'):dialog?'confirm':transit?'busy':nearby?.kind||'attack';
+ const next=storyIntro?(['talkBefore','talkAfter'].includes(storyIntro.phase)?'confirm':'busy'):respawnReveal||fieldImpact||fieldUse||cellKeyUse||bossFinish&&bossDecision!=='finish'?'busy':growthOpen||reward||toolMode==='inventory'?'confirm':waitingOnGrowth()?'busy':battle?({menu:'confirm',opening:'strike',attack:'strike',enemy:battle.resolved?'busy':'block',counter:R.canCounter(battle)?'counter':'busy'}[battle.phase]||'busy'):dialog?'confirm':transit?'busy':nearby?.kind||'attack';
  inventoryToggle.disabled=toolMode==='inventory'?false:!canOpenInventory();refreshHud();
  const icon=next==='talk'?nearby?.ware?'inspect':'face':next==='read'?'inspect':next==='confirm'?'confirm':next==='block'?'shield':'sword';
  if(icon!==actionIcon.pelarica){
@@ -8949,14 +9002,14 @@ function startFieldDialogue(t){
  if(t===gardenSoldier)t.lines=!takenGroundPickups.has('garden-retreat')?beforeRetreatLines:charmLive('retreat')?t.equipped:t.after;
  if(t===shopClerkTalk)turnClerkTowardPlayer();
  if(t===eastWatch)eastWatch.lines=brotherHeard?afterEastLines:beforeEastLines;
- if(t===eastChild)eastChild.lines=brotherRescued?reunitedChildLines:brotherHeard?eastChild.again:beforeChildLines;
+ if(t===eastChild)eastChild.lines=brotherAtTown()?reunitedChildLines:brotherHeard?eastChild.again:beforeChildLines;
  if(t===westWatch)westGuardFacing=S.x<W.WEST_GUARD.x?-1:1;
  dialogueCue();dialog=t;lineIndex=0;swing=0;queuedSwing=false;resetInputs();updateNpc(0);showLine();dialogPanel.hidden=false;syncAction();
 }
 function pressAction(){
  if(storyIntro){introPress();return;}
  if(toolMode==='inventory'){activateBag();return;}
- if(toolMode||respawnReveal||fieldImpact||fieldUse||bossFinish&&bossDecision!=='finish')return;
+ if(toolMode||respawnReveal||fieldImpact||fieldUse||cellKeyUse||bossFinish&&bossDecision!=='finish')return;
  if(growthOpen){chooseGrowth(growthCursor);return;}
  if(waitingOnGrowth())return;
  if(reward){reward=null;acquirePanel.hidden=true;resetInputs();syncAction();return;}
@@ -9176,7 +9229,7 @@ function resumeProgress(){
  if(data.v!==PROGRESS_VERSION)return;
  playerName=normalizeIntroName(data.playerName);
  denBossDefeated=data.denBossDefeated===true;
- keyFall=bossFinish=brotherExit=null;
+ keyFall=bossFinish=brotherExit=cellKeyUse=null;
  bossDecision=denBossDefeated&&['finish','spare'].includes(data.bossDecision)?data.bossDecision:'';
  cellKeyState=bossDecision&&Number.isInteger(data.cellKeyState)?R.clamp(data.cellKeyState,0,3):bossDecision==='finish'?1:0;
  brotherRescued=cellKeyState===3&&data.brotherRescued===true;
@@ -9319,7 +9372,7 @@ function matrix(aimX,aimY,aimZ,t,yaw,scale,aspect,p=0){
 }
 function update(dt){
  advanceStoryIntro(dt);advanceBossFinish(dt);
- if(brotherExit&&(brotherExit.t+=dt)>=2.4)brotherExit=null;
+ advanceCellKeyUse(dt);advanceBrotherExit(dt);
  updateHudTicks(dt);updateGrowthTicks(dt);advanceFieldUse(dt);maybeGrowth(dt);
  if(expFly&&(expFly.t+=dt)>=EXP_NOTICE_TIME)expFly=null;
  if(victoryTail&&!victoryTail.hold){
@@ -9355,7 +9408,7 @@ function update(dt){
   if(queuedSwing&&fieldCarry===0)queuedSwing=false;
  }
  let next,denElevation=null,westStop=false,eastStop=false,outdoorWalk=false;
- if(storyIntro||(fieldUse&&fieldUse.t<FIELD_USE_MOVE_AT)||growthOpen||waitingOnGrowth()||battle||(battleWas&&!victoryTail)||fieldImpact||respawnReveal||bossFinish&&bossDecision!=='finish')next=S;
+ if(storyIntro||cellKeyUse||(fieldUse&&fieldUse.t<FIELD_USE_MOVE_AT)||growthOpen||waitingOnGrowth()||battle||(battleWas&&!victoryTail)||fieldImpact||respawnReveal||bossFinish&&bossDecision!=='finish')next=S;
  else if(denTran){
   const before=denTran.t;
   denTran.t=Math.min(1,before+dt/1.38);
@@ -9554,7 +9607,7 @@ function update(dt){
   y:P.y+(stagePose.y+.112+(stagePose.heroY||0)-(handoff.y??P.y))*bq
  }:P);
  lastRenderedHero=drawP;
- const motion=!!storyIntro||!!fieldImpact||walking||swing>0||queuedSwing||(fieldCarry>0&&fieldCarry<1)||!!battle,actorFace=lineup?(Math.cos(lineup.heading)>=0?1:-1):actionPose&&bq>.18||waitingOnGrowth()?1:swing>0||queuedSwing?swingFace:face;
+ const motion=!!storyIntro||!!brotherExit||!!fieldImpact||walking||swing>0||queuedSwing||(fieldCarry>0&&fieldCarry<1)||!!battle,actorFace=lineup?(Math.cos(lineup.heading)>=0?1:-1):actionPose&&bq>.18||waitingOnGrowth()?1:swing>0||queuedSwing?swingFace:face;
  const heroKO=battle?.phase==='lose'?actionPose?.defeat:null,heroAlpha=heroKO?.alpha??1;
  const l=light,actor=storyIntro?introPose():animatePlayer(actorFace,actionPose?.stride??(walking?moving:undefined),actionPose?.swing||(swing>0?1-swing/Rig.DURATION:0),transit?smoothStep(transit.t,0,.24)*(1-smoothStep(transit.t,.78,1)):0,actionPose?.guard,actionPose?.deflect,actionPose?.style,actionPose?.wind,actionPose?.air,actionPose?.sheathe,actionPose?.comboRelease,actionPose?.crouch,!!heroKO,heroKO?.fall??0,heroKO?.sway??0,actionPose?.carry??fieldCarry,actionPose?.idle?.heroBreath,actionPose?.idle?.heroShift);
  const nearHome=1-R.clamp((Math.abs(P.x-2.1)-2.0)/6.0,0,1);
@@ -9748,10 +9801,7 @@ function update(dt){
  if(denInterior)gl.uniform1f(lighting.denInk,1);
  if(bossActor.visible)paintActor(bossActor.buffer,bossActor.x,bossActor.y,bossActor.z);
  if(denLevel===2&&bossFinish?.struck&&bossFinish.alpha>0)paintActor(finalBossModel,denBoss.x,W.denY(2),denBoss.z,bossFinish.alpha);
- if(denLevel===1||denView===1){
-  const kin=brotherCellPose();
-  if(kin)paintActor(brotherMesh(kin.face,kin.foot),kin.x,W.denY(1),kin.z,kin.alpha);
- }
+
  gl.uniform1f(lighting.counterGlow,actionPose?.counterGlow||0);
  gl.uniform1f(lighting.healGlow,healLight);
  paintActor(actor,drawP.x,drawP.y,drawP.z,heroAlpha);
@@ -9822,7 +9872,7 @@ function frame(t){
   if(firstDraw&&boot){
    try{update(dt);boot.complete();}catch(error){boot.fail(error);return;}
   }else update(dt);
-  firstDraw=false;warpButton.disabled=!!(battle||waitingOnGrowth()||fieldImpact||transit||denTran);
+  firstDraw=false;warpButton.disabled=!!(battle||cellKeyUse||waitingOnGrowth()||fieldImpact||transit||denTran);
  }
  requestAnimationFrame(frame);
 }
@@ -10349,7 +10399,7 @@ inventoryBack.onclick=()=>{if(!bagSelected)showInventory(false);};
 function showSound(on){
  soundPanel.hidden=!on;soundToggle.setAttribute('aria-expanded',String(on));
 }
-soundToggle.onclick=()=>{if(!dialog?.sale&&!dialog?.decision&&!bossFinish&&!reward&&!fieldUse&&!growthOpen&&!waitingOnGrowth()&&!toolMode)showSound(soundPanel.hidden);};
+soundToggle.onclick=()=>{if(!dialog?.sale&&!dialog?.decision&&!bossFinish&&!reward&&!fieldUse&&!cellKeyUse&&!growthOpen&&!waitingOnGrowth()&&!toolMode)showSound(soundPanel.hidden);};
 $('soundClose').onclick=()=>{showSound(false);soundToggle.focus?.();};
 function setSkin(value){
  skin=validSkin(value);scene.setAttribute('data-control-skin',skin);
@@ -10423,12 +10473,12 @@ function showReset(on){
  resetConfirm.hidden=!on;toolPause(on?'reset':'');
  (on?$('resetBack'):resetToggle).focus?.();
 }
-resetToggle.onclick=()=>{if(!dialog?.sale&&!dialog?.decision&&!bossFinish&&!reward&&!fieldUse&&!growthOpen&&!waitingOnGrowth()&&!toolMode)showReset(true);};
+resetToggle.onclick=()=>{if(!dialog?.sale&&!dialog?.decision&&!bossFinish&&!reward&&!fieldUse&&!cellKeyUse&&!growthOpen&&!waitingOnGrowth()&&!toolMode)showReset(true);};
 $('resetBack').onclick=()=>showReset(false);
 $('resetGo').onclick=()=>{if(toolMode==='reset'){clearProgress();window.location.reload();}};
 function revisionSpot(){return {x:W.PRAIRIE.entry+4.84,z:5.61};}
 function warpRevision(){
- if(bossFinish||storyIntro||fieldUse||growthOpen||waitingOnGrowth()||toolMode||dialog?.sale||dialog?.decision||reward||battle||fieldImpact||transit||denTran)return;
+ if(cellKeyUse||bossFinish||storyIntro||fieldUse||growthOpen||waitingOnGrowth()||toolMode||dialog?.sale||dialog?.decision||reward||battle||fieldImpact||transit||denTran)return;
  if(dialog)closeDialog();
  showSound(false);resetInputs();swing=0;fieldCarry=1;gearHold=0;queuedSwing=false;face=1;aim={x:1,z:0};
  inside=loftInside=shopInside=tallInside=false;
